@@ -30,6 +30,13 @@ type DictEntry struct {
 	UpdatedAt   time.Time `json:"-"`
 }
 
+// AudioOnly is the entry without its translation (meaning, definition, tip): what a
+// pronunciation lookup needs, which does not count as a translation.
+func (e DictEntry) AudioOnly() DictEntry {
+	e.Meaning, e.Definition, e.Tip = "", "", ""
+	return e
+}
+
 // LemmaOf resolves a surface form to its lemma (empty when unknown).
 func (s *Store) LemmaOf(ctx context.Context, form string) (string, error) {
 	var l string

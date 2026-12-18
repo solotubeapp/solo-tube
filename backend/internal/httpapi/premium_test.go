@@ -340,8 +340,8 @@ func TestTranslationQuota(t *testing.T) {
 	if code, h := look(tok, words[3], ""); code != 200 || h.Get("X-Translations-Used") != "20" {
 		t.Fatalf("repeat: %d %v", code, h)
 	}
-	// Reference lookups (pronunciation, dictation) do not count.
-	if code, _ := look(tok, words[21], "&src=ref"); code != 200 {
+	// Pronunciation lookups do not count (they get no translation).
+	if code, _ := look(tok, words[21], "&src=audio"); code != 200 {
 		t.Fatalf("audio lookup: %d", code)
 	}
 	if code, _ := look(tok, "bad", "&src=nope"); code != 400 {

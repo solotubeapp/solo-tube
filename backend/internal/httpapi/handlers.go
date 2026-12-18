@@ -543,30 +543,31 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_lang", "unsupported language")
 		return
 	}
-	// Wave 3: a tap-translation counts toward the Free daily translations. Lookups the
-	// app makes for other reasons (src=ref: pronunciation audio, dictation's missed
-	// word, a saved word's details) do not, but are capped per day so they cannot stand
-	// in for translations.
+	// Wave 3: every lookup that returns a translation counts toward the Free daily
+	// translations (a word already translated today is free again), whatever src says:
+	// the client cannot choose a free kind. src=audio (pronunciation) does not count
+	// and gets the entry without its translation; it is capped per day so that it
+	// cannot be used to fill the dictionary for free. The quota is checked before the
+	// dictionary is asked, and a lookup that fails gives the translation back.
 	src := r.URL.Query().Get("src")
-	if src != "" && src != "tap" && src != "ref" {
-		writeErr(w, http.StatusBadRequest, "bad_src", "src must be tap or ref")
+	if src != "" && src != "tap" && src != "ref" && src != "audio" {
+		writeErr(w, http.StatusBadRequest, "bad_src", "src must be tap, ref or audio")
 		return
 	}
 	tzOff, ok := translateOffset(w, r.URL.Query().Get("tz_offset"))
 	if !ok {
 		return
 	}
-	if src == "ref" {
-		if !s.allowOtherLookup(r) {
+	var charge translationCharge
+	if src == "audio" {
+		if !s.allowAudioLookup(r, tzOff) {
 			writeErr(w, http.StatusTooManyRequests, "lookup_limit", "too many lookups today, try again tomorrow")
 			return
 		}
-	}
-	e, err := s.Dict.Lookup(r.Context(), word, lang, caller(r).ID.String())
-	if err == nil && (src == "" || src == "tap") {
-		q, allowed, qerr := s.spendTranslation(r, dict.NormalizeForm(word), tzOff)
-		if qerr != nil {
-			s.internal(w, r, qerr)
+	} else {
+		q, ch, allowed, err := s.spendTranslation(r, dict.NormalizeForm(word), tzOff)
+		if err != nil {
+			s.internal(w, r, err)
 			return
 		}
 		if !allowed {
@@ -577,7 +578,18 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		charge = ch
 		setTranslationHeaders(w, q)
+	}
+	e, err := s.Dict.Lookup(r.Context(), word, lang, caller(r).ID.String())
+	if err != nil {
+		s.refund(r.Context(), caller(r).ID, charge)
+		for _, h := range []string{"X-Translations-Used", "X-Translations-Limit", "X-Translations-Bonus"} {
+			w.Header().Del(h)
+		}
+	}
+	if src == "audio" {
+		e = e.AudioOnly()
 	}
 	switch {
 	case errors.Is(err, dict.ErrBudget):
@@ -599,23 +611,25 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// otherLookupsPerDay caps dictionary lookups that are not tap-translations
-// (pronunciation audio, dictation's missed word) for a Free learner.
-const otherLookupsPerDay = 150
+// audioLookupsPerDay caps a Free learner's pronunciation lookups (src=audio) per
+// learner-local day.
+const audioLookupsPerDay = 150
 
-func (s *Server) allowOtherLookup(r *http.Request) bool {
+func (s *Server) allowAudioLookup(r *http.Request, tzOffset int) bool {
 	if p, err := s.premium(r); err != nil || p {
 		return true
 	}
-	key := "lk:o:" + caller(r).ID.String() + ":" + time.Now().UTC().Format(time.DateOnly)
+	uid := caller(r).ID
+	day := s.translateDay(r.Context(), uid, tzOffset, time.Now())
+	key := "lk:a:" + uid.String() + ":" + day.Format(time.DateOnly)
 	n, err := s.Redis.Incr(r.Context(), key).Result()
 	if err != nil {
 		return true
 	}
 	if n == 1 {
-		s.Redis.Expire(r.Context(), key, 25*time.Hour)
+		s.Redis.Expire(r.Context(), key, 49*time.Hour)
 	}
-	return n <= otherLookupsPerDay
+	return n <= audioLookupsPerDay
 }
 
 // ---------------------------------------------------------------- events

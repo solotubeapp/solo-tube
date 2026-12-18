@@ -293,10 +293,15 @@ func (s *Store) BonusTranslations(ctx context.Context, user uuid.UUID) (int, err
 	return n, notFound(err)
 }
 
-// SpendBonusTranslation uses one bonus translation; false when there is none left.
-func (s *Store) SpendBonusTranslation(ctx context.Context, user uuid.UUID) (bool, error) {
-	tag, err := s.Pool.Exec(ctx, `UPDATE users SET bonus_translations = bonus_translations - 1 WHERE id = $1 AND bonus_translations > 0`, user)
-	return err == nil && tag.RowsAffected() == 1, err
+// SpendBonusTranslation uses one bonus translation in one atomic statement and
+// returns what is left; spent=false when there was none.
+func (s *Store) SpendBonusTranslation(ctx context.Context, user uuid.UUID) (left int, spent bool, err error) {
+	err = s.Pool.QueryRow(ctx, `UPDATE users SET bonus_translations = bonus_translations - 1
+		WHERE id = $1 AND bonus_translations > 0 RETURNING bonus_translations`, user).Scan(&left)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return left, err == nil, err
 }
 
 // AddBonusTranslations credits extra translations (referral rewards).
