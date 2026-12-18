@@ -1,5 +1,5 @@
 // Walks through every wave-1 screen on a real device/simulator and takes a
-// screenshot of each (UI review). Run with:
+// screenshot of each (UI review); the ios-screens workflow runs it on an iPhone simulator. Run with:
 //   flutter drive --driver=test_driver/integration_test.dart \
 //     --target=integration_test/screens_test.dart -d <device> \
 //     --dart-define=DATA_SOURCE=static --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
