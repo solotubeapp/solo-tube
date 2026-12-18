@@ -1,0 +1,140 @@
+{
+  "_source": "deploy/web-preview/data (catalog.json, subs/FbSNfj2S6Pw.vi.json, dict.vi.json); regenerate if that sample changes",
+  "video": {
+    "id": "FbSNfj2S6Pw",
+    "title": "5 Essential Tips for Long-Lasting Productivity",
+    "duration_sec": 838,
+    "cefr": "B2",
+    "level": 7.2,
+    "channel": "Ali Abdaal",
+    "thumbnail_url": "https://i.ytimg.com/vi/FbSNfj2S6Pw/maxresdefault.jpg"
+  },
+  "cues": [
+    {
+      "i": 16,
+      "s": 23.14,
+      "e": 24.5,
+      "en": "and it's a book about productivity.",
+      "vi": "và đó là cuốn sách về năng suất."
+    },
+    {
+      "i": 17,
+      "s": 24.5,
+      "e": 25.64,
+      "en": "And so I've been thinking a lot",
+      "vi": "Và mình đã suy nghĩ rất nhiều"
+    },
+    {
+      "i": 18,
+      "s": 25.64,
+      "e": 27.44,
+      "en": "over the last few months about like what",
+      "vi": "trong vài tháng qua về việc"
+    },
+    {
+      "i": 19,
+      "s": 27.44,
+      "e": 28.8,
+      "en": "does productivity actually mean to me",
+      "vi": "năng suất thực sự có nghĩa gì với mình"
+    },
+    {
+      "i": 20,
+      "s": 28.8,
+      "e": 29.8,
+      "en": "and the main insight",
+      "vi": "và nhận thức chính"
+    },
+    {
+      "i": 21,
+      "s": 29.8,
+      "e": 31.62,
+      "en": "that I've realized is that productivity",
+      "vi": "mà mình nhận ra là năng suất"
+    },
+    {
+      "i": 22,
+      "s": 31.62,
+      "e": 33.84,
+      "en": "to be honest isn't really",
+      "vi": "thú thật là không thực sự"
+    },
+    {
+      "i": 23,
+      "s": 33.84,
+      "e": 36,
+      "en": "about getting more things done it's mostly",
+      "vi": "về việc làm được nhiều thứ hơn, mà chủ yếu"
+    },
+    {
+      "i": 24,
+      "s": 36,
+      "e": 38.16,
+      "en": "about learning to enjoy the journey because",
+      "vi": "là học cách tận hưởng hành trình, bởi vì"
+    },
+    {
+      "i": 25,
+      "s": 38.16,
+      "e": 40.14,
+      "en": "when we're having fun with doing the things",
+      "vi": "khi chúng ta thấy vui với những việc"
+    },
+    {
+      "i": 26,
+      "s": 40.14,
+      "e": 41.84,
+      "en": "that we're doing then productivity",
+      "vi": "đang làm, thì năng suất"
+    },
+    {
+      "i": 27,
+      "s": 41.84,
+      "e": 43.66,
+      "en": "kind of just takes care of itself",
+      "vi": "sẽ tự nhiên được cải thiện"
+    }
+  ],
+  "words": {
+    "productivity": {
+      "lemma": "productivity",
+      "ipa_us": "/ˌproʊdʌkˈtɪvəti/",
+      "ipa_uk": "/ˌprɒdʌkˈtɪvəti/",
+      "pos": "noun",
+      "meaning": "năng suất",
+      "definition": "Khả năng sản xuất hoặc tạo ra kết quả tốt trong công việc.",
+      "tip": "Nhấn âm 3: pro-duc-TIV-i-ty.",
+      "audio": "/demo/productivity.mp3"
+    },
+    "insight": {
+      "lemma": "insight",
+      "ipa_us": "/ˈɪnsaɪt/",
+      "ipa_uk": "/ˈɪnsaɪt/",
+      "pos": "noun",
+      "meaning": "sự thấu hiểu",
+      "definition": "Sự hiểu biết sâu sắc về một vấn đề.",
+      "tip": "Nhấn âm 1: IN-sight; \"gh\" câm.",
+      "audio": "/demo/insight.mp3"
+    },
+    "journey": {
+      "lemma": "journey",
+      "ipa_us": "/ˈdʒɜːrni/",
+      "ipa_uk": "/ˈdʒɜːni/",
+      "pos": "noun",
+      "meaning": "hành trình",
+      "definition": "Quá trình đi từ nơi này đến nơi khác hoặc qua thời gian.",
+      "tip": "Nhấn âm 1; \"our\" đọc /ɜː/: /ˈdʒɜːrni/.",
+      "audio": "/demo/journey.mp3"
+    },
+    "enjoy": {
+      "lemma": "enjoy",
+      "ipa_us": "/ɪnˈdʒɔɪ/",
+      "ipa_uk": "/ɪnˈdʒɔɪ/",
+      "pos": "verb",
+      "meaning": "thích; tận hưởng",
+      "definition": "Cảm thấy vui, thích thú khi làm hoặc có điều gì.",
+      "tip": "Nhấn âm 2: en-JOY; \"j\" là /dʒ/, \"oy\" là /ɔɪ/.",
+      "audio": "/demo/enjoy.mp3"
+    }
+  }
+}
