@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 import 'features/auth/sign_in_screen.dart';
+import 'features/clips/clips_feed_screen.dart';
 import 'features/dictation/dictation_screen.dart';
 import 'features/flashcards/flashcard_screen.dart';
 import 'features/home/home_screen.dart';
@@ -70,7 +71,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [GoRoute(path: '/home', builder: (_, _) => const HomeScreen())],
           ),
           StatefulShellBranch(
-            routes: [GoRoute(path: '/clips', builder: (_, _) => const ClipsScreen())],
+            routes: [GoRoute(path: '/clips', builder: (_, _) => const ClipsFeedScreen())], // Clips (wave 2)
           ),
           StatefulShellBranch(
             routes: [GoRoute(path: '/words', builder: (_, _) => const WordsScreen())],

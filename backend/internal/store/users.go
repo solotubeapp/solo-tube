@@ -214,6 +214,8 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 			// Dictation (wave 2): today's finished sentences keep counting toward the Free limit.
 			`INSERT INTO dictation_log (user_id, day, item_key, correct, total, created_at)
 			   SELECT $2, day, item_key, correct, total, created_at FROM dictation_log WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			// Clips (wave 2): saved clips follow the learner into the account.
+			`INSERT INTO saved_clips (user_id, clip_id, created_at) SELECT $2, clip_id, created_at FROM saved_clips WHERE user_id = $1 ON CONFLICT DO NOTHING`,
 		}
 		for _, q := range stmts {
 			if _, err := tx.Exec(ctx, q, from, into); err != nil {

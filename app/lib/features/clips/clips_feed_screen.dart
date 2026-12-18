@@ -1,0 +1,531 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/events.dart';
+import '../../core/providers.dart';
+import '../../models/clip.dart';
+import '../../models/models.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/colors.dart';
+import '../../widgets/common.dart';
+import '../auth/guest_prompt.dart';
+import '../translate/word_sheet.dart';
+import 'clip_logic.dart';
+import 'clip_player.dart';
+import 'clip_view.dart';
+import 'clips_controller.dart';
+import 'share/web_share.dart';
+
+const _clipsBg = Color(0xFF181818);
+
+/// The Clips tab: For You | Following, one 16:9 clip per page, swipe up for the next.
+/// Always dark, like the player.
+class ClipsFeedScreen extends ConsumerStatefulWidget {
+  const ClipsFeedScreen({super.key});
+
+  @override
+  ConsumerState<ClipsFeedScreen> createState() => _ClipsFeedScreenState();
+}
+
+class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
+  ClipTab _tab = ClipTab.forYou;
+
+  void _select(ClipTab t) {
+    if (t == _tab) return;
+    HapticFeedback.selectionClick();
+    setState(() => _tab = t);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: buildTheme(Brightness.dark),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: _clipsBg,
+          body: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 56,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (final t in ClipTab.values) ...[
+                        if (t != ClipTab.values.first) const SizedBox(width: 22),
+                        _TabLabel(label: t.label, selected: t == _tab, onTap: () => _select(t)),
+                      ],
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ClipsPager(key: ValueKey(_tab), tab: _tab, onBrowseForYou: () => _select(ClipTab.forYou)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabLabel extends StatelessWidget {
+  const _TabLabel({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Container(
+          padding: const EdgeInsets.only(bottom: 6),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The vertical clip pager of one tab. It owns a small pool of players: the current
+/// clip and the next one (cued at its start, so swiping is instant); others are
+/// disposed as they scroll away. Playback pauses whenever the tab is not on screen
+/// (another tab, a pushed route, the app in the background) or a word sheet is open.
+class ClipsPager extends ConsumerStatefulWidget {
+  const ClipsPager({super.key, required this.tab, required this.onBrowseForYou});
+  final ClipTab tab;
+  final VoidCallback onBrowseForYou;
+
+  @override
+  ConsumerState<ClipsPager> createState() => _ClipsPagerState();
+}
+
+class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObserver {
+  late final PageController _pages;
+  final _pool = <String, ClipPlayback>{};
+  int _current = 0;
+  bool _tickerOn = true;
+  bool _appResumed = true;
+  bool _sheetOpen = false;
+  String? _lookupWord;
+  bool _hint = false;
+  Timer? _hintTimer;
+
+  /// The player of the clip on screen, kept here because dispose() cannot read providers.
+  ClipPlayback? _shown;
+
+  ClipFeedNotifier get _feed => ref.read(clipsFeedProvider(widget.tab).notifier);
+
+  /// Whether the current clip may play.
+  bool get _active => _tickerOn && _appResumed && !_sheetOpen;
+
+  @override
+  void initState() {
+    super.initState();
+    _current = ref.read(clipsFeedProvider(widget.tab)).index;
+    _pages = PageController(initialPage: _current);
+    WidgetsBinding.instance.addObserver(this);
+    _hint = ref.read(localStoreProvider).settings['clips_swipe_hint'] != true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPool());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Off when another tab of the shell is shown, or a route covers this one.
+    final on = TickerMode.valuesOf(context).enabled;
+    if (on != _tickerOn) {
+      _tickerOn = on;
+      _applyPlayback();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed != _appResumed) {
+      _appResumed = resumed;
+      _applyPlayback();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _hintTimer?.cancel();
+    _shown?.leave();
+    for (final p in _pool.values) {
+      p.dispose();
+    }
+    _pool.clear();
+    _pages.dispose();
+    super.dispose();
+  }
+
+  List<Clip> get _items => ref.read(clipsFeedProvider(widget.tab)).items;
+
+  ClipPlayback? get _currentPlayback {
+    final items = _items;
+    return _current < items.length ? _pool[items[_current].id] : null;
+  }
+
+  /// Keeps players for the current and the next clip only, and plays the current one
+  /// when the tab is visible.
+  void _syncPool() {
+    if (!mounted) return;
+    final items = _items;
+    final wanted = <String, Clip>{
+      for (final i in [_current, _current + 1])
+        if (i >= 0 && i < items.length) items[i].id: items[i],
+    };
+    // Players that scrolled away: paused now, disposed once their page has rebuilt
+    // without them (the video widget must leave the tree before its controller closes).
+    final gone = [
+      for (final id in _pool.keys.toList())
+        if (!wanted.containsKey(id)) _pool.remove(id)!,
+    ];
+    for (final p in gone) {
+      unawaited(p.pause());
+    }
+    final factory = ref.read(clipPlaybackFactoryProvider);
+    final rate = ref.read(playerPrefsProvider).rate;
+    var added = false;
+    for (final e in wanted.entries) {
+      if (_pool.containsKey(e.key)) continue;
+      _pool[e.key] = factory(e.value, onEvent: _onClipEvent, rate: rate);
+      added = true;
+    }
+    _applyPlayback();
+    if (added || gone.isNotEmpty) setState(() {});
+    if (gone.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final p in gone) {
+          p.dispose();
+        }
+      });
+    }
+  }
+
+  void _applyPlayback() {
+    final current = _shown = _currentPlayback;
+    for (final p in _pool.values) {
+      if (p == current && _active) {
+        unawaited(p.play());
+      } else {
+        unawaited(p.pause());
+      }
+    }
+  }
+
+  void _onPage(int i) {
+    final items = _items;
+    _currentPlayback?.leave();
+    _current = i;
+    if (i < items.length) _feed.setIndex(i);
+    if (_hint && i > 0) _dismissHint();
+    _syncPool();
+  }
+
+  void _dismissHint() {
+    _hintTimer?.cancel();
+    if (!_hint) return;
+    setState(() => _hint = false);
+    unawaited(ref.read(localStoreProvider).mergeSettings({'clips_swipe_hint': true}));
+  }
+
+  void _onClipEvent(Clip clip, ClipEvent e, double positionSec) {
+    final s = ref.read(clipsFeedProvider(widget.tab));
+    final rank = s.items.indexWhere((c) => c.id == clip.id);
+    ref
+        .read(eventsProvider)
+        .log(
+          e.type,
+          videoId: clip.videoId,
+          surface: 'clips_${widget.tab.path}',
+          rank: rank < 0 ? null : rank,
+          requestId: s.requestIds[clip.id],
+          positionSec: positionSec,
+          props: {'clip_id': clip.id, ...e.props},
+        );
+    if (e.type == 'clip_view') unawaited(ref.read(localStoreProvider).markClipSeen(clip.id));
+  }
+
+  // Actions -------------------------------------------------------------------
+
+  Future<void> _openWord(Clip clip, String word, Cue cue) async {
+    final pb = _pool[clip.id];
+    HapticFeedback.selectionClick();
+    final wasPlaying = pb?.playing ?? false;
+    setState(() {
+      _lookupWord = word;
+      _sheetOpen = true;
+    });
+    _applyPlayback();
+    var replayed = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (_) => WordSheet(
+        word: word,
+        sentence: cue.en,
+        videoId: clip.videoId,
+        at: cue.start,
+        onReplay: pb == null
+            ? null
+            : () {
+                replayed = true;
+                pb.replayFrom(cue.start);
+              },
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _lookupWord = null;
+      _sheetOpen = false;
+    });
+    // Closing resumes the clip (unless the learner had paused it themselves).
+    if (wasPlaying || replayed || !(pb?.userPaused ?? true)) _applyPlayback();
+  }
+
+  Future<void> _pickSpeed(ClipPlayback pb) async {
+    const rates = [0.5, 0.75, 1.0, 1.25];
+    final current = ref.read(playerPrefsProvider).rate;
+    final r = await showModalBottomSheet<double>(
+      context: context,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: StColors.sheet,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(ctx).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                'Playback speed',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
+              ),
+            ),
+            for (final r in rates)
+              ListTile(
+                title: Text(
+                  r == 1.0 ? 'Normal (1x)' : '${r}x',
+                  style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
+                ),
+                trailing: current == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                onTap: () => Navigator.pop(ctx, r),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (r == null || !mounted) return;
+    for (final p in _pool.values) {
+      unawaited(p.setRate(r));
+    }
+    final prefs = ref.read(playerPrefsProvider);
+    await ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(rate: r));
+  }
+
+  Future<void> _toggleSave(Clip clip) async {
+    HapticFeedback.lightImpact();
+    final saved = await ref.read(savedClipsProvider.notifier).toggle(clip);
+    _onClipEvent(clip, ClipEvent(saved ? 'clip_save' : 'clip_unsave'), (_pool[clip.id]?.position.value ?? clip.startSec) - clip.startSec);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(saved ? 'Clip saved' : 'Removed from saved clips'), duration: const Duration(seconds: 2)));
+    if (saved) await showGuestPrompt(context, ref);
+  }
+
+  Future<void> _toggleFollow(Clip clip) async {
+    HapticFeedback.lightImpact();
+    final follows = ref.read(clipFollowsProvider.notifier);
+    final next = !follows.isFollowing(clip);
+    try {
+      await follows.set(clip, next);
+      ref.read(eventsProvider).log(next ? 'follow' : 'unfollow', videoId: clip.videoId, surface: 'clips_${widget.tab.path}', props: {'clip_id': clip.id});
+      // The other tab's list is out of date now (this one keeps its clips in place).
+      final other = widget.tab == ClipTab.forYou ? ClipTab.following : ClipTab.forYou;
+      ref.invalidate(clipsFeedProvider(other));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
+    }
+  }
+
+  Future<void> _share(Clip clip) async {
+    HapticFeedback.selectionClick();
+    final url = clipShareUrl(clip, pageUri());
+    final text = '${clip.title.isNotEmpty ? clip.title : clip.video.title} · ${clip.channel.title}. Learn English with bilingual subtitles on Solo Tube.';
+    _onClipEvent(clip, const ClipEvent('clip_share'), (_pool[clip.id]?.position.value ?? clip.startSec) - clip.startSec);
+    if (await webShare(title: 'Solo Tube', text: text, url: url)) return;
+    await Clipboard.setData(ClipboardData(text: '$text\n$url'));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+  }
+
+  void _watchFull(Clip clip) {
+    HapticFeedback.selectionClick();
+    final pb = _pool[clip.id];
+    final at = pb == null ? clip.startSec : pb.position.value.clamp(clip.startSec, clip.endSec).toDouble();
+    unawaited(pb?.pause());
+    _onClipEvent(clip, const ClipEvent('clip_open_video'), at - clip.startSec);
+    context.push('/watch/${clip.videoId}?t=${at.floor()}');
+  }
+
+  // Build ---------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(clipsFeedProvider(widget.tab));
+    ref.listen(clipsFeedProvider(widget.tab).select((s) => s.items), (prev, next) {
+      if (prev == null || prev.isEmpty) {
+        _current = _current.clamp(0, next.isEmpty ? 0 : next.length - 1);
+        if (_pages.hasClients && _pages.page?.round() != _current) _pages.jumpToPage(_current);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncPool());
+    });
+
+    if (s.items.isEmpty) {
+      if (!s.loadedOnce || s.loading) return const Center(child: CircularProgressIndicator(color: StColors.text, strokeWidth: 2.5));
+      if (s.error != null) {
+        return MessageView(
+          icon: Icons.wifi_off_rounded,
+          title: "Couldn't load clips",
+          body: 'Check your connection and try again.',
+          action: 'Try again',
+          onAction: _feed.refresh,
+        );
+      }
+      return widget.tab == ClipTab.following
+          ? MessageView(
+              icon: Icons.subscriptions_outlined,
+              title: 'No clips from channels you follow',
+              body: 'Follow a channel from any clip or video, and its new clips show up here.',
+              action: 'Browse For You',
+              onAction: widget.onBrowseForYou,
+            )
+          : MessageView(
+              icon: Icons.smart_display_outlined,
+              title: 'No clips yet',
+              body: 'Clips are cut from new videos every day. Check back soon.',
+              action: 'Refresh',
+              onAction: _feed.refresh,
+            );
+    }
+
+    final actions = ClipActions(onWord: _openWord, onSpeed: _pickSpeed, onSave: _toggleSave, onShare: _share, onFollow: _toggleFollow, onWatchFull: _watchFull);
+    final tail = s.hasMore || s.loading || s.error != null;
+    return Stack(
+      children: [
+        PageView.builder(
+          controller: _pages,
+          scrollDirection: Axis.vertical,
+          allowImplicitScrolling: true, // keeps the next page built: its player preloads
+          onPageChanged: _onPage,
+          itemCount: s.items.length + (tail ? 1 : 0),
+          itemBuilder: (context, i) {
+            if (i >= s.items.length) {
+              return s.error != null
+                  ? MessageView(icon: Icons.wifi_off_rounded, title: "Couldn't load more clips", action: 'Try again', onAction: _feed.loadMore)
+                  : const Center(child: CircularProgressIndicator(color: StColors.text, strokeWidth: 2.5));
+            }
+            final clip = s.items[i];
+            return ClipView(key: ValueKey(clip.id), clip: clip, playback: _pool[clip.id], actions: actions, highlight: i == _current ? _lookupWord : null);
+          },
+        ),
+        if (_hint && s.items.length > 1)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 132,
+            child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
+          ),
+      ],
+    );
+  }
+}
+
+/// The share link of a clip: the web app's player at the clip start when running in
+/// a browser, the YouTube video at that moment elsewhere.
+String clipShareUrl(Clip clip, Uri? page) {
+  final t = clip.startSec.floor();
+  if (page != null && kIsWeb) {
+    final base = Uri(scheme: page.scheme, host: page.host, port: page.hasPort ? page.port : null, path: page.path);
+    return '$base#/watch/${clip.videoId}?t=$t';
+  }
+  return 'https://www.youtube.com/watch?v=${clip.videoId}&t=${t}s';
+}
+
+/// "Swipe up for next", shown on the first visit until the learner swipes.
+class _SwipeHint extends StatefulWidget {
+  const _SwipeHint({required this.onShown});
+  final VoidCallback onShown;
+
+  @override
+  State<_SwipeHint> createState() => _SwipeHintState();
+}
+
+class _SwipeHintState extends State<_SwipeHint> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onShown();
+  }
+
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: AnimatedBuilder(
+      animation: _a,
+      builder: (context, child) => Transform.translate(offset: Offset(0, -6 * Curves.easeInOut.transform(_a.value)), child: child),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(999)),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 18),
+            SizedBox(width: 4),
+            Text(
+              'Swipe up for next',
+              style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

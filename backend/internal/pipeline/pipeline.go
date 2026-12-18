@@ -106,8 +106,9 @@ func (p *Pipeline) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TaskCrawlAll, p.handleCrawlAll)
 	mux.HandleFunc(TaskProcessVideo, p.handleProcess)
 	mux.HandleFunc(TaskSweep, p.handleSweep)
-	mux.HandleFunc(TaskTrending, func(ctx context.Context, _ *asynq.Task) error { return p.Store.RecomputeTrending(ctx) })
+	mux.HandleFunc(TaskTrending, p.handleTrending)
 	mux.HandleFunc(TaskNightly, p.handleNightly)
+	mux.HandleFunc(TaskClipVideo, p.handleClips) // Clips (wave 2)
 }
 
 func (p *Pipeline) handleCrawl(ctx context.Context, t *asynq.Task) error {
@@ -329,6 +330,12 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 		return err
 	}
 	published = true
+	// Clips (wave 2): pick clips from the freshly published subtitles, off the critical path.
+	if status == "ready" && p.Queue != nil {
+		if err := p.EnqueueClips(ctx, videoID); err != nil {
+			log.Warn("enqueue clips failed (run `stctl clips` later)", "err", err)
+		}
+	}
 	log.Info("video processed", "status", status, "cues", len(cues), "level", an.Level, "qa_en", enQA.Score,
 		"qa_tr", trQA.Score, "fixes", len(res.Fixes), "missing", len(res.Missing), "tokens_in", res.Usage.Prompt, "tokens_out", res.Usage.Output)
 	return nil
@@ -349,6 +356,13 @@ func (p *Pipeline) handleSweep(ctx context.Context, _ *asynq.Task) error {
 		return err
 	}
 	return p.Store.EnsureEventPartitions(ctx, 2)
+}
+
+func (p *Pipeline) handleTrending(ctx context.Context, _ *asynq.Task) error {
+	if err := p.Store.RecomputeTrending(ctx); err != nil {
+		return err
+	}
+	return p.Store.RecomputeClipPopularity(ctx) // Clips (wave 2)
 }
 
 func (p *Pipeline) handleNightly(ctx context.Context, _ *asynq.Task) error {

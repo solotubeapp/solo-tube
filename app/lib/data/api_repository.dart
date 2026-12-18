@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../auth/auth_service.dart';
 import '../core/config.dart';
+import '../models/clip.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
@@ -242,6 +243,29 @@ class ApiRepository implements SoloRepository {
       throw ExplainException(explainFailureOf(e));
     }
   }
+
+  // Clips (wave 2) -----------------------------------------------------------
+  ClipPage _clipPage(Map<String, dynamic> j) => ClipPage(
+    [for (final c in (j['items'] as List? ?? const [])) Clip.fromJson((c as Map).cast<String, dynamic>())],
+    j['next_cursor'] as String?,
+    requestId: j['request_id'] as String?,
+  );
+
+  @override
+  Future<ClipPage> clipsFeed(ClipTab tab, {String? cursor}) async => _clipPage(await _get('/v1/clips/feed/${tab.path}', {'cursor': ?cursor}));
+
+  @override
+  Future<void> saveClip(String clipId, bool saved) async {
+    try {
+      await (saved ? _dio.put('/v1/clips/$clipId/save') : _dio.delete('/v1/clips/$clipId/save'));
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) throw const NotFoundException();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ClipPage> savedClips({String? cursor}) async => _clipPage(await _get('/v1/clips/saved', {'cursor': ?cursor}));
 }
 
 /// Maps an AI explain HTTP error to what the app shows.

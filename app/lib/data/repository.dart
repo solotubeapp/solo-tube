@@ -1,3 +1,4 @@
+import '../models/clip.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
@@ -86,4 +87,14 @@ abstract interface class SoloRepository {
 
   /// Asks a follow-up question about explanation [id]. Throws [ExplainException].
   Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey);
+
+  // Clips (wave 2) -----------------------------------------------------------
+  /// One page of the Clips tab.
+  Future<ClipPage> clipsFeed(ClipTab tab, {String? cursor});
+
+  /// Adds or removes a saved clip (idempotent; the app writes locally first).
+  Future<void> saveClip(String clipId, bool saved);
+
+  /// The learner's saved clips, most recently saved first.
+  Future<ClipPage> savedClips({String? cursor});
 }

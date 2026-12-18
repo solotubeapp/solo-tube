@@ -1,3 +1,4 @@
+import '../models/clip.dart';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -102,6 +103,46 @@ class LocalStore {
   /// stand in for the server's lifetime Free counter.
   List<String> get explainUsed => _p.getStringList('explain_used') ?? const [];
   Future<void> setExplainUsed(List<String> v) => _p.setStringList('explain_used', v);
+
+  // Clips (wave 2) -----------------------------------------------------------
+  /// Saved clips, most recently saved first (source of truth on the device; synced
+  /// to the account in the background).
+  List<Clip> get savedClips {
+    final raw = _p.getString('saved_clips');
+    if (raw == null) return [];
+    return [for (final j in jsonDecode(raw) as List) Clip.fromJson((j as Map).cast<String, dynamic>())];
+  }
+
+  Future<void> setSavedClips(List<Clip> v) => _p.setString('saved_clips', jsonEncode([for (final c in v) c.toJson()]));
+
+  /// Save / unsave operations not yet confirmed by the server (clip id -> saved).
+  Map<String, bool> get pendingClipSaves {
+    final raw = _p.getString('clip_saves_pending');
+    return raw == null ? {} : (jsonDecode(raw) as Map).cast<String, bool>();
+  }
+
+  Future<void> setPendingClipSaves(Map<String, bool> v) => _p.setString('clip_saves_pending', jsonEncode(v));
+
+  /// Clips viewed recently (clip id -> viewed at, ms), for "not recently seen" ranking
+  /// in static mode. Bounded: entries older than [seenWindow] or past 500 are dropped.
+  Map<String, int> get seenClips {
+    final raw = _p.getString('clips_seen');
+    return raw == null ? {} : (jsonDecode(raw) as Map).cast<String, int>();
+  }
+
+  static const seenWindow = Duration(days: 7);
+
+  Future<void> markClipSeen(String id, {DateTime? at}) {
+    final now = (at ?? DateTime.now()).millisecondsSinceEpoch;
+    final cutoff = now - seenWindow.inMilliseconds;
+    final m = seenClips..removeWhere((_, t) => t < cutoff);
+    m[id] = now;
+    if (m.length > 500) {
+      final keep = (m.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(500);
+      return _p.setString('clips_seen', jsonEncode(Map.fromEntries(keep)));
+    }
+    return _p.setString('clips_seen', jsonEncode(m));
+  }
 
   Future<void> clearAll() => _p.clear();
 }

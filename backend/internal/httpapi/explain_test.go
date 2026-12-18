@@ -46,7 +46,9 @@ func (f *explainLLM) Generate(_ context.Context, r llm.Request) (llm.Response, e
 	return llm.Response{Text: fmt.Sprintf(`{"meaning":"Ý chính %d.","points":[{"term":%q,"kind":"word","explain":"ngựa vằn"}],"tip":"","suggestions":["Give me 2 more examples"]}`, n, term), Model: "fake"}, nil
 }
 
-func (f *explainLLM) Embed(context.Context, string, []string, int) ([][]float32, error) { return nil, nil }
+func (f *explainLLM) Embed(context.Context, string, []string, int) ([][]float32, error) {
+	return nil, nil
+}
 
 // explainServer is the test server with AI explain wired to a fake model.
 func explainServer(t *testing.T, e *env, f llm.Client) *httptest.Server {
@@ -79,9 +81,9 @@ type explainResp struct {
 	Translation   string `json:"translation"`
 	Focus         string `json:"focus"`
 	Answer        explain.Answer
-	Followups     []explainFollowupOut `json:"followups"`
-	FollowupsLeft int                  `json:"followups_left"`
-	Quota         explainQuota         `json:"quota"`
+	Followups     []explainFollowupOut  `json:"followups"`
+	FollowupsLeft int                   `json:"followups_left"`
+	Quota         explainQuota          `json:"quota"`
 	Error         struct{ Code string } `json:"error"`
 }
 

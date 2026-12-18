@@ -111,7 +111,7 @@ func TestBuildExplainPrompt(t *testing.T) {
 		`Video: "Why London is expensive" by Test.`,
 		">>> My daily commute costs more than my lunch. => Tiền đi lại mỗi ngày còn đắt hơn bữa trưa.",
 		"    Welcome back to the channel.", // context before
-		`Let's see "how" it works. => -`,  // context after, missing translation
+		`Let's see "how" it works. => -`,   // context after, missing translation
 		`tapped the word "commute"`,
 	} {
 		if !strings.Contains(user, want) {
