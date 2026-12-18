@@ -3,10 +3,12 @@ package batch
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,8 +33,36 @@ type GeminiGate struct {
 	Now         func() time.Time
 	Sleep       func(ctx context.Context, d time.Duration) error
 
-	mu   sync.Mutex // serialises request starts (pacing)
-	last time.Time
+	// TokensPerMinute caps the estimated input+output tokens sent in any 60 s
+	// (free tier: 250K TPM; every translate call carries the whole transcript).
+	TokensPerMinute int
+
+	mu     sync.Mutex // serialises request starts (pacing)
+	last   time.Time
+	window []tokenUse
+	denied atomic.Int64
+}
+
+type tokenUse struct {
+	at time.Time
+	n  int
+}
+
+// Denied counts requests refused by the daily cap since the gate was made.
+func (g *GeminiGate) Denied() int64 { return g.denied.Load() }
+
+// estimateTokens guesses a request's token cost: ~4 bytes per input token plus the
+// output budget, capped (Gemini counts the output actually produced, usually far less).
+func estimateTokens(body []byte) int {
+	n := len(body) / 4
+	if i := bytes.Index(body, []byte(`"maxOutputTokens":`)); i >= 0 {
+		var v int
+		fmt.Sscanf(string(body[i+len(`"maxOutputTokens":`):]), "%d", &v)
+		n += min(v, 8000)
+	} else {
+		n += 2000
+	}
+	return n
 }
 
 func (g *GeminiGate) now() time.Time {
@@ -80,15 +110,44 @@ func (g *GeminiGate) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !strings.Contains(req.URL.Path, ":generateContent") {
 		return base.RoundTrip(req)
 	}
+	var tokens int
+	if req.Body != nil && req.GetBody != nil {
+		if b, err := req.GetBody(); err == nil {
+			raw, _ := io.ReadAll(io.LimitReader(b, 64<<20))
+			b.Close()
+			tokens = estimateTokens(raw)
+		}
+	}
+	sleep := g.Sleep
+	if sleep == nil {
+		sleep = sleepCtx
+	}
 	g.mu.Lock()
 	if wait := g.last.Add(g.MinInterval).Sub(g.now()); wait > 0 {
-		sleep := g.Sleep
-		if sleep == nil {
-			sleep = sleepCtx
-		}
 		if err := sleep(req.Context(), wait); err != nil {
 			g.mu.Unlock()
 			return nil, err
+		}
+	}
+	if g.TokensPerMinute > 0 {
+		for {
+			now := g.now()
+			used := 0
+			keep := g.window[:0]
+			for _, u := range g.window {
+				if now.Sub(u.at) < time.Minute {
+					keep = append(keep, u)
+					used += u.n
+				}
+			}
+			g.window = keep
+			if len(g.window) == 0 || used+tokens <= g.TokensPerMinute {
+				break
+			}
+			if err := sleep(req.Context(), g.window[0].at.Add(time.Minute).Sub(now)+time.Millisecond); err != nil {
+				g.mu.Unlock()
+				return nil, err
+			}
 		}
 	}
 	now := g.now()
@@ -107,6 +166,11 @@ func (g *GeminiGate) RoundTrip(req *http.Request) (*http.Response, error) {
 	})
 	if allowed {
 		g.last = now
+		if g.TokensPerMinute > 0 {
+			g.window = append(g.window, tokenUse{now, tokens})
+		}
+	} else {
+		g.denied.Add(1)
 	}
 	g.mu.Unlock()
 	if err != nil {

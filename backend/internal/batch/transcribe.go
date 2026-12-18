@@ -37,7 +37,7 @@ type Media interface {
 	Encode(ctx context.Context, src, dst string) error
 	// Probe returns the duration and the silences of an audio file.
 	Probe(ctx context.Context, path string) (float64, []Silence, error)
-	// Cut writes [start, start+dur) of src to dst without re-encoding.
+	// Cut writes exactly [start, start+dur) of src to dst.
 	Cut(ctx context.Context, src, dst string, start, dur float64) error
 }
 
@@ -163,11 +163,12 @@ func parseProbe(out string) (float64, []Silence, error) {
 	return dur, sil, nil
 }
 
-// Cut copies a time range without re-encoding.
+// Cut re-encodes a time range. Stream copy would snap the start back to an Ogg page
+// (up to 1 s early), shifting every subtitle of the chunk; decoding is exact.
 func (m ExecMedia) Cut(ctx context.Context, src, dst string, start, dur float64) error {
 	out, err := exec.CommandContext(ctx, m.FFmpeg, "-nostdin", "-y", "-loglevel", "error",
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64), "-i", src, "-t", strconv.FormatFloat(dur, 'f', 3, 64),
-		"-c", "copy", dst).CombinedOutput()
+		"-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "32k", dst).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ffmpeg cut: %v: %s", err, trimTo(string(out), 300))
 	}
@@ -176,16 +177,25 @@ func (m ExecMedia) Cut(ctx context.Context, src, dst string, start, dur float64)
 
 // PlanChunks splits total seconds into chunks of about target seconds, cutting in the
 // middle of a silence near each target so no word is split. A chunk is never longer
-// than maxLen; without a silence in reach the cut falls exactly on the target.
+// than maxLen and never shorter than minTail (30 s, a quarter of target for small
+// targets) unless the audio is; without a
+// silence in reach the cut falls exactly on the target.
 func PlanChunks(total float64, silences []Silence, target, maxLen float64) []Span {
+	minTail := math.Min(30, target/4)
 	var spans []Span
 	pos := 0.0
 	for total-pos > maxLen {
 		want := pos + target
+		lo, hi := pos+target*0.6, math.Min(pos+maxLen, total-minTail)
+		if total-pos <= maxLen+minTail {
+			// Last two chunks: split the rest near its middle instead.
+			want = pos + (total-pos)/2
+			lo, hi = pos+minTail, total-minTail
+		}
 		best, bestDist := -1.0, math.Inf(1)
 		for _, s := range silences {
 			mid := (s.Start + s.End) / 2
-			if mid <= pos+target*0.6 || mid >= pos+maxLen {
+			if mid <= lo || mid >= hi {
 				continue
 			}
 			if d := math.Abs(mid - want); d < bestDist {

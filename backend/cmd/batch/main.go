@@ -26,6 +26,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // Gemini's quota day is Pacific time, whatever the Mac has installed
 
 	"github.com/solotubeapp/solo-tube/backend/internal/batch"
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
@@ -50,6 +51,8 @@ func main() {
 		err = cmdRun(ctx, os.Args[2:])
 	case "status":
 		err = cmdStatus(os.Args[2:])
+	case "retry":
+		err = cmdRetry(os.Args[2:])
 	default:
 		usage()
 	}
@@ -60,7 +63,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: batch select -csv FILE [-top 20] [-per 18] | run [-max-run 55m] | status   (all take -data DIR)")
+	fmt.Fprintln(os.Stderr, "usage: batch select -csv FILE [-top 20] [-per 18] | run [-max-run 55m] | status | retry ID...|failed   (all take -data DIR)")
 	os.Exit(2)
 }
 
@@ -195,7 +198,8 @@ func cmdRun(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	gate := &batch.GeminiGate{Store: st, PerDay: limits.GeminiPerDay, MinInterval: time.Minute / time.Duration(limits.GeminiPerMinute)}
+	gate := &batch.GeminiGate{Store: st, PerDay: limits.GeminiPerDay, TokensPerMinute: 200_000,
+		MinInterval: time.Minute / time.Duration(limits.GeminiPerMinute)}
 	gem := llm.NewGemini(cfg.GeminiAPIKey)
 	gem.HTTP.Transport = gate
 	pipe := &pipeline.Pipeline{Cfg: cfg, LLM: gem, Log: log,
@@ -206,12 +210,24 @@ func cmdRun(ctx context.Context, args []string) error {
 		STT:    stt.NewGroq(cfg.GroqAPIKey),
 		MaxRun: *maxRun, MaxWait: *maxWait, MaxVideos: *maxVideos, NoTranscribe: *noSTT, NoProcess: *noProc,
 	}
+	cleanTemp(log)
 	updateYtDlp(ctx, p, *ytdlp, log)
 	start := time.Now()
 	sum, err := r.Run(ctx)
 	log.Info("run finished", "transcribed", sum.Transcribed, "processed", sum.Processed, "skipped", sum.Skipped,
 		"failed", sum.Failed, "stop", sum.StopReason, "minutes", time.Since(start).Round(time.Second).Minutes())
 	return err
+}
+
+// cleanTemp removes audio temp folders left by a run that was killed (power loss);
+// the lock guarantees no other run is using them.
+func cleanTemp(log *slog.Logger) {
+	dirs, _ := filepath.Glob(filepath.Join(os.TempDir(), "solotube-*"))
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err == nil {
+			log.Info("removed leftover audio", "dir", d)
+		}
+	}
 }
 
 // updateYtDlp runs `yt-dlp -U` at most once a day: YouTube changes often and an old
@@ -311,4 +327,46 @@ func cmdStatus(args []string) error {
 		}
 	})
 	return nil
+}
+
+// cmdRetry puts failed videos back: transcribed ones (transcript on disk) go back to
+// translation, the others back to the queue.
+func cmdRetry(args []string) error {
+	fs := flag.NewFlagSet("retry", flag.ExitOnError)
+	data := fs.String("data", defaultData(), "data folder")
+	_ = fs.Parse(args)
+	if fs.NArg() == 0 {
+		usage()
+	}
+	p := batch.Paths{Root: *data}
+	release, err := batch.Lock(p)
+	if err != nil {
+		return err
+	}
+	defer release()
+	st, err := batch.OpenStore(p, batch.DefaultLimits, time.Now())
+	if err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, a := range fs.Args() {
+		want[a] = true
+	}
+	n := 0
+	err = st.Do(func(s *batch.State) {
+		for id, v := range s.Videos {
+			if !want[id] && !(want["failed"] && v.Stage == batch.StageFailed) {
+				continue
+			}
+			if _, err := os.Stat(p.Transcript(id)); err == nil {
+				v.Stage = batch.StageTranscribed
+			} else {
+				v.Stage = ""
+			}
+			v.Attempts, v.ProcessAttempts, v.LastError = 0, 0, ""
+			n++
+		}
+	})
+	fmt.Printf("%d videos put back\n", n)
+	return err
 }

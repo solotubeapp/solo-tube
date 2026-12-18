@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
@@ -79,7 +81,8 @@ type Runner struct {
 	NoTranscribe, NoProcess bool
 	MaxVideos               int // 0 = no limit (new transcriptions per run)
 
-	triedProcess map[string]bool
+	triedProcess    map[string]bool
+	triedTranscribe map[string]bool
 }
 
 // errNoBudget stops the run: the quota needs longer than MaxWait to come back.
@@ -92,10 +95,39 @@ func (e errNoBudget) Error() string {
 	return fmt.Sprintf("%s quota: next request possible in %s", e.what, e.wait.Round(time.Second))
 }
 
-// errOffline stops the run without charging the video: YouTube could not be reached.
+// errOffline stops the run without charging the video: YouTube, Groq or Gemini could
+// not be reached (network down, timeouts, 5xx).
 type errOffline struct{ err error }
 
 func (e errOffline) Error() string { return "offline: " + e.err.Error() }
+func (e errOffline) Unwrap() error { return e.err }
+
+// stopsRun reports errors that are nobody's fault and end the run without an attempt.
+func stopsRun(ctx context.Context, err error) bool {
+	var nb errNoBudget
+	var off errOffline
+	return errors.As(err, &nb) || errors.As(err, &off) || ctx.Err() != nil
+}
+
+// ytdlpNetwork are yt-dlp messages that mean "no network", not "bad video".
+var ytdlpNetwork = []string{"Unable to download webpage", "urlopen error", "timed out", "Temporary failure",
+	"nodename nor servname", "Connection reset", "Network is unreachable", "HTTP Error 5", "Read timed out",
+	"Unable to download API page", "Remote end closed connection"}
+
+// networkError reports whether err looks like a connectivity problem.
+func networkError(err error) bool {
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return true
+	}
+	msg := err.Error()
+	for _, p := range ytdlpNetwork {
+		if strings.Contains(msg, p) {
+			return true
+		}
+	}
+	return false
+}
 
 func (r *Runner) now() time.Time {
 	if r.Now != nil {
@@ -127,6 +159,9 @@ func (r *Runner) defaults() {
 	if r.triedProcess == nil {
 		r.triedProcess = map[string]bool{}
 	}
+	if r.triedTranscribe == nil {
+		r.triedTranscribe = map[string]bool{}
+	}
 }
 
 // Summary is what one run did.
@@ -138,6 +173,8 @@ type Summary struct {
 // Run processes until the quota, the queue or the time is used up.
 func (r *Runner) Run(ctx context.Context) (Summary, error) {
 	r.defaults()
+	clear(r.triedProcess)
+	clear(r.triedTranscribe)
 	var sum Summary
 	start := r.now()
 	_ = r.Store.Do(func(st *State) { st.LastRun = start })
@@ -145,27 +182,34 @@ func (r *Runner) Run(ctx context.Context) (Summary, error) {
 	for _, it := range r.Queue.Items {
 		items[it.ID] = it
 	}
+	geminiDown := false
 	for {
 		if err := ctx.Err(); err != nil {
 			sum.StopReason = "cancelled"
 			return sum, err
 		}
 		// 1. Translate transcribed videos first: a transcript waiting is quota already spent.
-		if !r.NoProcess {
-			if id := r.nextTranscribed(); id != "" {
-				if r.Gate.Remaining() > 0 {
-					r.triedProcess[id] = true
-					ok, err := r.process(ctx, id, items[id])
-					switch {
-					case err != nil && errors.Is(err, llm.ErrQuotaExhausted):
-						r.Log.Info("gemini daily quota reached; translation continues tomorrow", "video", id)
-					case err != nil:
-						r.Log.Warn("process failed", "video", id, "err", err)
-					case ok:
+		if !r.NoProcess && !geminiDown {
+			if id := r.nextTranscribed(); id != "" && r.Gate.Remaining() > 0 {
+				r.triedProcess[id] = true
+				ok, err := r.process(ctx, id, items[id])
+				switch {
+				case err == nil:
+					if ok {
 						sum.Processed++
 					}
-					continue
+				case errors.Is(err, llm.ErrQuotaExhausted):
+					r.Log.Info("gemini quota: translation continues later", "video", id, "err", err.Error())
+					geminiDown = true
+				case ctx.Err() != nil:
+					return sum, ctx.Err()
+				case errors.Is(err, llm.ErrTransient) || networkError(err):
+					r.Log.Warn("gemini unreachable; translation continues next run", "video", id, "err", err)
+					geminiDown = true
+				default:
+					r.Log.Warn("process failed", "video", id, "err", err)
 				}
+				continue
 			}
 		}
 		if r.NoTranscribe {
@@ -186,6 +230,7 @@ func (r *Runner) Run(ctx context.Context) (Summary, error) {
 			sum.StopReason = "queue empty"
 			return sum, nil
 		}
+		r.triedTranscribe[it.ID] = true
 		if wait := r.groqWait(billable(float64(it.DurationSec)), 1); wait > 0 {
 			if wait > r.MaxWait || r.now().Add(wait).Sub(start) > r.MaxRun {
 				sum.StopReason = errNoBudget{"groq", wait}.Error()
@@ -197,22 +242,17 @@ func (r *Runner) Run(ctx context.Context) (Summary, error) {
 			}
 		}
 		err := r.transcribe(ctx, it)
-		var nb errNoBudget
-		var off errOffline
 		var perm PermanentError
 		switch {
 		case err == nil:
 			sum.Transcribed++
-		case errors.As(err, &nb):
-			sum.StopReason = nb.Error()
-			return sum, nil
-		case errors.As(err, &off):
-			sum.StopReason = off.Error()
+		case ctx.Err() != nil:
+			return sum, ctx.Err()
+		case stopsRun(ctx, err):
+			sum.StopReason = err.Error()
 			return sum, nil
 		case errors.As(err, &perm):
 			sum.Skipped++
-		case ctx.Err() != nil:
-			return sum, ctx.Err()
 		default:
 			r.Log.Warn("transcription failed", "video", it.ID, "err", err)
 			var failed bool
@@ -263,13 +303,14 @@ func (r *Runner) nextTranscribed() string {
 	return id
 }
 
+// nextQueued is the first video in queue order with no stage yet, not tried this run.
 func (r *Runner) nextQueued() (Item, bool) {
 	var out Item
 	found := false
 	r.Store.View(func(st *State) {
 		for _, it := range r.Queue.Items {
 			v := st.Videos[it.ID]
-			if v == nil || v.Stage == "" {
+			if (v == nil || v.Stage == "") && !r.triedTranscribe[it.ID] {
 				out, found = it, true
 				return
 			}
@@ -278,34 +319,30 @@ func (r *Runner) nextQueued() (Item, bool) {
 	return out, found
 }
 
+// chunkPlan is saved with the finished chunks so a retry cuts the audio the same way.
+type chunkPlan struct {
+	Duration float64 `json:"duration"`
+	Spans    []Span  `json:"spans"`
+}
+
 // transcribe downloads, chunks and transcribes one video. Audio lives in a temp folder
 // that is removed on return; finished chunks are kept so a crash does not waste quota.
 func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 	log := r.Log.With("video", it.ID)
-	now := r.now()
-	_ = r.Store.Do(func(st *State) {
-		v := st.Video(it.ID)
-		v.Attempts++
-		v.UpdatedAt = now
-	})
+	// A transcript already on disk (state write lost in a crash) is not paid for twice.
+	var existing stt.Transcript
+	if readJSON(r.Paths.Transcript(it.ID), &existing) == nil && len(existing.Words) > 0 {
+		r.markTranscribed(it.ID, existing.Duration)
+		return nil
+	}
 	defer func() {
-		if err == nil {
-			return
-		}
-		var nb errNoBudget
-		var off errOffline
-		if errors.As(err, &nb) || errors.As(err, &off) || ctx.Err() != nil {
-			// Not the video's fault: give the attempt back.
-			_ = r.Store.Do(func(st *State) {
-				if v := st.Video(it.ID); v.Attempts > 0 {
-					v.Attempts--
-				}
-			})
+		if err == nil || stopsRun(ctx, err) {
 			return
 		}
 		var perm PermanentError
 		_ = r.Store.Do(func(st *State) {
 			v := st.Video(it.ID)
+			v.Attempts++ // booked only once the outcome is known: a crash costs no attempt
 			v.LastError = trimTo(err.Error(), 400)
 			v.UpdatedAt = r.now()
 			switch {
@@ -319,6 +356,7 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 		})
 		if errors.As(err, &perm) {
 			log.Info("video skipped", "reason", err.Error())
+			_ = os.RemoveAll(filepath.Join(r.Paths.VideoDir(it.ID), "parts"))
 		}
 	}()
 
@@ -334,6 +372,9 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 	defer os.RemoveAll(dir) // audio is never kept
 	src, err := r.Media.Fetch(ctx, it.ID, dir)
 	if err != nil {
+		if networkError(err) {
+			return errOffline{err}
+		}
 		return err
 	}
 	audio := filepath.Join(dir, "audio.ogg")
@@ -348,13 +389,25 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 	if dur > 45*60 {
 		return PermanentError{fmt.Sprintf("audio is %.0f s, longer than allowed", dur)}
 	}
-	spans := PlanChunks(dur, sil, r.ChunkTarget, r.ChunkMax)
-	// The daily quota must hold the whole video, or a half-done video would hold audio.
-	need := 0.0
-	for _, sp := range spans {
-		need += billable(sp.Len())
+	partsDir := filepath.Join(r.Paths.VideoDir(it.ID), "parts")
+	planPath := filepath.Join(partsDir, "plan.json")
+	var plan chunkPlan
+	if readJSON(planPath, &plan) != nil || math.Abs(plan.Duration-dur) > 2 || len(plan.Spans) == 0 {
+		_ = os.RemoveAll(partsDir) // no plan, or the audio changed: old chunks do not fit
+		plan = chunkPlan{Duration: dur, Spans: PlanChunks(dur, sil, r.ChunkTarget, r.ChunkMax)}
 	}
-	if wait := r.groqWait(need, float64(len(spans))); wait > 0 {
+	// Last span ends at the real duration of this download.
+	plan.Spans[len(plan.Spans)-1].End = math.Max(plan.Spans[len(plan.Spans)-1].Start+1, dur)
+	partPath := func(i int) string { return filepath.Join(partsDir, fmt.Sprintf("%02d.json", i)) }
+	// The daily quota must hold the rest of the video before anything is sent.
+	need, todo := 0.0, 0
+	for i, sp := range plan.Spans {
+		if _, err := os.Stat(partPath(i)); err != nil {
+			need += billable(sp.Len())
+			todo++
+		}
+	}
+	if wait := r.groqWait(need, float64(todo)); wait > 0 {
 		if wait > r.MaxWait {
 			return errNoBudget{"groq", wait}
 		}
@@ -362,17 +415,18 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 			return err
 		}
 	}
-	partsDir := filepath.Join(r.Paths.VideoDir(it.ID), "parts")
+	if err := writeJSON(planPath, plan); err != nil {
+		return err
+	}
 	full := stt.Transcript{Model: stt.Model, Language: "en"}
-	for i, sp := range spans {
-		partPath := filepath.Join(partsDir, fmt.Sprintf("%02d-%.1f-%.1f.json", i, sp.Start, sp.End))
+	for i, sp := range plan.Spans {
 		var t stt.Transcript
-		if readJSON(partPath, &t) == nil {
+		if readJSON(partPath(i), &t) == nil {
 			full.Append(shift(t, sp.Start))
 			continue
 		}
 		chunk := audio
-		if len(spans) > 1 {
+		if len(plan.Spans) > 1 {
 			chunk = filepath.Join(dir, fmt.Sprintf("chunk-%02d.ogg", i))
 			if err := r.Media.Cut(ctx, audio, chunk, sp.Start, sp.Len()); err != nil {
 				return err
@@ -385,7 +439,7 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 		if chunk != audio {
 			_ = os.Remove(chunk)
 		}
-		if err := writeJSON(partPath, t); err != nil {
+		if err := writeJSON(partPath(i), t); err != nil {
 			return err
 		}
 		full.Append(shift(t, sp.Start))
@@ -397,18 +451,27 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 	if err := writeJSON(r.Paths.Transcript(it.ID), full); err != nil {
 		return err
 	}
+	r.markTranscribed(it.ID, dur)
 	_ = os.RemoveAll(partsDir)
-	done := r.now()
-	_ = r.Store.Do(func(st *State) {
-		v := st.Video(it.ID)
-		v.Stage, v.AudioSec, v.LastError, v.UpdatedAt = StageTranscribed, dur, "", done
-		st.Day(done).Transcribed++
-	})
-	log.Info("transcribed", "audio_sec", math.Round(dur), "chunks", len(spans), "words", len(full.Words))
+	log.Info("transcribed", "audio_sec", math.Round(dur), "chunks", len(plan.Spans), "words", len(full.Words))
 	return nil
 }
 
+func (r *Runner) markTranscribed(id string, dur float64) {
+	done := r.now()
+	_ = r.Store.Do(func(st *State) {
+		v := st.Video(id)
+		if v.Stage == StageTranscribed {
+			return
+		}
+		v.Stage, v.AudioSec, v.LastError, v.UpdatedAt = StageTranscribed, dur, "", done
+		st.Day(done).Transcribed++
+	})
+}
+
 // groqCall sends one chunk when every Groq bucket has room, and books what it used.
+// Network trouble and 5xx stop the run (errOffline); 4xx other than 408/429 are the
+// file's fault and are not retried.
 func (r *Runner) groqCall(ctx context.Context, path string, secs float64) (stt.Transcript, error) {
 	need := billable(secs)
 	for attempt := 0; ; attempt++ {
@@ -433,23 +496,30 @@ func (r *Runner) groqCall(ctx context.Context, path string, secs float64) (stt.T
 		t, lim, err := r.STT.Transcribe(ctx, path, "")
 		at := r.now()
 		var rl *stt.RateLimitError
+		var he *stt.HTTPError
 		isRL := errors.As(err, &rl)
+		isHTTP := errors.As(err, &he)
+		// Did Groq possibly do (and bill) the work? Yes on success and on anything
+		// ambiguous (timeouts, resets after upload); no on 4xx, 429 and failed dials.
+		var op *net.OpError
+		dialFailed := errors.As(err, &op) && op.Op == "dial"
+		billed := err == nil || (!isRL && !(isHTTP && he.Status < 500) && !dialFailed)
 		_ = r.Store.Do(func(st *State) {
 			// Trust Groq's own counters when it sends them; otherwise book locally.
 			if lim.LimitAudio > 0 && lim.RemainingAudio >= 0 {
 				st.GroqHour.Cap, st.GroqHour.PerSec = float64(lim.LimitAudio), float64(lim.LimitAudio)/3600
 				st.GroqHour.Set(at, float64(lim.RemainingAudio))
-			} else if err == nil {
+			} else if billed {
 				st.GroqHour.Take(at, need)
 			}
 			if lim.LimitRequests > 0 && lim.RemainingRequests >= 0 {
 				st.GroqReq.Cap, st.GroqReq.PerSec = float64(lim.LimitRequests), float64(lim.LimitRequests)/86400
 				st.GroqReq.Set(at, float64(lim.RemainingRequests))
-			} else if err == nil || isRL {
+			} else if billed || isRL || isHTTP {
 				st.GroqReq.Take(at, 1)
 			}
 			d := st.Day(at)
-			if err == nil {
+			if billed {
 				st.GroqDay.Take(at, need)
 				d.AudioSec += secs
 				d.GroqRequests++
@@ -458,14 +528,18 @@ func (r *Runner) groqCall(ctx context.Context, path string, secs float64) (stt.T
 				d.RateLimited++
 				if rl.Daily() {
 					st.GroqBlockedUntil = at.Add(rl.RetryAfter)
-					st.GroqDay.Set(at, 0)
+					if strings.Contains(strings.ToLower(rl.Message), "audio") || strings.Contains(rl.Message, "ASD") {
+						st.GroqDay.Set(at, 0)
+					}
 				}
 			}
 		})
-		if err == nil {
+		switch {
+		case err == nil:
 			return t, nil
-		}
-		if isRL {
+		case ctx.Err() != nil:
+			return stt.Transcript{}, ctx.Err()
+		case isRL:
 			r.Log.Warn("groq rate limited", "retry_after", rl.RetryAfter.String(), "daily", rl.Daily(), "msg", trimTo(rl.Message, 200))
 			if rl.Daily() || attempt >= 3 || rl.RetryAfter > r.MaxWait {
 				return stt.Transcript{}, errNoBudget{"groq", rl.RetryAfter}
@@ -473,47 +547,75 @@ func (r *Runner) groqCall(ctx context.Context, path string, secs float64) (stt.T
 			if err := r.sleep(ctx, rl.RetryAfter+time.Second); err != nil {
 				return stt.Transcript{}, err
 			}
-			continue
-		}
-		if attempt >= 2 || ctx.Err() != nil {
-			return stt.Transcript{}, err
-		}
-		r.Log.Warn("groq call failed, retrying", "err", err)
-		if err := r.sleep(ctx, time.Duration(10*(attempt+1))*time.Second); err != nil {
-			return stt.Transcript{}, err
+		case isHTTP && he.Status >= 400 && he.Status < 500 && he.Status != 408:
+			if he.Status == 400 || he.Status == 413 || he.Status == 415 || he.Status == 422 {
+				return stt.Transcript{}, PermanentError{trimTo(err.Error(), 300)}
+			}
+			return stt.Transcript{}, err // 401/403: key problem, counted, visible in status
+		case attempt >= 2:
+			return stt.Transcript{}, errOffline{err}
+		default:
+			r.Log.Warn("groq call failed, retrying", "err", err)
+			if err := r.sleep(ctx, time.Duration(15*(attempt+1))*time.Second); err != nil {
+				return stt.Transcript{}, err
+			}
 		}
 	}
 }
 
-// process cuts, translates, checks and labels one transcribed video. A run cut short by
-// the Gemini quota leaves the video transcribed for the next day, without an attempt.
+// process cuts, translates, checks and labels one transcribed video. Quota and
+// network trouble leave it transcribed, without an attempt, for a later run.
 func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) {
 	log := r.Log.With("video", id)
+	// A result already on disk (state write lost) is not paid for twice.
+	var prev Result
+	if readJSON(r.Paths.Result(id), &prev) == nil && prev.Status != "" {
+		r.markProcessed(id, prev.Status, prev.Reason, 0)
+		return true, nil
+	}
 	var tr stt.Transcript
 	if err := readJSON(r.Paths.Transcript(id), &tr); err != nil {
-		return false, r.processFailed(id, fmt.Errorf("read transcript: %w", err), true)
+		return false, r.processFailed(ctx, id, fmt.Errorf("read transcript: %w", err), true)
 	}
 	if it.ID == "" {
 		it.ID = id
 	}
 	cues := segment.Cut(tr.Segments, tr.Words)
 	if len(cues) == 0 {
-		return false, r.processFailed(id, PermanentError{"no speech found"}, true)
-	}
-	// Rough request count: translate chunks + review chunks + classify, plus room for retries.
-	est := (len(cues)+49)/50 + (len(cues)+119)/120 + 1 + 3
-	if left := r.Gate.Remaining(); left < est {
-		return false, fmt.Errorf("%w: need ~%d requests, %d left today", llm.ErrQuotaExhausted, est, left)
+		return false, r.processFailed(ctx, id, PermanentError{"no speech found"}, true)
 	}
 	enQA := pipeline.QAOriginal(cues, tr.Segments)
-	meta := translate.Meta{Title: it.Title, Channel: it.Channel}
-	res, err := r.Pipe.Translator.Translate(ctx, meta, cues, pipeline.NativeLangs)
-	if err == nil && r.Gate.Remaining() == 0 {
-		// The cap was hit inside Translate: fill or review may have been skipped.
-		err = fmt.Errorf("%w: quota ran out during translation", llm.ErrQuotaExhausted)
+	// Translation is the expensive part: cached on disk so a later failure (analysis,
+	// quota) does not pay for it again. The cache is tied to the cue cut.
+	cachePath := filepath.Join(r.Paths.VideoDir(id), "translation.json")
+	var cache struct {
+		Cues   int              `json:"cues"`
+		Result translate.Result `json:"result"`
 	}
-	if err != nil {
-		return false, r.processFailed(id, err, false)
+	var res translate.Result
+	if readJSON(cachePath, &cache) == nil && cache.Cues == len(cues) && len(cache.Result.Lines) == len(cues) {
+		res = cache.Result
+	} else {
+		// Rough request count: translate chunks + review chunks + classify, plus room for retries.
+		est := (len(cues)+49)/50 + (len(cues)+119)/120 + 1 + 3
+		if left := r.Gate.Remaining(); left < est {
+			return false, fmt.Errorf("%w: need ~%d requests, %d left today", llm.ErrQuotaExhausted, est, left)
+		}
+		meta := translate.Meta{Title: it.Title, Channel: it.Channel}
+		var err error
+		denied := r.Gate.Denied()
+		res, err = r.Pipe.Translator.Translate(ctx, meta, cues, pipeline.NativeLangs)
+		if err == nil && r.Gate.Denied() > denied {
+			// The cap was hit inside Translate: a fill or review call may have been skipped.
+			err = fmt.Errorf("%w: quota ran out during translation", llm.ErrQuotaExhausted)
+		}
+		if err != nil {
+			return false, r.processFailed(ctx, id, err, false)
+		}
+		cache.Cues, cache.Result = len(cues), res
+		if err := writeJSON(cachePath, cache); err != nil {
+			return false, err
+		}
 	}
 	trQA := pipeline.QATranslation(cues, res)
 	v := store.VideoForPipeline{ID: id, Title: it.Title, Description: it.Description, ChannelID: it.ChannelID,
@@ -524,7 +626,7 @@ func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) 
 	}
 	an, usage, err := r.Pipe.Analyze(ctx, v, cues)
 	if err != nil {
-		return false, r.processFailed(id, fmt.Errorf("analyze: %w", err), false)
+		return false, r.processFailed(ctx, id, fmt.Errorf("analyze: %w", err), false)
 	}
 	an.Features["translate_usage"] = res.Usage
 	an.Features["classify_usage"] = usage
@@ -546,26 +648,37 @@ func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) 
 	if err := writeJSON(r.Paths.Result(id), out); err != nil {
 		return false, err
 	}
-	done := r.now()
-	_ = r.Store.Do(func(st *State) {
-		vs := st.Video(id)
-		vs.Stage, vs.LastError, vs.UpdatedAt = out.Status, out.Reason, done
-		d := st.Day(done)
-		if out.Status == StageReady {
-			d.Ready++
-		} else {
-			d.NeedsReview++
-		}
-		d.GeminiTokens += res.Usage.Prompt + res.Usage.Output + res.Usage.Thoughts + usage.Prompt + usage.Output + usage.Thoughts
-	})
+	tokens := res.Usage.Prompt + res.Usage.Output + res.Usage.Thoughts + usage.Prompt + usage.Output + usage.Thoughts
+	r.markProcessed(id, out.Status, out.Reason, tokens)
+	_ = os.Remove(cachePath)
 	log.Info("processed", "status", out.Status, "cues", len(cues), "level", an.Level, "qa_en", enQA.Score,
 		"qa_vi", trQA.Score, "fixes", len(res.Fixes), "missing", len(res.Missing))
 	return true, nil
 }
 
-// processFailed books a failed processing attempt. Quota errors cost no attempt.
-func (r *Runner) processFailed(id string, err error, final bool) error {
-	if errors.Is(err, llm.ErrQuotaExhausted) {
+func (r *Runner) markProcessed(id, status, reason string, tokens int) {
+	done := r.now()
+	_ = r.Store.Do(func(st *State) {
+		vs := st.Video(id)
+		if vs.Stage == status {
+			return
+		}
+		vs.Stage, vs.LastError, vs.UpdatedAt = status, reason, done
+		d := st.Day(done)
+		if status == StageReady {
+			d.Ready++
+		} else {
+			d.NeedsReview++
+		}
+		d.GeminiTokens += tokens
+	})
+}
+
+// processFailed books a failed processing attempt. Quota limits, network trouble and
+// Gemini overload cost no attempt: the transcript stays and is translated later.
+func (r *Runner) processFailed(ctx context.Context, id string, err error, final bool) error {
+	if errors.Is(err, llm.ErrQuotaExhausted) || errors.Is(err, llm.ErrTransient) || networkError(err) || ctx.Err() != nil {
+		_ = r.Store.Do(func(st *State) { st.Video(id).LastError = trimTo(err.Error(), 400) })
 		return err
 	}
 	var perm PermanentError
@@ -579,6 +692,7 @@ func (r *Runner) processFailed(id string, err error, final bool) error {
 			v.Stage = StageSkipped
 			st.Day(r.now()).Skipped++
 		case final || v.ProcessAttempts >= MaxAttempts:
+			// The transcript stays on disk; `batch retry ID` puts the video back.
 			v.Stage = StageFailed
 			st.Day(r.now()).Failed++
 		}

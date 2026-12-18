@@ -23,6 +23,9 @@ for f in solotube-batch ffmpeg; do
   codesign --verify "$DATA/bin/$f.new" 2>/dev/null || codesign -s - -f "$DATA/bin/$f.new"
   mv -f "$DATA/bin/$f.new" "$DATA/bin/$f"
 done
+for f in solotube-batch ffmpeg; do
+  lipo -archs "$DATA/bin/$f" 2>/dev/null | grep -qw "$(uname -m)" || { echo "$f is not built for $(uname -m)"; exit 1; }
+done
 "$DATA/bin/ffmpeg" -hide_banner -version | head -1
 [ -n "$CSV" ] && cp "$CSV" "$DATA/channels.csv"
 
@@ -38,10 +41,27 @@ if [ ! -f "$DATA/queue.json" ] && [ -f "$DATA/channels.csv" ]; then
   "$DATA/bin/solotube-batch" select -data "$DATA" -csv "$DATA/channels.csv"
 fi
 
-sed "s#__HOME__#$HOME#g" "$HERE/com.solotube.batch.plist" > "$PLIST.new"
+# yt-dlp needs a JS runtime (deno) for YouTube; put its folder on launchd's PATH.
+EXTRA=""
+for d in "$HOME/.deno/bin" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin; do
+  [ -x "$d/deno" ] && { EXTRA="$d"; break; }
+done
+RUNPATH="$DATA/bin:$HOME/.local/bin${EXTRA:+:$EXTRA}:/usr/bin:/bin:/usr/sbin:/sbin"
+PATH="$RUNPATH" "$HOME/.local/bin/yt-dlp" --version >/dev/null || { echo "yt-dlp does not run with launchd's PATH"; exit 1; }
+
+sed -e "s#__HOME__#$HOME#g" -e "s#__PATH__#$RUNPATH#g" "$HERE/com.solotube.batch.plist" > "$PLIST.new"
 plutil -lint "$PLIST.new" >/dev/null
 mv -f "$PLIST.new" "$PLIST"
-launchctl bootout "gui/$(id -u)/com.solotube.batch" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
-launchctl print "gui/$(id -u)/com.solotube.batch" | grep -E 'state|run interval|last exit' || true
+SVC="gui/$(id -u)/com.solotube.batch"
+if launchctl print "$SVC" >/dev/null 2>&1; then
+  launchctl bootout "$SVC" 2>/dev/null || true
+  for _ in $(seq 1 30); do launchctl print "$SVC" >/dev/null 2>&1 || break; sleep 1; done
+fi
+launchctl enable "$SVC" 2>/dev/null || true
+for i in 1 2 3 4 5; do
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" && break
+  [ "$i" = 5 ] && { echo "launchctl bootstrap failed"; exit 1; }
+  sleep 2
+done
+launchctl print "$SVC" | grep -E 'state|run interval|last exit' || true
 echo "installed; status: $DATA/bin/solotube-batch status -data $DATA"

@@ -17,7 +17,7 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>__HOME__/SoloTubeData/bin:__HOME__/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <string>__PATH__</string>
     <key>FFMPEG</key>
     <string>__HOME__/SoloTubeData/bin/ffmpeg</string>
     <key>YTDLP</key>

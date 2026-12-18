@@ -105,6 +105,17 @@ func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("groq rate limited, retry after %s: %s", e.RetryAfter, e.Message)
 }
 
+// HTTPError is a non-429 error status from Groq. 4xx (other than 408) will not get
+// better by retrying the same file.
+type HTTPError struct {
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("groq transcription: HTTP %d: %s", e.Status, e.Body)
+}
+
 // Daily reports whether the limit hit is a per-day one (requests or audio seconds per
 // day), which a short wait will not fix.
 func (e *RateLimitError) Daily() bool {
@@ -222,7 +233,7 @@ func (g *Groq) Transcribe(ctx context.Context, path string, prompt string) (Tran
 		return Transcript{}, lim, &RateLimitError{RetryAfter: ra, Message: msg}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return Transcript{}, lim, fmt.Errorf("groq transcription: HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		return Transcript{}, lim, &HTTPError{Status: resp.StatusCode, Body: truncate(string(raw), 300)}
 	}
 	var v GroqVerbose
 	if err := json.Unmarshal(raw, &v); err != nil {

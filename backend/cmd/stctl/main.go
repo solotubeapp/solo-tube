@@ -397,7 +397,7 @@ func importBatch(ctx context.Context, d *app.Deps, args []string) error {
 			texts = append(texts, c.Text)
 		}
 	}
-	fmt.Printf("imported %d videos, kept %d already ready\n", imported, kept)
+	fmt.Printf("imported %d videos, skipped %d (already ready, hidden or being processed)\n", imported, kept)
 	if *withDict && len(texts) > 0 {
 		missing, err := d.Store.MissingForms(ctx, dict.FormsInText(texts), pipeline.NativeLangs)
 		if err != nil {
@@ -437,23 +437,32 @@ func importOne(ctx context.Context, d *app.Deps, p batch.Paths, r batch.Result, 
 			return false, err
 		}
 	}
-	if _, err := d.Store.UpsertVideoMeta(ctx, store.VideoMeta{ID: v.ID, ChannelID: v.ChannelID, Title: v.Title,
+	inserted, err := d.Store.UpsertVideoMeta(ctx, store.VideoMeta{ID: v.ID, ChannelID: v.ChannelID, Title: v.Title,
 		Description: v.Description, ThumbnailURL: v.Thumbnail, PublishedAt: v.PublishedAt, DurationSec: v.DurationSec,
-		ViewCount: v.Views, LikeCount: v.Likes}, "discovered", ""); err != nil {
-		return false, err
-	}
-	// The lease keeps the worker away while the batch result is written; wasReady
-	// tells whether the video already serves subtitles.
-	_, wasReady, err := d.Store.ClaimForProcessing(ctx, v.ID, 5*time.Minute)
+		ViewCount: v.Views, LikeCount: v.Likes}, "discovered", "")
 	if err != nil {
 		return false, err
 	}
-	if wasReady && !force {
-		_ = d.Store.ReleaseProcessLease(ctx, v.ID)
-		return false, nil
-	}
-	if err := d.Store.SaveTranscript(ctx, v.ID, "", "stt", tr.Model, "en", tr.Words, tr.Segments); err != nil {
-		return false, err
+	if !inserted {
+		cur, err := d.Store.VideoStatus(ctx, v.ID)
+		if err != nil {
+			return false, err
+		}
+		if cur == "hidden" || cur == "rejected" {
+			return false, nil // an operator decision; never overridden by an import
+		}
+		// The lease keeps the cloud worker away while the batch result is written.
+		claimed, wasReady, err := d.Store.ClaimForProcessing(ctx, v.ID, 5*time.Minute)
+		if err != nil {
+			return false, err
+		}
+		if wasReady && !force {
+			_ = d.Store.ReleaseProcessLease(ctx, v.ID)
+			return false, nil
+		}
+		if !claimed && cur != "discovered" && cur != "queued_audio" && cur != "fetching_audio" {
+			return false, nil // another run is processing it right now
+		}
 	}
 	trackStatus := "published"
 	if r.Status != "ready" {
@@ -476,7 +485,8 @@ func importOne(ctx context.Context, d *app.Deps, p batch.Paths, r batch.Result, 
 		a.Features = map[string]any{}
 	}
 	a.Features["source"] = "batch"
-	if err := d.Store.PublishProcessed(ctx, v.ID, tracks, a, r.Status, r.Reason); err != nil {
+	if err := d.Store.ImportProcessed(ctx, v.ID, tr.Model, tr.Words, tr.Segments, tracks, a, r.Status, r.Reason); err != nil {
+		_ = d.Store.ReleaseProcessLease(context.WithoutCancel(ctx), v.ID)
 		return false, err
 	}
 	return true, nil

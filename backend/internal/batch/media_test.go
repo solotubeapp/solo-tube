@@ -54,3 +54,39 @@ func TestExecMediaWithRealFFmpeg(t *testing.T) {
 		t.Fatalf("encoded file too big: %d", fi.Size())
 	}
 }
+
+// TestCutIsSampleAccurate: a beep at 130.0 s must sit at 130.0-start in the chunk
+// (stream copy would snap the start back to an Ogg page, up to 1 s early).
+func TestCutIsSampleAccurate(t *testing.T) {
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.wav")
+	gen := exec.Command(ff, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+		"sine=frequency=440:sample_rate=16000:duration=200", "-af",
+		"volume=enable='not(between(t,130,130.5))':volume=0", src)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("generate: %v %s", err, out)
+	}
+	m := ExecMedia{FFmpeg: ff}
+	ctx := context.Background()
+	enc := filepath.Join(dir, "audio.ogg")
+	if err := m.Encode(ctx, src, enc); err != nil {
+		t.Fatal(err)
+	}
+	part := filepath.Join(dir, "chunk.ogg")
+	start := 123.456
+	if err := m.Cut(ctx, enc, part, start, 20); err != nil {
+		t.Fatal(err)
+	}
+	_, sil, err := m.Probe(ctx, part)
+	if err != nil || len(sil) == 0 {
+		t.Fatalf("probe: %v %v", sil, err)
+	}
+	beep := sil[0].End // first silence ends where the beep starts
+	if want := 130 - start; math.Abs(beep-want) > 0.05 {
+		t.Fatalf("beep at %.3f s in the chunk, want %.3f", beep, want)
+	}
+}

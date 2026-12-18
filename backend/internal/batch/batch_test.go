@@ -732,7 +732,7 @@ func TestOfflineCostsNoAttempt(t *testing.T) {
 	}
 	var v *VideoState
 	h.st.View(func(st *State) { v = st.Videos["vid00"] })
-	if v == nil || v.Attempts != 0 || v.Stage != "" {
+	if v != nil && (v.Attempts != 0 || v.Stage != "") {
 		t.Fatalf("offline runs should not use attempts: %+v", v)
 	}
 	h.media.offline = false
@@ -741,5 +741,25 @@ func TestOfflineCostsNoAttempt(t *testing.T) {
 	}
 	if s := stage(h, "vid00"); s != StageReady {
 		t.Fatalf("stage %q", s)
+	}
+}
+
+func TestGeminiGateTokensPerMinute(t *testing.T) {
+	clk := &clock{t: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
+	st, _ := newTestStore(t, clk.Now())
+	rt := &countRT{}
+	g := &GeminiGate{Store: st, PerDay: 100, MinInterval: time.Second, TokensPerMinute: 10_000, Base: rt, Now: clk.Now, Sleep: clk.Sleep}
+	c := &http.Client{Transport: g}
+	body := `{"generationConfig":{"maxOutputTokens":1000},"x":"` + strings.Repeat("a", 4*3000) + `"}` // ~4000 tokens
+	start := clk.Now()
+	for i := 0; i < 5; i++ {
+		resp, err := c.Post("https://x/v1beta/models/m:generateContent", "application/json", strings.NewReader(body))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatal(resp, err)
+		}
+	}
+	// 2 fit per minute: calls 3 and 5 each wait for the window to slide.
+	if el := clk.Now().Sub(start); el < 2*time.Minute || el > 2*time.Minute+10*time.Second {
+		t.Fatalf("5 calls of ~4K tokens under 10K TPM took %v", el)
 	}
 }

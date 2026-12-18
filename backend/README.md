@@ -43,7 +43,10 @@ hour by launchd (`deploy/mac/com.solotube.batch.plist`, installed by
   Flash-Lite free tier: 15 RPM, 500 RPD) goes through `batch.GeminiGate`: 12 RPM pacing,
   480/day cap counted per HTTP attempt, stops on Google's daily 429.
 - QA gate as in the worker: `ready` or `needs_review`.
-- `batch status`: counts, quota levels, last 7 days.
+- `batch status`: counts, quota levels, last 7 days. `batch retry failed` puts failed videos back.
+- Network trouble (YouTube, Groq, Gemini unreachable) ends the run without charging the
+  video an attempt; a transcribed video is never re-transcribed, and finished chunks and
+  translations are cached so a crash costs no quota.
 - `stctl import-batch [-dict] ~/SoloTubeData`: load results into Postgres later.
 
 ## Run locally
