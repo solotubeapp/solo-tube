@@ -43,6 +43,11 @@ type Config struct {
 	SMTPPassword string
 	MailFrom     string
 
+	// AudioBaseURL is where the pre-generated pronunciation clips are served from: an
+	// S3-compatible bucket behind the CDN, e.g. https://cdn.watchsolotube.com/audio
+	// (objects keep the manifest's paths: v1/<slug>/us.mp3). Used by stctl import-pronunciation.
+	AudioBaseURL string
+
 	PublicCacheMaxAge time.Duration // Cache-Control max-age for public JSON (subtitles, dictionary)
 	CORSOrigins       []string
 	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
@@ -74,6 +79,7 @@ func Load() (Config, error) {
 		SMTPUser:          os.Getenv("SMTP_USER"),
 		SMTPPassword:      os.Getenv("SMTP_PASSWORD"),
 		MailFrom:          get("MAIL_FROM", "Solo Tube <no-reply@watchsolotube.com>"),
+		AudioBaseURL:      os.Getenv("AUDIO_BASE_URL"),
 		PublicCacheMaxAge: getDuration("PUBLIC_CACHE_MAX_AGE", 10*time.Minute),
 		CORSOrigins:       getList("CORS_ORIGINS", nil),
 	}

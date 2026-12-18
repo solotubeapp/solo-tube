@@ -5,23 +5,29 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/solotubeapp/solo-tube/backend/internal/pron"
 )
 
 // DictEntry is a dictionary entry shown on the tap-to-translate sheet.
 type DictEntry struct {
-	Lemma      string    `json:"lemma"`
-	Lang       string    `json:"lang"`
-	IPAUS      string    `json:"ipa_us"`
-	IPAUK      string    `json:"ipa_uk"`
-	POS        string    `json:"pos"`
-	Meaning    string    `json:"meaning"`
-	Definition string    `json:"definition"`
-	Tip        string    `json:"tip"`
-	AudioUS    string    `json:"audio_us"`
-	AudioUK    string    `json:"audio_uk"`
-	Source     string    `json:"source"`
-	Quality    int16     `json:"-"`
-	UpdatedAt  time.Time `json:"-"`
+	Lemma      string `json:"lemma"`
+	Lang       string `json:"lang"`
+	IPAUS      string `json:"ipa_us"`
+	IPAUK      string `json:"ipa_uk"`
+	POS        string `json:"pos"`
+	Meaning    string `json:"meaning"`
+	Definition string `json:"definition"`
+	Tip        string `json:"tip"`
+	AudioUS    string `json:"audio_us"`
+	AudioUK    string `json:"audio_uk"`
+	// Slow (0.7x) clips, derived from AudioUS/AudioUK by convention (".../us.mp3" ->
+	// ".../us-slow.mp3"); not stored. Omitted when the entry has no audio.
+	AudioUSSlow string    `json:"audio_us_slow,omitempty"`
+	AudioUKSlow string    `json:"audio_uk_slow,omitempty"`
+	Source      string    `json:"source"`
+	Quality     int16     `json:"-"`
+	UpdatedAt   time.Time `json:"-"`
 }
 
 // LemmaOf resolves a surface form to its lemma (empty when unknown).
@@ -45,7 +51,66 @@ func (s *Store) GetDictEntry(ctx context.Context, lemma, lang string) (DictEntry
 		FROM dictionary_entries WHERE lemma = $1 AND lang = $2`, lemma, lang).Scan(
 		&e.Lemma, &e.Lang, &e.IPAUS, &e.IPAUK, &e.POS, &e.Meaning, &e.Definition, &e.Tip, &e.AudioUS, &e.AudioUK,
 		&e.Source, &e.Quality, &e.UpdatedAt)
+	e.fillSlow()
 	return e, notFound(err)
+}
+
+func (e *DictEntry) fillSlow() {
+	e.AudioUSSlow, e.AudioUKSlow = pron.SlowURL(e.AudioUS), pron.SlowURL(e.AudioUK)
+}
+
+// PronUpdate is one lemma's pronunciation data from stctl import-pronunciation. Empty
+// fields leave the stored value unchanged.
+type PronUpdate struct {
+	Lemma, Tip, IPAUS, IPAUK, AudioUS, AudioUK string
+}
+
+// ImportPronunciation writes tips, IPA corrections and audio URLs for existing entries
+// of a language in one statement, and returns the lemmas that have no entry.
+func (s *Store) ImportPronunciation(ctx context.Context, lang string, rows []PronUpdate) (updated int, missing []string, err error) {
+	if len(rows) == 0 {
+		return 0, nil, nil
+	}
+	cols := make([][]string, 6)
+	for _, r := range rows {
+		for i, v := range []string{r.Lemma, r.Tip, r.IPAUS, r.IPAUK, r.AudioUS, r.AudioUK} {
+			cols[i] = append(cols[i], v)
+		}
+	}
+	q, err := s.Pool.Query(ctx, `
+		WITH u AS (
+			SELECT * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[])
+				AS u(lemma, tip, ipa_us, ipa_uk, audio_us, audio_uk)
+		), upd AS (
+			UPDATE dictionary_entries d SET
+				tip        = CASE WHEN u.tip <> '' THEN u.tip ELSE d.tip END,
+				ipa_us     = CASE WHEN u.ipa_us <> '' THEN u.ipa_us ELSE d.ipa_us END,
+				ipa_uk     = CASE WHEN u.ipa_uk <> '' THEN u.ipa_uk ELSE d.ipa_uk END,
+				audio_us   = CASE WHEN u.audio_us <> '' THEN u.audio_us ELSE d.audio_us END,
+				audio_uk   = CASE WHEN u.audio_uk <> '' THEN u.audio_uk ELSE d.audio_uk END,
+				updated_at = now()
+			FROM u WHERE d.lang = $1 AND d.lemma = u.lemma
+			RETURNING d.lemma
+		)
+		SELECT u.lemma, upd.lemma IS NOT NULL FROM u LEFT JOIN upd ON upd.lemma = u.lemma`,
+		lang, cols[0], cols[1], cols[2], cols[3], cols[4], cols[5])
+	if err != nil {
+		return 0, nil, err
+	}
+	defer q.Close()
+	for q.Next() {
+		var lemma string
+		var ok bool
+		if err := q.Scan(&lemma, &ok); err != nil {
+			return 0, nil, err
+		}
+		if ok {
+			updated++
+		} else {
+			missing = append(missing, lemma)
+		}
+	}
+	return updated, missing, q.Err()
 }
 
 // SaveDictEntry stores an entry and its surface forms. A lower-quality source never

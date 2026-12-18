@@ -52,6 +52,7 @@ func (s *Store) DictionaryDump(ctx context.Context, lang string) (map[string]Dic
 		if err := rows.Scan(&e.Lemma, &e.Lang, &e.IPAUS, &e.IPAUK, &e.POS, &e.Meaning, &e.Definition, &e.Tip, &e.AudioUS, &e.AudioUK, &e.Source); err != nil {
 			return nil, nil, err
 		}
+		e.fillSlow()
 		entries[e.Lemma] = e
 	}
 	if err := rows.Err(); err != nil {
