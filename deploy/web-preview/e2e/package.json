@@ -9,6 +9,6 @@
   "dependencies": {
     "playwright": "1.66.1",
     "pngjs": "7.0.0",
-    "selenium-webdriver": "4.55.0"
+    "selenium-webdriver": "4.38.0"
   }
 }

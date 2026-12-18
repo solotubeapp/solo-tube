@@ -3,7 +3,8 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
-/// Calls `player.<method>(args...)` on the YouTube IFrame API player of [videoId]
+/// Calls `player.<method>(args...)` on the YouTube IFrame API player whose
+/// controller key is [key] (the player screen keys its controller by video id)
 /// directly. Returns false if the player isn't there (yet), so the caller can fall
 /// back to the plugin's bridge.
 ///
@@ -12,7 +13,8 @@ import 'package:web/web.dart' as web;
 /// `player.seekTo(12.5, true)` throws and nothing happens, and any other script
 /// (such as unloading YouTube's caption module) is refused. The player page lives in
 /// a same-origin srcdoc iframe, so its `player` object can be called directly.
-bool ytDirectCall(String videoId, String method, List<Object> args) {
+bool ytDirectCall(String key, String method, List<Object> args) {
+  final id = _elementId(key);
   try {
     final frames = web.document.querySelectorAll('iframe');
     for (var i = 0; i < frames.length; i++) {
@@ -20,7 +22,7 @@ bool ytDirectCall(String videoId, String method, List<Object> args) {
       if (frame == null || !frame.isA<web.HTMLIFrameElement>()) continue;
       final f = frame as web.HTMLIFrameElement;
       final doc = f.contentDocument;
-      if (doc == null || doc.getElementById('youtube_$videoId') == null) continue;
+      if (doc == null || doc.getElementById(id) == null) continue;
       final win = f.contentWindow;
       if (win == null) return false;
       final player = (win as JSObject)['player'];
@@ -34,6 +36,10 @@ bool ytDirectCall(String videoId, String method, List<Object> args) {
   return false;
 }
 
+/// The id of the player's element in its frame: youtube_player_iframe names it
+/// `youtube_<key>` with every '-' turned into '_' (video ids often contain '-').
+String _elementId(String key) => 'youtube_${key.replaceAll('-', '_')}';
+
 JSAny? _js(Object a) => switch (a) {
   final num n => n.toJS,
   final bool b => b.toJS,
@@ -41,11 +47,12 @@ JSAny? _js(Object a) => switch (a) {
   _ => a.jsify(),
 };
 
-/// Makes the YouTube iframe of [videoId] ignore every touch and mouse event, so
+/// Makes the YouTube iframe of the player keyed [key] ignore every touch and mouse event, so
 /// YouTube never shows its own title bar, "More videos" row or logo in response to a
 /// tap or hover (on iPhone Safari a tap otherwise reaches the iframe even under
 /// Flutter's overlay). All input is handled by the app's own player overlay.
-void ytLockInput(String videoId) {
+void ytLockInput(String key) {
+  final id = _elementId(key);
   try {
     final frames = web.document.querySelectorAll('iframe');
     for (var i = 0; i < frames.length; i++) {
@@ -54,7 +61,7 @@ void ytLockInput(String videoId) {
       final f = frame as web.HTMLIFrameElement;
       final doc = f.contentDocument;
       if (doc == null) continue;
-      final inner = doc.getElementById('youtube_$videoId');
+      final inner = doc.getElementById(id);
       if (inner == null) continue;
       f.style.pointerEvents = 'none';
       if (inner.isA<web.HTMLElement>()) (inner as web.HTMLElement).style.pointerEvents = 'none';

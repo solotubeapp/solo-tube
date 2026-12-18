@@ -58,7 +58,7 @@ const SHOWN_UI = `
 // Top document helpers: the app's srcdoc iframe that hosts the YouTube player.
 const HOST = (id) => `
   for (const f of document.querySelectorAll('iframe')) {
-    try { if (f.contentDocument && f.contentDocument.getElementById('youtube_${id}')) return f; } catch (_) {}
+    try { if (f.contentDocument && f.contentDocument.getElementById('youtube_${id.replaceAll('-', '_')}')) return f; } catch (_) {}
   }
   return null;`;
 
@@ -180,7 +180,9 @@ async function save(driver, name) {
 
 const caps = { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true };
 if (process.env.SIM_UDID) caps['safari:deviceUDID'] = process.env.SIM_UDID;
+console.log('starting a Safari session on the iOS Simulator');
 const driver = await within(new Builder().usingServer('http://127.0.0.1:4444').withCapabilities(caps).build(), 240000, 'session start');
+console.log('session started');
 try {
   for (const v of VIDEOS) {
     try { await within(run(driver, v), 8 * 60 * 1000, `${v} run`); } catch (e) { failures.push(`${v}: test crashed: ${e.stack || e}`); await save(driver, `${v}-crash`); }
