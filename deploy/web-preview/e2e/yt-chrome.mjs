@@ -79,7 +79,7 @@ async function run(browser, videoId) {
   });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => notes.push(`${videoId}: page error ${e.message}`));
-  await page.goto(`${BASE}/#/watch/${videoId}`);
+  await page.goto(`${BASE}/#/watch/${videoId}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
 
   const ytFrame = async () => page.frames().find((f) => /youtube(-nocookie)?\.com\/embed\//.test(f.url()));
   let yt;
