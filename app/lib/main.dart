@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
@@ -57,6 +58,9 @@ Future<void> main() async {
   // Returning users: make sure the guest identity exists and the profile is synced.
   if (local.onboarded) unawaited(container.read(profileProvider.notifier).syncToServer());
 
+  // Pushed screens (the player) get their own URL on web, so a reload or a shared
+  // link reopens the same video.
+  GoRouter.optionURLReflectsImperativeAPIs = true;
   runApp(UncontrolledProviderScope(container: container, child: const SoloTubeApp()));
 }
 
