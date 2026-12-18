@@ -10,6 +10,8 @@
 //	stctl status
 //	stctl export-static -out DIR [-lang vi]
 //	stctl import-pronunciation -tips FILE [-manifest FILE -base-url URL] [-lang vi] [-dry-run]
+//	stctl explain-batch -video ID | -all [-lang vi] [-batch 6] [-concurrency 4] [-force]
+//	stctl explain-static -subs DIR -out DIR [-catalog FILE] [-lang vi]   (no database needed)
 package main
 
 import (
@@ -43,6 +45,13 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if os.Args[1] == "explain-static" {
+		// Works from snapshot files alone: no database or Redis.
+		if err := explainStatic(ctx, os.Args[2:]); err != nil {
+			fail(err)
+		}
+		return
+	}
 	d, err := app.Open(ctx, "stctl", os.Args[1] == "migrate")
 	if err != nil {
 		fail(err)
@@ -71,6 +80,8 @@ func main() {
 		err = exportStatic(ctx, d, args)
 	case "import-pronunciation":
 		err = importPronunciation(ctx, d, args)
+	case "explain-batch":
+		err = explainBatch(ctx, d, args)
 	default:
 		usage()
 	}
@@ -80,7 +91,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL]")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi]")
 	os.Exit(2)
 }
 
@@ -337,6 +348,15 @@ func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
 			return err
 		}
 	}
+	// AI explain answers pre-generated with `stctl explain-batch` (wave 2).
+	explained := 0
+	for _, v := range vids {
+		n, err := exportExplain(ctx, d, v.ID, *lang, filepath.Join(*out, "explain"))
+		if err != nil {
+			return fmt.Errorf("%s explain: %w", v.ID, err)
+		}
+		explained += n
+	}
 	entries, forms, err := d.Store.DictionaryDump(ctx, *lang)
 	if err != nil {
 		return err
@@ -344,7 +364,7 @@ func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
 	if err := writeJSON(filepath.Join(*out, "dict."+*lang+".json"), map[string]any{"entries": entries, "forms": forms}); err != nil {
 		return err
 	}
-	fmt.Printf("exported %d videos, %d dictionary entries to %s\n", len(vids), len(entries), *out)
+	fmt.Printf("exported %d videos, %d dictionary entries, %d AI explain answers to %s\n", len(vids), len(entries), explained, *out)
 	return nil
 }
 

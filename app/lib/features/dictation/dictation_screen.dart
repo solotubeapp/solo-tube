@@ -1,0 +1,770 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
+
+import '../../core/entitlements.dart';
+import '../../core/events.dart';
+import '../../core/providers.dart';
+import '../../models/models.dart';
+import '../../theme/colors.dart';
+import '../../widgets/common.dart';
+import '../auth/guest_prompt.dart';
+import 'checker.dart';
+import 'dictation_audio.dart';
+import 'dictation_controller.dart';
+import 'dictation_hooks.dart';
+import 'dictation_items.dart';
+import 'limit_sheet.dart';
+
+/// Opens dictation (all sentences, or one video's), or the "come back tomorrow"
+/// sheet over the current screen when today's Free sentences are used up. Entry
+/// points (Words tab button, a video) should call this rather than push the route.
+Future<void> openDictation(BuildContext context, WidgetRef ref, {String? videoId}) async {
+  await ref.read(dictationQuotaProvider.notifier).refresh();
+  if (!context.mounted) return;
+  if (ref.read(dictationQuotaProvider).reached) {
+    await showDictationLimit(context, ref);
+    return;
+  }
+  await context.push(videoId == null ? '/dictation' : '/dictation?video=$videoId');
+}
+
+/// What the learner picked on the dictation limit sheet.
+enum DictationLimitChoice { premium, review, tomorrow }
+
+/// "That's 5 dictation sentences today" sheet (LimitDictation design).
+Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef ref) {
+  final q = ref.read(dictationQuotaProvider);
+  final saved = ref.read(savedWordsProvider).length;
+  ref.read(eventsProvider).log('limit_shown', props: {'feature': 'dictation'});
+  return showModalBottomSheet<DictationLimitChoice>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.6),
+    builder: (ctx) => FreeLimitSheet(
+      icon: Icons.headphones_rounded,
+      title: 'That’s ${q.limit} dictation sentences today. Nice work!',
+      body: 'Come back tomorrow for ${q.limit} more, or keep going now with Premium.',
+      used: q.used,
+      limit: q.limit,
+      options: [
+        LimitOption(
+          icon: Icons.workspace_premium_outlined,
+          title: 'Try Premium free for 7 days',
+          subtitle: 'Unlimited dictation and detailed stats',
+          primary: true,
+          onTap: () {
+            Navigator.of(ctx).pop(DictationLimitChoice.premium);
+            showPremium(context, feature: 'Unlimited dictation');
+          },
+        ),
+        LimitOption(
+          icon: Icons.style_outlined,
+          iconColor: StColors.green,
+          title: 'Review your words instead',
+          subtitle: saved == 0 ? 'Save words from videos to review them' : '$saved word${saved == 1 ? '' : 's'} ready to review',
+          onTap: () {
+            Navigator.of(ctx).pop(DictationLimitChoice.review);
+            context.go('/words');
+          },
+        ),
+        LimitOption(
+          icon: Icons.schedule_rounded,
+          title: 'Come back tomorrow',
+          subtitle: '${q.limit} new sentences at 00:00',
+          onTap: () => Navigator.of(ctx).pop(DictationLimitChoice.tomorrow),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Dictation: listen to a sentence from a video, type it, see what was right.
+class DictationScreen extends ConsumerStatefulWidget {
+  const DictationScreen({super.key, this.videoId});
+
+  /// Only sentences from this video (opened from a video); null = saved words and
+  /// recently watched videos.
+  final String? videoId;
+
+  @override
+  ConsumerState<DictationScreen> createState() => _DictationScreenState();
+}
+
+class _DictationScreenState extends ConsumerState<DictationScreen> {
+  late final SegmentAudio _audio;
+  final _input = TextEditingController();
+  final _focus = FocusNode();
+  int _index = 0;
+  String? _preparedKey;
+  DictationResult? _result;
+  bool _hint = false;
+  Future<(String, DictEntry)?>? _missed;
+
+  @override
+  void initState() {
+    super.initState();
+    _audio = ref.read(segmentAudioFactoryProvider)();
+    _input.addListener(_onInput);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(dictationQuotaProvider.notifier).refresh();
+      if (mounted && ref.read(dictationQuotaProvider).reached) await _limitThenMaybeLeave();
+    });
+  }
+
+  bool _hasText = false;
+  void _onInput() {
+    final has = _input.text.trim().isNotEmpty;
+    if (has != _hasText) setState(() => _hasText = has);
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _focus.dispose();
+    _audio.dispose();
+    super.dispose();
+  }
+
+  void _close() => context.canPop() ? context.pop() : context.go('/words');
+
+  Future<void> _limitThenMaybeLeave() async {
+    _focus.unfocus();
+    final choice = await showDictationLimit(context, ref);
+    // "Come back tomorrow" or dismissed with nothing left today: leave dictation.
+    if (mounted && choice != DictationLimitChoice.review && choice != DictationLimitChoice.premium && _result == null) _close();
+  }
+
+  void _prepare(DictationItem item) {
+    if (_preparedKey == item.key) return;
+    _preparedKey = item.key;
+    scheduleMicrotask(() => _audio.prepare(item));
+  }
+
+  Future<void> _check(DictationItem item) async {
+    if (_input.text.trim().isEmpty || _result != null) return;
+    final r = checkDictation(item.en, _input.text);
+    _focus.unfocus();
+    unawaited(_audio.stop());
+    r.score >= 0.8 ? HapticFeedback.mediumImpact() : HapticFeedback.lightImpact();
+    setState(() {
+      _result = r;
+      _missed = _lookupMissed(r);
+    });
+    final counted = await ref.read(dictationQuotaProvider.notifier).complete(item, r);
+    if (counted && mounted) onDictationSentenceDone(ref, item, r);
+  }
+
+  static const _skipWords = {
+    'the',
+    'a',
+    'an',
+    'to',
+    'of',
+    'and',
+    'or',
+    'in',
+    'on',
+    'at',
+    'is',
+    'it',
+    'i',
+    'you',
+    'we',
+    'they',
+    'he',
+    'she',
+    'be',
+    'so',
+    'do',
+    'not',
+    'but',
+    'for',
+    'with',
+    'that',
+    'this',
+    'my',
+    'your',
+    'are',
+    'was',
+    'as',
+    'by',
+    'up',
+  };
+
+  /// The first meaningful word the learner missed, with its dictionary entry.
+  Future<(String, DictEntry)?> _lookupMissed(DictationResult r) async {
+    final lang = ref.read(profileProvider).nativeLang;
+    final repo = ref.read(repositoryProvider);
+    final words = r.missedWords.map((w) => w.toLowerCase()).where((w) => w.length > 2 && !_skipWords.contains(w) && !RegExp(r'\d').hasMatch(w)).toSet();
+    for (final w in words.take(3)) {
+      try {
+        final e = await repo.lookup(w, lang);
+        if (e.meaning.isNotEmpty) return (w, e);
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _next(List<DictationItem> items) async {
+    if (ref.read(dictationQuotaProvider).reached) {
+      await _limitThenMaybeLeave();
+      return;
+    }
+    setState(() {
+      _index++;
+      _result = null;
+      _missed = null;
+      _hint = false;
+      _input.clear();
+    });
+    if (_index < items.length) {
+      final item = items[_index];
+      _preparedKey = item.key;
+      await _audio.prepare(item);
+      // Play the new sentence straight away: the tap on Next is the user gesture.
+      if (mounted) unawaited(_audio.play());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final quota = ref.watch(dictationQuotaProvider);
+    final items = ref.watch(dictationItemsProvider(widget.videoId));
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 10, 16, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: _close,
+                    icon: Icon(Icons.close_rounded, color: p.text, size: 24),
+                    tooltip: 'End dictation',
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Dictation',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
+                    ),
+                  ),
+                  if (quota.counterText != null)
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => showDictationLimit(context, ref),
+                        child: Text(
+                          quota.counterText!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: items.when(
+                loading: () => Center(child: CircularProgressIndicator(strokeWidth: 2.4, color: p.muted)),
+                error: (_, _) => MessageView(
+                  icon: Icons.wifi_off_rounded,
+                  title: 'Couldn’t load sentences',
+                  body: 'Check your connection and try again.',
+                  action: 'Try again',
+                  onAction: () => ref.invalidate(dictationItemsProvider(widget.videoId)),
+                ),
+                data: (list) {
+                  if (list.isEmpty) {
+                    return MessageView(
+                      icon: Icons.headphones_rounded,
+                      title: 'No sentences yet',
+                      body: 'Watch a video or save a few words, then come back to practise them by ear.',
+                      action: 'Find a video',
+                      onAction: () => context.go('/home'),
+                    );
+                  }
+                  if (_index >= list.length) {
+                    return MessageView(
+                      icon: Icons.check_circle_outline_rounded,
+                      title: 'That’s every sentence for now',
+                      body: 'Watch more videos or save more words to get new dictation sentences.',
+                      action: 'Done',
+                      onAction: _close,
+                    );
+                  }
+                  final item = list[_index];
+                  _prepare(item);
+                  return _session(list, item);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _session(List<DictationItem> items, DictationItem item) {
+    final p = context.pal;
+    final r = _result;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Listen to the sentence and type what you hear.', style: TextStyle(fontSize: 15, height: 1.5, color: p.muted)),
+                const SizedBox(height: 16),
+                _AudioCard(audio: _audio, item: item, hint: _hint && r == null, onHint: () => setState(() => _hint = !_hint)),
+                const SizedBox(height: 16),
+                Text(
+                  'Your answer',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2),
+                ),
+                const SizedBox(height: 8),
+                r == null ? _answerField(item) : _ResultView(result: r),
+                if (r != null) ...[
+                  const SizedBox(height: 16),
+                  _Feedback(result: r, translation: item.tr, missed: _missed),
+                  _MissedWordCard(missed: _missed, item: item),
+                ],
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: r == null
+              ? PrimaryButton(label: 'Check', height: 54, onPressed: _hasText ? () => _check(item) : null)
+              : PrimaryButton(label: 'Next sentence', height: 54, onPressed: () => _next(items)),
+        ),
+      ],
+    );
+  }
+
+  Widget _answerField(DictationItem item) {
+    final p = context.pal;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 92),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.border, width: 1.5),
+      ),
+      child: TextField(
+        key: const ValueKey('dictation-input'),
+        controller: _input,
+        focusNode: _focus,
+        minLines: 3,
+        maxLines: 6,
+        autocorrect: false,
+        enableSuggestions: false,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _check(item),
+        style: TextStyle(fontSize: 17, height: 1.6, color: p.text),
+        cursorColor: StColors.green,
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          isCollapsed: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          hintText: 'Type what you hear',
+          hintStyle: TextStyle(fontSize: 17, color: p.muted),
+        ),
+      ),
+    );
+  }
+}
+
+class _AudioCard extends StatelessWidget {
+  const _AudioCard({required this.audio, required this.item, required this.hint, required this.onHint});
+  final SegmentAudio audio;
+  final DictationItem item;
+  final bool hint;
+  final VoidCallback onHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: Stack(
+        children: [
+          // The video plays (hidden) behind the card: its sound is the sentence.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: AspectRatio(aspectRatio: 16 / 9, child: audio.view()),
+                ),
+              ),
+            ),
+          ),
+          PointerInterceptor(
+            child: Container(
+              width: double.infinity,
+              color: p.surface,
+              padding: const EdgeInsets.all(22),
+              child: ListenableBuilder(
+                listenable: audio,
+                builder: (context, _) => Column(
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: audio.playing ? 'Stop' : 'Play sentence',
+                      child: Material(
+                        color: p.primaryFill,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          key: const ValueKey('dictation-play'),
+                          customBorder: const CircleBorder(),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            audio.playing ? audio.stop() : audio.play();
+                          },
+                          child: SizedBox(
+                            width: 84,
+                            height: 84,
+                            child: Icon(audio.playing ? Icons.graphic_eq_rounded : Icons.volume_up_outlined, size: 34, color: p.primaryInk),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _Chip(label: '0.75x', bold: true, selected: audio.slow, semantics: 'Slow speed', onTap: () => audio.setSlow(!audio.slow)),
+                        _Chip(
+                          label: 'Replay',
+                          icon: Icons.replay_rounded,
+                          semantics: 'Replay the sentence',
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            audio.play();
+                          },
+                        ),
+                        _Chip(label: hint ? 'Hide hint' : 'Show hint', selected: hint, onTap: onHint),
+                      ],
+                    ),
+                    if (hint) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        dictationHint(item.en),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 16, height: 1.5, letterSpacing: 1.2, color: p.text2, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Text(
+                      audio.failed ? 'This video can’t be played here. Try the next sentence.' : (item.videoTitle.isEmpty ? '' : 'From “${item.videoTitle}”'),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, height: 1.4, color: p.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.label, required this.onTap, this.icon, this.selected = false, this.bold = false, this.semantics});
+  final String label;
+  final IconData? icon;
+  final bool selected, bold;
+  final String? semantics;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final fg = selected ? StColors.green : p.text;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semantics,
+      child: Material(
+        color: p.raised,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: selected ? p.text : Colors.transparent),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 6)],
+                Text(
+                  label,
+                  style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: fg),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Wrong word red (struck through), the right word green, missing words green and
+/// underlined, as in the design.
+Color _red(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFF8A80) : const Color(0xFFC62828);
+Color _green(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? StColors.green : const Color(0xFF15803D);
+
+class _ResultView extends StatelessWidget {
+  const _ResultView({required this.result});
+  final DictationResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final red = TextStyle(color: _red(context), decoration: TextDecoration.lineThrough, decorationColor: _red(context));
+    final green = TextStyle(color: _green(context));
+    final spans = <InlineSpan>[];
+    void add(String text, [TextStyle? style]) {
+      if (spans.isNotEmpty) spans.add(const TextSpan(text: ' '));
+      spans.add(TextSpan(text: text, style: style));
+    }
+
+    for (final t in result.tokens) {
+      switch (t.mark) {
+        case WordMark.correct:
+          add(t.text);
+        case WordMark.typo:
+          add(t.text, green);
+        case WordMark.wrong:
+          add(t.typed, red);
+          add(t.text, green);
+        case WordMark.missing:
+          add(t.text, green.copyWith(decoration: TextDecoration.underline, decorationColor: _green(context), decorationStyle: TextDecorationStyle.dotted));
+        case WordMark.extra:
+          add(t.typed, red);
+      }
+    }
+    return Container(
+      key: const ValueKey('dictation-result'),
+      constraints: const BoxConstraints(minHeight: 92),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.border, width: 1.5),
+      ),
+      child: Text.rich(
+        TextSpan(
+          style: TextStyle(fontSize: 17, height: 1.6, color: p.text),
+          children: spans,
+        ),
+      ),
+    );
+  }
+}
+
+class _Feedback extends StatelessWidget {
+  const _Feedback({required this.result, required this.translation, required this.missed});
+  final DictationResult result;
+  final String translation;
+  final Future<(String, DictEntry)?>? missed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final good = result.score >= 0.8;
+    final bg = good ? (dark ? StColors.greenDeep : const Color(0xFFE3F6EA)) : p.surface;
+    return Container(
+      key: const ValueKey('dictation-feedback'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: good ? null : Border.all(color: p.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(good ? Icons.check_rounded : Icons.hearing_rounded, size: 18, color: good ? _green(context) : p.muted),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FutureBuilder<(String, DictEntry)?>(
+              future: missed,
+              builder: (context, snap) {
+                final hit = snap.data;
+                final head = result.perfect ? 'Perfect, every word right.' : '${result.right} of ${result.total} word${result.total == 1 ? '' : 's'} right.';
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        style: TextStyle(fontSize: 14, height: 1.5, color: p.text2),
+                        children: [
+                          TextSpan(
+                            text: head,
+                            style: TextStyle(fontWeight: FontWeight.w700, color: p.text),
+                          ),
+                          if (!good && !result.perfect) const TextSpan(text: ' Listen again and compare.'),
+                          if (hit != null) ...[
+                            TextSpan(text: ' “${hit.$1}” here means '),
+                            TextSpan(
+                              text: _short(hit.$2.meaning),
+                              style: const TextStyle(color: StColors.gold),
+                            ),
+                            const TextSpan(text: '.'),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (translation.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(translation, style: const TextStyle(fontSize: 14, height: 1.45, color: StColors.gold)),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _short(String meaning) => meaning.split(RegExp(r'[;,]')).first.trim();
+}
+
+class _MissedWordCard extends ConsumerWidget {
+  const _MissedWordCard({required this.missed, required this.item});
+  final Future<(String, DictEntry)?>? missed;
+  final DictationItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.pal;
+    return FutureBuilder<(String, DictEntry)?>(
+      future: missed,
+      builder: (context, snap) {
+        final e = snap.data?.$2;
+        if (e == null) return const SizedBox.shrink();
+        final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
+                  child: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 18, color: saved ? StColors.green : p.text),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: e.lemma,
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text),
+                            ),
+                            if (e.pos.isNotEmpty)
+                              TextSpan(
+                                text: '  ${_abbr(e.pos)}',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.muted),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        e.meaning,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: StColors.gold),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 32,
+                  child: FilledButton(
+                    onPressed: () async {
+                      HapticFeedback.mediumImpact();
+                      await ref
+                          .read(savedWordsProvider.notifier)
+                          .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
+                      ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
+                      if (!saved && context.mounted) await showGuestPrompt(context, ref);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: saved ? p.raised : p.primaryFill,
+                      foregroundColor: saved ? StColors.green : p.primaryInk,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: const StadiumBorder(),
+                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+                    ),
+                    child: Text(saved ? 'Saved' : 'Save word'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  static String _abbr(String pos) => switch (pos.toLowerCase()) {
+    'noun' => 'n.',
+    'verb' => 'v.',
+    'adjective' => 'adj.',
+    'adverb' => 'adv.',
+    _ => pos,
+  };
+}

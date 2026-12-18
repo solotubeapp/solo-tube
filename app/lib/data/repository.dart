@@ -1,3 +1,4 @@
+import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
 
@@ -64,4 +65,25 @@ abstract interface class SoloRepository {
 
   /// Mirrors app preferences to the account settings.
   Future<void> updateSettings(Map<String, Object?> patch);
+
+  // Dictation + AI explain (wave 2) -------------------------------------------
+
+  /// Videos the learner watched recently (dictation sentences come from them).
+  Future<List<VideoCard>> dictationSources();
+
+  /// Sentences finished on [day] (local date, YYYY-MM-DD) as the server counts them.
+  Future<DictationDay> dictationToday(String day);
+
+  /// Records a finished sentence ([key] = videoId:cue). Resending the same key is
+  /// harmless. Throws [DictationLimitException] when today's Free sentences are used up.
+  Future<DictationDay> dictationDone(String day, String key, int correct, int total);
+
+  Future<ExplainQuota> explainQuota();
+
+  /// Explains the line [cue] (or the line starting at [at] seconds) of a video.
+  /// Retries reuse [idempotencyKey]. Throws [ExplainException].
+  Future<ExplainResult> explain({required String videoId, int? cue, double? at, String focus = '', required String lang, required String idempotencyKey});
+
+  /// Asks a follow-up question about explanation [id]. Throws [ExplainException].
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey);
 }

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../auth/auth_service.dart';
 import '../core/config.dart';
+import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
 import 'repository.dart';
@@ -184,4 +185,77 @@ class ApiRepository implements SoloRepository {
 
   @override
   Future<void> updateSettings(Map<String, Object?> patch) => _dio.patch('/v1/me/settings', data: patch);
+
+  // Dictation + AI explain (wave 2) -------------------------------------------
+
+  @override
+  Future<List<VideoCard>> dictationSources() async {
+    final j = await _get('/v1/dictation/sources');
+    return [for (final v in (j['items'] as List? ?? const [])) VideoCard.fromJson((v as Map).cast<String, dynamic>())];
+  }
+
+  @override
+  Future<DictationDay> dictationToday(String day) async => DictationDay.fromJson(await _get('/v1/dictation/today', {'day': day}));
+
+  @override
+  Future<DictationDay> dictationDone(String day, String key, int correct, int total) async {
+    try {
+      final r = await _dio.post<Map<String, dynamic>>('/v1/dictation/done', data: {'day': day, 'key': key, 'correct': correct, 'total': total});
+      return DictationDay.fromJson(r.data ?? const {});
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      if (e.response?.statusCode == 403 && body is Map && body['today'] is Map) {
+        throw DictationLimitException(DictationDay.fromJson((body['today'] as Map).cast<String, dynamic>()));
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ExplainQuota> explainQuota() async => ExplainQuota.fromJson(await _get('/v1/explain/quota'));
+
+  @override
+  Future<ExplainResult> explain({required String videoId, int? cue, double? at, String focus = '', required String lang, required String idempotencyKey}) =>
+      _explainCall('/v1/explain', {
+        'video_id': videoId,
+        'cue': ?cue,
+        if (cue == null) 'at': ?at,
+        if (focus.isNotEmpty) 'focus': focus,
+        'lang': lang,
+        'idempotency_key': idempotencyKey,
+      });
+
+  @override
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey) =>
+      _explainCall('/v1/explain/$id/followup', {'question': question, 'idempotency_key': idempotencyKey});
+
+  /// The model can take a while: AI explain calls get a longer receive timeout.
+  Future<ExplainResult> _explainCall(String path, Map<String, Object?> body) async {
+    try {
+      final r = await _dio.post<Map<String, dynamic>>(
+        path,
+        data: body,
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
+      );
+      return ExplainResult.fromJson(r.data ?? const {});
+    } on DioException catch (e) {
+      throw ExplainException(explainFailureOf(e));
+    }
+  }
+}
+
+/// Maps an AI explain HTTP error to what the app shows.
+ExplainFailure explainFailureOf(DioException e) {
+  final r = e.response;
+  if (r == null) return ExplainFailure.network;
+  final body = r.data;
+  final code = body is Map && body['error'] is Map ? '${(body['error'] as Map)['code']}' : '';
+  return switch (code) {
+    'sign_in_required' => ExplainFailure.signInRequired,
+    'explain_limit' => ExplainFailure.limit,
+    'followup_limit' => ExplainFailure.followupLimit,
+    'explain_daily_cap' => ExplainFailure.dailyCap,
+    'not_found' => ExplainFailure.notFound,
+    _ => r.statusCode == 404 ? ExplainFailure.notFound : ExplainFailure.unavailable,
+  };
 }

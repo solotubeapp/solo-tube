@@ -21,6 +21,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/auth"
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
+	"github.com/solotubeapp/solo-tube/backend/internal/explain"
 	"github.com/solotubeapp/solo-tube/backend/internal/feed"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
@@ -36,6 +37,7 @@ type Server struct {
 	Feed     *feed.Service
 	Dict     *dict.Service
 	Pipeline *pipeline.Pipeline // used by the edge endpoints to enqueue processing
+	Explain  *explain.Service   // AI explain (wave 2); nil = unavailable
 	Log      *slog.Logger
 
 	users userCache
@@ -94,6 +96,16 @@ func (s *Server) Router() http.Handler {
 				r.Post("/streak/activity", s.postActivity)
 			})
 			r.Get("/streak", s.getStreak)
+			// AI explain + dictation (wave 2).
+			r.Get("/explain/quota", s.getExplainQuota)
+			r.Group(func(r chi.Router) {
+				r.Use(s.rateLimitUser("explain", 20, time.Minute), s.rateLimitUser("explain_h", 120, time.Hour))
+				r.Post("/explain", s.postExplain)
+				r.Post("/explain/{id}/followup", s.postExplainFollowup)
+			})
+			r.Get("/dictation/today", s.getDictationToday)
+			r.With(s.rateLimitUser("dictation", 60, time.Minute)).Post("/dictation/done", s.postDictationDone)
+			r.Get("/dictation/sources", s.getDictationSources)
 		})
 	})
 

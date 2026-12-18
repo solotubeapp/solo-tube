@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +15,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/db"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
+	"github.com/solotubeapp/solo-tube/backend/internal/explain"
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
@@ -33,6 +35,7 @@ type Deps struct {
 	LLM      llm.Client
 	Pipeline *pipeline.Pipeline
 	Dict     *dict.Service
+	Explain  *explain.Service // AI explain (wave 2)
 }
 
 // NewLogger returns the JSON stdout logger used everywhere (12-factor logs).
@@ -79,6 +82,7 @@ func Open(ctx context.Context, service string, migrate bool) (*Deps, error) {
 	gem := llm.NewGemini(cfg.GeminiAPIKey)
 	d := &Deps{Cfg: cfg, Log: log, Pool: pool, Store: st, Redis: rdb, RedisOpt: aopt, Queue: asynq.NewClient(aopt), LLM: gem}
 	d.Dict = &dict.Service{Store: st, LLM: gem, Model: cfg.DictModel, Redis: rdb}
+	d.Explain = &explain.Service{Store: st, Explainer: &explain.Explainer{LLM: gem, Model: cfg.ExplainModel, Timeout: 20 * time.Second}}
 	d.Pipeline = &pipeline.Pipeline{
 		Cfg: cfg, Store: st, LLM: gem, YT: youtube.New(cfg.YouTubeAPIKey), Dict: d.Dict, Queue: d.Queue, Log: log,
 		Translator: translate.New(gem, translate.Options{Model: cfg.TranslateModel, ReviewModel: cfg.ReviewModel}),

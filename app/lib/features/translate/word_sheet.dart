@@ -10,6 +10,7 @@ import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
+import '../explain/explain_button.dart';
 import '../words/word_limit_sheet.dart';
 import 'pronouncer.dart';
 
@@ -237,32 +238,45 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           ),
         ),
         const SizedBox(height: 14),
-        SizedBox(
-          height: 52,
-          child: FilledButton.icon(
-            onPressed: () async {
-              HapticFeedback.mediumImpact();
-              final wasSaved = saved;
-              final result = await ref
-                  .read(savedWordsProvider.notifier)
-                  .toggle(SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()));
-              if (result == SaveResult.limitReached) {
-                if (mounted) await showWordLimitSheet(context); // wave 2: Free list is full
-                return;
-              }
-              ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
-              if (!wasSaved && mounted) await showGuestPrompt(context, ref);
-            },
-            icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
-            label: Text(saved ? 'Saved' : 'Save word'),
-            style: FilledButton.styleFrom(
-              backgroundColor: saved ? StColors.raised2 : StColors.text,
-              foregroundColor: saved ? StColors.green : StColors.bg,
-              side: const BorderSide(color: StColors.text),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+        // Save word + AI explain (wave 2) side by side.
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    HapticFeedback.mediumImpact();
+                    final wasSaved = saved;
+                    final result = await ref
+                        .read(savedWordsProvider.notifier)
+                        .toggle(
+                          SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()),
+                        );
+                    if (result == SaveResult.limitReached) {
+                      if (mounted) await showWordLimitSheet(context); // wave 2: Free list is full
+                      return;
+                    }
+                    ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
+                    if (!wasSaved && mounted) await showGuestPrompt(context, ref);
+                  },
+                  icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
+                  label: Text(saved ? 'Saved' : 'Save word'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: saved ? StColors.raised2 : StColors.text,
+                    foregroundColor: saved ? StColors.green : StColors.bg,
+                    side: const BorderSide(color: StColors.text),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+                  ),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AiExplainButton(videoId: widget.videoId, at: widget.at, sentence: widget.sentence, focus: widget.word),
+            ),
+          ],
         ),
       ],
     );
