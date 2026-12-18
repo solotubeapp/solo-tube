@@ -2,6 +2,7 @@ import '../features/search/text_match.dart';
 import '../models/clip.dart';
 import '../models/discover_models.dart';
 import 'clip_ranking.dart';
+
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -189,7 +190,7 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
   Future<WordsDelta> wordsSince(String cursor) async => WordsDelta(items: const [], cursor: cursor, hasMore: false, limit: null);
 
   @override
-  Future<void> putWord(SavedWord w, String lang) async {}
+  Future<void> putWord(SavedWord w, String lang, {bool legacy = false}) async {}
 
   @override
   Future<void> deleteWord(String lemma) async {}
@@ -274,7 +275,9 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
       }
     }
     if (hit == null) throw const ExplainException(ExplainFailure.fullAppOnly);
-    final key = '$videoId:${hit.cue}';
+    // One Free use = one sentence (video, line, language), whatever word was tapped,
+    // as on the server. (Vietnamese keeps the key used before languages were added.)
+    final key = lang == 'vi' ? '$videoId:${hit.cue}' : '$videoId:${hit.cue}:$lang';
     final used = [..._local.explainUsed];
     if (!_devPremium && !used.contains(key)) {
       if (used.length >= FreeLimits.aiExplainLifetime) throw const ExplainException(ExplainFailure.limit);
@@ -306,7 +309,8 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
   }
 
   @override
-  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey) async => throw const ExplainException(ExplainFailure.fullAppOnly);
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey, {String focus = ''}) async =>
+      throw const ExplainException(ExplainFailure.fullAppOnly);
 
   // Clips (wave 2) -----------------------------------------------------------
   // data/clips.json is written by `stctl export-static`; ranking runs on the device

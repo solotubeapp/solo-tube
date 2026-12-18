@@ -108,9 +108,14 @@ class ExplainResult {
     required this.followupsLeft,
     required this.quota,
     this.followupsSupported = true,
+    this.focus = '',
   });
 
   final String id, videoId, sentence, translation;
+
+  /// The word [answer] is about ('' = the whole sentence). One session (one Free use)
+  /// covers every word of its sentence.
+  final String focus;
   final int cue;
   final ExplainAnswer answer;
   final List<ExplainFollowup> followups;
@@ -130,6 +135,7 @@ class ExplainResult {
     followups: [for (final f in (j['followups'] as List? ?? const [])) ExplainFollowup.fromJson((f as Map).cast<String, dynamic>())],
     followupsLeft: _i(j['followups_left']),
     quota: ExplainQuota.fromJson((j['quota'] as Map?)?.cast<String, dynamic>() ?? const {}),
+    focus: _s(j['focus']),
   );
 }
 

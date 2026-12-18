@@ -63,6 +63,10 @@ class StreakNotifier extends Notifier<StreakState> {
 
   Map<String, ActivityTotals> _totals = {};
   Set<String> _pending = {};
+
+  /// Unsent activity of accounts that signed out on this device, by uid (sent when
+  /// the account signs in here again).
+  Map<String, Map<String, ActivityTotals>> _parked = {};
   String? _owner;
   bool _ownerGuest = true;
   Future<void>? _running, _queued;
@@ -74,6 +78,10 @@ class StreakNotifier extends Notifier<StreakState> {
     _pending = {for (final d in (j['pending'] as List? ?? const [])) '$d'};
     _owner = j['owner'] as String?;
     _ownerGuest = j['owner_guest'] as bool? ?? true;
+    _parked = {
+      for (final e in ((j['parked'] as Map?) ?? const {}).entries)
+        '${e.key}': {for (final d in (e.value as Map).entries) '${d.key}': ActivityTotals.fromJson(d.value as List)},
+    };
     ref.listen(authStateProvider, (_, _) => unawaited(sync()));
     Future.microtask(() => ref.mounted ? sync() : null);
     return StreakState(days: {for (final d in (j['days'] as List? ?? const [])) '$d'}, serverBest: (j['best'] as num?)?.toInt() ?? 0);
@@ -88,6 +96,10 @@ class StreakNotifier extends Notifier<StreakState> {
     'best': state.serverBest,
     'owner': _owner,
     'owner_guest': _ownerGuest,
+    if (_parked.isNotEmpty)
+      'parked': {
+        for (final e in _parked.entries) e.key: {for (final d in e.value.entries) d.key: d.value.toJson()},
+      },
   });
 
   /// Reports learning activity: [seconds] of video for [ActivityKind.watch], otherwise
@@ -136,13 +148,29 @@ class StreakNotifier extends Notifier<StreakState> {
       if (auth.uid == null) return;
       if (_owner != auth.uid) {
         // Another account on this device: a guest's days move with them (the server
-        // merges them too); a signed-out account's days stay with that account.
-        if (_owner != null && !_ownerGuest) {
+        // merges them too); a signed-out account's days stay with that account, and
+        // the ones it had not sent yet are kept for it until it signs in here again.
+        final previous = _owner;
+        if (previous != null && !_ownerGuest) {
+          final unsent = {
+            ...?_parked[previous],
+            for (final d in _pending)
+              if (_totals[d] != null) d: _totals[d]!,
+          };
+          if (unsent.isNotEmpty) _parked[previous] = unsent;
           _totals = {};
           _pending = {};
           state = const StreakState(days: {});
         } else {
           _pending.addAll(_totals.entries.where((e) => e.value.active).map((e) => e.key));
+        }
+        final back = _parked.remove(auth.uid);
+        if (back != null) {
+          for (final e in back.entries) {
+            _totals[e.key] = _max(_totals[e.key], e.value);
+            _pending.add(e.key);
+          }
+          state = StreakState(days: {...state.days, ...back.entries.where((e) => e.value.active).map((e) => e.key)}, serverBest: state.serverBest);
         }
         _owner = auth.uid;
         _ownerGuest = !auth.signedIn;
@@ -165,5 +193,14 @@ class StreakNotifier extends Notifier<StreakState> {
     }
   }
 }
+
+/// Field-wise maximum (daily totals only grow; the server keeps maxima too).
+ActivityTotals _max(ActivityTotals? a, ActivityTotals b) => a == null
+    ? b
+    : ActivityTotals(
+        watchSec: a.watchSec > b.watchSec ? a.watchSec : b.watchSec,
+        reviews: a.reviews > b.reviews ? a.reviews : b.reviews,
+        dictation: a.dictation > b.dictation ? a.dictation : b.dictation,
+      );
 
 final streakProvider = NotifierProvider<StreakNotifier, StreakState>(StreakNotifier.new);

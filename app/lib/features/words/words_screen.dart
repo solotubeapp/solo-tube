@@ -36,6 +36,7 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
     final p = context.pal;
     final now = ref.watch(minuteClockProvider);
     final words = ref.watch(savedWordsProvider);
+    final overLimit = ref.watch(wordsOverLimitProvider);
     final buckets = {for (final w in words) w.key: bucketOf(w, now)};
     int count(WordBucket b) => buckets.values.where((x) => x == b).length;
     final sorted = [...words]
@@ -78,6 +79,11 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: _SummaryCard(due: count(WordBucket.review), saved: words.length),
               ),
+              if (overLimit.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: _OverLimitNote(count: overLimit.length),
+                ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -108,7 +114,7 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                     : ListView.builder(
                         padding: const EdgeInsets.fromLTRB(2, 0, 2, 24),
                         itemCount: shown.length,
-                        itemBuilder: (context, i) => _WordRow(word: shown[i], now: now),
+                        itemBuilder: (context, i) => _WordRow(word: shown[i], now: now, deviceOnly: overLimit.contains(shown[i].key)),
                       ),
               ),
             ],
@@ -286,10 +292,56 @@ String shortPos(String pos) {
 /// Meaning colour: gold on dark, a darker gold that reads on light backgrounds.
 Color meaningColor(BuildContext context) => context.pal.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00);
 
+/// Words the server could not take (the account's Free list is full) stay on this
+/// device; say so instead of dropping them.
+class _OverLimitNote extends StatelessWidget {
+  const _OverLimitNote({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final words = count == 1 ? '1 word is' : '$count words are';
+    return Material(
+      color: p.raised,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => showPremium(context, feature: 'Unlimited saved words'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 20, color: p.muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$words only on this device', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Your Free list is full, so ${count == 1 ? 'it can’t' : 'they can’t'} sync to your account. Go Premium to keep every word, or remove some words to make room.',
+                      style: TextStyle(fontSize: 13, height: 1.4, color: p.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: p.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _WordRow extends ConsumerWidget {
-  const _WordRow({required this.word, required this.now});
+  const _WordRow({required this.word, required this.now, this.deviceOnly = false});
   final SavedWord word;
   final DateTime now;
+  final bool deviceOnly; // kept on this device only (over the Free limit)
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -360,6 +412,13 @@ class _WordRow extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              if (deviceOnly) ...[
+                Tooltip(
+                  message: 'Only on this device',
+                  child: Icon(Icons.cloud_off_outlined, size: 16, color: p.muted),
+                ),
+                const SizedBox(width: 6),
+              ],
               Text(
                 label,
                 style: TextStyle(

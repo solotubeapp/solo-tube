@@ -38,6 +38,27 @@ class _FilesAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Records request bodies and answers with an empty explanation.
+class _EchoAdapter implements HttpClientAdapter {
+  _EchoAdapter(this.sent);
+  final List<Object?> sent;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions o, Stream<Uint8List>? body, Future<void>? cancel) async {
+    sent.add(o.data);
+    return ResponseBody.fromString(
+      jsonEncode({'id': 'e1', 'answer': _answer('M')}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 Map<String, Object> _answer(String meaning) => {
   'meaning': meaning,
   'points': [
@@ -144,6 +165,7 @@ void main() {
       await tester.tap(find.text('Give me 2 more examples'));
       await tester.pumpAndSettle();
       expect(repo.followupCalls.single, startsWith('e1|Give me 2 more examples|'));
+      expect(repo.followupCalls.single, endsWith('|commute'), reason: 'asked about the word on screen');
       expect(find.text('Give me 2 more examples'), findsOneWidget, reason: 'the question bubble');
       expect(find.textContaining('Trả lời cho "Give me 2 more examples"', findRichText: true), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('explain-ask')), 'How do I pronounce it?');
@@ -167,7 +189,7 @@ void main() {
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(repo.followupCalls, hasLength(2));
-      expect(repo.followupCalls[0].split('|').last, repo.followupCalls[1].split('|').last);
+      expect(repo.followupCalls[0].split('|')[2], repo.followupCalls[1].split('|')[2]);
       expect(find.textContaining('Trả lời cho "Why?"', findRichText: true), findsOneWidget);
     });
 
@@ -250,8 +272,10 @@ void main() {
       expect(r.translation, 'Dòng 1.');
       expect(r.followupsSupported, isFalse);
       expect(r.quota.freeUsed, 1);
-      // Same sentence again: free.
+      // Same sentence again, or another word of it: free (1 use = 1 sentence).
       expect((await repo.explain(videoId: 'vid00000001', cue: 1, lang: 'vi', idempotencyKey: 'k2')).quota.freeUsed, 1);
+      expect((await repo.explain(videoId: 'vid00000001', cue: 1, focus: 'line', lang: 'vi', idempotencyKey: 'k2b')).quota.freeUsed, 1);
+      expect((await repo.explain(videoId: 'vid00000001', at: 2.2, focus: 'other', lang: 'vi', idempotencyKey: 'k2c')).quota.freeUsed, 1);
       for (var i = 2; i <= 5; i++) {
         await repo.explain(videoId: 'vid00000001', cue: i, lang: 'vi', idempotencyKey: 'k$i');
       }
@@ -332,6 +356,18 @@ void main() {
       expect(r.followups.single.examples.single.tr, 'V.');
       expect(r.quota.freeLeft, 3);
       expect(r.followupsSupported, isTrue);
+      expect(r.focus, '');
+      expect(ExplainResult.fromJson({'focus': 'commute'}).focus, 'commute');
+    });
+
+    test('a follow-up names the word whose answer is on screen', () async {
+      final sent = <Object?>[];
+      final dio = Dio()..httpClientAdapter = _EchoAdapter(sent);
+      final repo = ApiRepository(FakeAuth(), dio: dio);
+      await repo.explainFollowup('e1', 'Why?', 'key-1', focus: 'commute');
+      await repo.explainFollowup('e1', 'Why?', 'key-2');
+      expect(sent[0], {'question': 'Why?', 'idempotency_key': 'key-1', 'focus': 'commute'});
+      expect(sent[1], {'question': 'Why?', 'idempotency_key': 'key-2'});
     });
   });
 }

@@ -15,6 +15,12 @@ import 'streak.dart';
 /// once and queued in an outbox that is pushed to the server in the background (all
 /// writes are idempotent), then changes from other devices are pulled with a cursor.
 /// In static mode ([SoloRepository.syncsLearnerState] false) nothing leaves the device.
+///
+/// No path drops a learner's word without telling them: a word the server refuses
+/// (a Free list already full on the account) stays on this device, listed in
+/// [wordsOverLimitProvider], and is sent again once there is room; changes not yet
+/// sent when an account signs out are kept for that account and sent when it signs
+/// in again on this device.
 
 enum SaveResult { saved, removed, limitReached }
 
@@ -28,12 +34,30 @@ class ReviewRecord {
 /// The FSRS scheduler the app uses; overridden in tests (no fuzz).
 final fsrsSchedulerProvider = Provider<FsrsScheduler>((ref) => FsrsScheduler.app);
 
+/// Keys of saved words kept only on this device because the account's Free list on
+/// the server is full (see [SavedWordsNotifier]). The words list shows them.
+class WordsOverLimit extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => Set.unmodifiable({for (final k in ref.read(localStoreProvider).wordsSync?['over_limit'] as List? ?? const []) '$k'});
+
+  void _set(Set<String> keys) {
+    if (keys.length != state.length || !keys.containsAll(state)) state = Set.unmodifiable(keys);
+  }
+}
+
+final wordsOverLimitProvider = NotifierProvider<WordsOverLimit, Set<String>>(WordsOverLimit.new);
+
 class SavedWordsNotifier extends Notifier<List<SavedWord>> {
   List<Map<String, dynamic>> _outbox = [];
   String _cursor = '0';
   String? _owner;
   bool _ownerGuest = true;
   bool _serverUnlimited = false;
+  Set<String> _overLimit = {};
+  (int?, int?)? _requeuedAt; // the server's (limit, count) when over-limit words were last re-sent
+
+  /// Unsent changes of accounts that signed out on this device, by uid.
+  Map<String, List<Map<String, dynamic>>> _parked = {};
   Future<void>? _running, _queued;
   int _sessions = 0;
 
@@ -43,15 +67,21 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
     final j = local.wordsSync;
     final words = _sorted(local.savedWords);
     if (j == null) {
-      // Words saved before sync existed (wave 1): upload them once.
-      _outbox = [for (final w in words) _putOp(w)];
+      // Words saved before sync existed (wave 1): upload them once, marked legacy so a
+      // Free account keeps all of them even past the Free cap.
+      _outbox = [for (final w in words) _putOp(w, legacy: true)];
     } else {
       _outbox = [for (final o in j['outbox'] as List? ?? const []) (o as Map).cast<String, dynamic>()];
       _cursor = j['cursor'] as String? ?? '0';
       _owner = j['owner'] as String?;
       _ownerGuest = j['owner_guest'] as bool? ?? true;
       _serverUnlimited = j['unlimited'] == true;
+      _overLimit = {for (final k in j['over_limit'] as List? ?? const []) '$k'};
+      _parked = {
+        for (final e in ((j['parked'] as Map?) ?? const {}).entries) '${e.key}': [for (final o in e.value as List) (o as Map).cast<String, dynamic>()],
+      };
     }
+    _publishOverLimit();
     ref.listen(authStateProvider, (_, _) => unawaited(sync()));
     Future.microtask(() => ref.mounted ? sync() : null);
     return words;
@@ -95,6 +125,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
     final w = find(lemma);
     if (w == null) return null;
     state = state.where((x) => x.key != w.key).toList();
+    _dropOverLimit({w.key});
     await _commit({'op': 'delete', 'key': w.key});
     return w;
   }
@@ -114,6 +145,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
     if (gone.isEmpty) return 0;
     final keys = {for (final w in gone) w.key};
     state = state.where((w) => !keys.contains(w.key)).toList();
+    _dropOverLimit(keys);
     for (final k in keys) {
       _enqueue({'op': 'delete', 'key': k});
     }
@@ -167,14 +199,53 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
     if (_sessions == 0 && ref.mounted) unawaited(sync());
   }
 
+  // ---------------------------------------------------------------- over the limit
+
+  void _publishOverLimit() {
+    final keys = {..._overLimit};
+    // Not during build (the provider may be read by a widget being built).
+    Future.microtask(() {
+      if (ref.mounted) ref.read(wordsOverLimitProvider.notifier)._set(keys);
+    });
+  }
+
+  void _dropOverLimit(Set<String> keys) {
+    if (_overLimit.any(keys.contains)) {
+      _overLimit.removeAll(keys);
+      _publishOverLimit();
+    }
+  }
+
+  /// Puts words kept only on this device back in the queue while the account has
+  /// room for them (Premium, or words deleted), most recently saved first.
+  /// Tried once per server state, so a server that keeps refusing cannot make the
+  /// app loop.
+  bool _requeueOverLimit(int? limit, int? count) {
+    if (_overLimit.isEmpty || _requeuedAt == (limit, count)) return false;
+    final room = limit == null ? _overLimit.length : limit - (count ?? limit);
+    if (room <= 0) return false;
+    _requeuedAt = (limit, count);
+    final waiting = state.where((w) => _overLimit.contains(w.key)).toList(); // newest first
+    _overLimit.removeWhere((k) => !waiting.any((w) => w.key == k)); // gone from the list
+    for (final w in waiting.take(room)) {
+      _overLimit.remove(w.key);
+      _enqueue(_putOp(w));
+    }
+    _publishOverLimit();
+    return true;
+  }
+
   // ---------------------------------------------------------------- outbox
 
-  Map<String, dynamic> _putOp(SavedWord w) => {'op': 'put', 'key': w.key, 'word': w.toJson()};
+  Map<String, dynamic> _putOp(SavedWord w, {bool legacy = false}) => {'op': 'put', 'key': w.key, 'word': w.toJson(), if (legacy) 'legacy': true};
 
   /// Queues a save/delete; an unsent save or delete of the same word is superseded.
+  /// A word still waiting for its one-time legacy (wave 1) upload keeps that mark
+  /// through later changes (e.g. remove + undo) until it reaches the server.
   void _enqueue(Map<String, dynamic> op) {
+    final legacy = _outbox.any((o) => o['op'] != 'review' && o['key'] == op['key'] && o['legacy'] == true);
     _outbox.removeWhere((o) => o['op'] != 'review' && o['key'] == op['key']);
-    _outbox.add(op);
+    _outbox.add(legacy ? {...op, 'legacy': true} : op);
   }
 
   Future<void> _commit(Map<String, dynamic> op) async {
@@ -186,7 +257,15 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
   Future<void> _persist() async {
     final local = ref.read(localStoreProvider);
     await local.setSavedWords(state);
-    await local.setWordsSync({'outbox': _outbox, 'cursor': _cursor, 'owner': _owner, 'owner_guest': _ownerGuest, 'unlimited': _serverUnlimited});
+    await local.setWordsSync({
+      'outbox': _outbox,
+      'cursor': _cursor,
+      'owner': _owner,
+      'owner_guest': _ownerGuest,
+      'unlimited': _serverUnlimited,
+      'over_limit': _overLimit.toList(),
+      if (_parked.isNotEmpty) 'parked': _parked,
+    });
   }
 
   /// Number of changes waiting to be sent (for tests and diagnostics).
@@ -233,10 +312,19 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
   }
 
   /// Another identity on this device. A guest's words go with them into the account
-  /// they signed in to; a signed-out account's words are not copied to the new guest.
+  /// they signed in to. A signed-out account's words are not copied to the new
+  /// identity, but its unsent changes (and words the server could not take yet) are
+  /// kept for it and sent when it signs in again here.
   void _switchOwner(String uid) {
     final previous = _owner;
     if (previous != null && !_ownerGuest) {
+      final unsent = [
+        ...?_parked[previous],
+        ..._outbox,
+        for (final w in state)
+          if (_overLimit.contains(w.key) && !_outbox.any((o) => o['op'] == 'put' && o['key'] == w.key)) _putOp(w),
+      ];
+      if (unsent.isNotEmpty) _parked[previous] = unsent;
       _outbox = [];
       state = [];
     } else if (previous != null) {
@@ -247,6 +335,36 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
       for (final w in state) {
         if (!queued.contains(w.key)) _outbox.add(_putOp(w));
       }
+    }
+    _overLimit = {};
+    _publishOverLimit();
+    // This account's changes from an earlier session on this device go out first.
+    final back = _parked.remove(uid);
+    if (back != null) {
+      final words = {for (final w in state) w.key: w};
+      final mine = _outbox;
+      _outbox = [];
+      for (final op in back) {
+        if (op['op'] == 'review') {
+          _outbox.add(op);
+        } else {
+          _enqueue(op);
+        }
+      }
+      for (final op in mine) {
+        if (op['op'] == 'review') {
+          _outbox.add(op);
+        } else {
+          _enqueue(op);
+        }
+      }
+      for (final op in back) {
+        if (op['op'] == 'put') {
+          final w = SavedWord.fromJson((op['word'] as Map).cast<String, dynamic>());
+          words.putIfAbsent(w.key, () => w);
+        }
+      }
+      state = _sorted(words.values.toList());
     }
     _owner = uid;
     _cursor = '0';
@@ -268,7 +386,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
       try {
         switch (op['op']) {
           case 'put':
-            await repo.putWord(SavedWord.fromJson((op['word'] as Map).cast<String, dynamic>()), lang);
+            await repo.putWord(SavedWord.fromJson((op['word'] as Map).cast<String, dynamic>()), lang, legacy: op['legacy'] == true);
             _outbox.remove(op);
           case 'delete':
             await repo.deleteWord(op['key'] as String);
@@ -291,10 +409,14 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
             _outbox.remove(op);
         }
       } on WordLimitException {
-        // The account's list filled up on another device while this one was offline:
-        // the server keeps its list, so this word can't be kept.
+        // The account's list on the server is full (filled on another device, or a
+        // guest list merged into it). The word stays on this device, shown as over
+        // the limit, and is sent again when there is room.
         _outbox.remove(op);
-        state = state.where((w) => w.key != op['key']).toList();
+        if (state.any((w) => w.key == op['key'])) {
+          _overLimit.add(op['key'] as String);
+          _publishOverLimit();
+        }
       } catch (e) {
         if (!_permanent(e)) rethrow;
         _outbox.remove(op); // the server will never accept it; don't block the queue
@@ -303,44 +425,72 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
     }
   }
 
+  /// Pulls changes after the cursor and merges them into the list as it is when the
+  /// pull ends, so words saved, removed or reviewed on this device while the pull was
+  /// in flight (still queued) are kept.
   Future<void> _pull() async {
     final repo = ref.read(repositoryProvider);
     final full = _cursor == '0';
+    final owner = _owner;
     final live = <String>{};
+    final changes = <String, SavedWord?>{}; // null = deleted on the server
     var cursor = _cursor;
-    var words = {for (final w in state) w.key: w};
+    WordsDelta d;
     while (true) {
-      final d = await repo.wordsSince(cursor);
+      d = await repo.wordsSince(cursor);
       if (!ref.mounted) return;
-      _serverUnlimited = d.limit == null;
-      final pending = {for (final o in _outbox) o['key']};
       for (final it in d.items) {
         final key = it.lemma.toLowerCase();
-        if (!it.deleted) live.add(key);
-        if (pending.contains(key)) continue; // our own change wins until it is sent
         if (it.deleted) {
-          words.remove(key);
+          live.remove(key);
+          changes[key] = null;
         } else {
-          words[key] = it.word;
+          live.add(key);
+          changes[key] = it.word;
         }
       }
       cursor = d.cursor;
       if (!d.hasMore) break;
     }
+    if (_owner != owner) return; // another identity meanwhile: its own pass pulls
+    _serverUnlimited = d.limit == null;
+    final pending = {for (final o in _outbox) o['key']};
+    final words = {for (final w in state) w.key: w};
+    var overLimitChanged = false;
+    for (final e in changes.entries) {
+      if (pending.contains(e.key)) continue; // our own change wins until it is sent
+      final w = e.value;
+      if (w == null) {
+        if (!_overLimit.contains(e.key)) words.remove(e.key);
+      } else {
+        words[e.key] = w;
+        overLimitChanged |= _overLimit.remove(e.key); // on the server now
+      }
+    }
     if (full) {
-      final pending = {for (final o in _outbox) o['key']};
-      words = {
-        for (final e in words.entries)
-          if (live.contains(e.key) || pending.contains(e.key)) e.key: e.value,
-      };
+      words.removeWhere((k, _) => !live.contains(k) && !pending.contains(k) && !_overLimit.contains(k));
     }
     _cursor = cursor;
     state = _sorted(words.values.toList());
+    if (overLimitChanged) _publishOverLimit();
+    final requeued = _requeueOverLimit(d.limit, d.count);
     await _persist();
+    if (requeued) unawaited(sync());
   }
 }
 
 final savedWordsProvider = NotifierProvider<SavedWordsNotifier, List<SavedWord>>(SavedWordsNotifier.new);
+
+/// Sends queued words, flashcard answers and streak days before the account signs
+/// out, while its token still works. Best effort: whatever cannot be sent now is kept
+/// on the device for that account and sent when it signs in here again.
+Future<void> flushLearnerState(WidgetRef ref, {Duration timeout = const Duration(seconds: 4)}) async {
+  try {
+    await Future.wait([ref.read(savedWordsProvider.notifier).sync(), ref.read(streakProvider.notifier).sync()]).timeout(timeout);
+  } catch (_) {
+    // Offline or slow: the changes stay parked for the account.
+  }
+}
 
 // ---------------------------------------------------------------- word buckets
 

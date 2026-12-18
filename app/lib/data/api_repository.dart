@@ -151,7 +151,7 @@ class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloReposit
   Future<WordsDelta> wordsSince(String cursor) async => WordsDelta.fromJson(await _get('/v1/words', {'since': cursor}));
 
   @override
-  Future<void> putWord(SavedWord w, String lang) async {
+  Future<void> putWord(SavedWord w, String lang, {bool legacy = false}) async {
     try {
       await _dio.put(
         '/v1/words/${Uri.encodeComponent(w.key)}',
@@ -163,6 +163,7 @@ class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloReposit
           'video_id': w.videoId,
           'at': w.at,
           'saved_at': w.savedAt.toUtc().toIso8601String(),
+          if (legacy) 'legacy': true,
         },
       );
     } on DioException catch (e) {
@@ -203,13 +204,21 @@ class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloReposit
     return [for (final v in (j['items'] as List? ?? const [])) VideoCard.fromJson((v as Map).cast<String, dynamic>())];
   }
 
+  /// The server counts dictation days in the learner's time zone (it keeps the offset
+  /// and decides which day is today; `day` only matters for a completion sent late).
+  static int _tzOffset() => DateTime.now().timeZoneOffset.inMinutes;
+
   @override
-  Future<DictationDay> dictationToday(String day) async => DictationDay.fromJson(await _get('/v1/dictation/today', {'day': day}));
+  Future<DictationDay> dictationToday(String day) async =>
+      DictationDay.fromJson(await _get('/v1/dictation/today', {'day': day, 'tz_offset': '${_tzOffset()}'}));
 
   @override
   Future<DictationDay> dictationDone(String day, String key, int correct, int total) async {
     try {
-      final r = await _dio.post<Map<String, dynamic>>('/v1/dictation/done', data: {'day': day, 'key': key, 'correct': correct, 'total': total});
+      final r = await _dio.post<Map<String, dynamic>>(
+        '/v1/dictation/done',
+        data: {'day': day, 'tz_offset': _tzOffset(), 'key': key, 'correct': correct, 'total': total},
+      );
       return DictationDay.fromJson(r.data ?? const {});
     } on DioException catch (e) {
       final body = e.response?.data;
@@ -235,8 +244,8 @@ class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloReposit
       });
 
   @override
-  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey) =>
-      _explainCall('/v1/explain/$id/followup', {'question': question, 'idempotency_key': idempotencyKey});
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey, {String focus = ''}) =>
+      _explainCall('/v1/explain/$id/followup', {'question': question, 'idempotency_key': idempotencyKey, if (focus.isNotEmpty) 'focus': focus});
 
   /// The model can take a while: AI explain calls get a longer receive timeout.
   Future<ExplainResult> _explainCall(String path, Map<String, Object?> body) async {

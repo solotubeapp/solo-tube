@@ -34,7 +34,7 @@ class RemoteWord {
 
 /// Words changed since a cursor.
 class WordsDelta {
-  const WordsDelta({required this.items, required this.cursor, required this.hasMore, this.limit});
+  const WordsDelta({required this.items, required this.cursor, required this.hasMore, this.limit, this.count});
   final List<RemoteWord> items;
   final String cursor;
   final bool hasMore;
@@ -42,11 +42,15 @@ class WordsDelta {
   /// The account's saved-word cap, null for Premium.
   final int? limit;
 
+  /// How many words the account keeps on the server (null if not said).
+  final int? count;
+
   factory WordsDelta.fromJson(Map<String, dynamic> j) => WordsDelta(
     items: [for (final i in (j['items'] as List? ?? const [])) RemoteWord.fromJson((i as Map).cast<String, dynamic>())],
     cursor: '${j['cursor'] ?? '0'}',
     hasMore: j['has_more'] == true,
     limit: (j['limit'] as num?)?.toInt(),
+    count: (j['count'] as num?)?.toInt(),
   );
 }
 

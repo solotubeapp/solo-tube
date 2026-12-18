@@ -71,7 +71,7 @@ class FakeRepo implements SoloRepository {
   @override
   Future<WordsDelta> wordsSince(String cursor) async => WordsDelta(items: const [], cursor: cursor, hasMore: false, limit: null);
   @override
-  Future<void> putWord(SavedWord w, String lang) async {}
+  Future<void> putWord(SavedWord w, String lang, {bool legacy = false}) async {}
   @override
   Future<void> deleteWord(String lemma) async {}
   @override

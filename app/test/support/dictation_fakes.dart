@@ -80,7 +80,7 @@ class FakeRepo implements SoloRepository {
   @override
   Future<WordsDelta> wordsSince(String cursor) async => WordsDelta(items: const [], cursor: cursor, hasMore: false, limit: null);
   @override
-  Future<void> putWord(SavedWord w, String lang) async {}
+  Future<void> putWord(SavedWord w, String lang, {bool legacy = false}) async {}
   @override
   Future<void> deleteWord(String lemma) async {}
   @override
@@ -114,6 +114,7 @@ class FakeRepo implements SoloRepository {
   final explainCalls = <String>[];
   final followupCalls = <String>[];
   Completer<void>? explainGate;
+  String lastFocus = '';
 
   ExplainQuota get _quota => ExplainQuota(premium: premium, freeLimit: 5, freeUsed: freeUsed);
   List<ExplainFollowup> followups = [];
@@ -129,6 +130,7 @@ class FakeRepo implements SoloRepository {
     followupsLeft: followupsSupported ? 2 - followups.length : 0,
     quota: _quota,
     followupsSupported: followupsSupported,
+    focus: lastFocus,
   );
 
   @override
@@ -144,6 +146,7 @@ class FakeRepo implements SoloRepository {
     required String idempotencyKey,
   }) async {
     explainCalls.add('$videoId|$cue|$at|$focus|$idempotencyKey');
+    lastFocus = focus;
     await explainGate?.future;
     if (explainFails != null) throw ExplainException(explainFails!);
     freeUsed++;
@@ -151,8 +154,8 @@ class FakeRepo implements SoloRepository {
   }
 
   @override
-  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey) async {
-    followupCalls.add('$id|$question|$idempotencyKey');
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey, {String focus = ''}) async {
+    followupCalls.add('$id|$question|$idempotencyKey${focus.isEmpty ? '' : '|$focus'}');
     if (followupFails != null) throw ExplainException(followupFails!);
     followups.add(
       ExplainFollowup(
