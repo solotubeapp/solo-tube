@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/connectivity.dart'; // wave 3: offline
 import '../../theme/colors.dart';
 import '../../data/repository.dart';
 import '../../widgets/common.dart';
@@ -9,6 +10,10 @@ import 'feed_controller.dart';
 // Search + new-video notifications (wave 2)
 import '../notifications/notifications_screen.dart';
 import '../search/search_screen.dart';
+// Wave 3: seasonal themes + offline.
+import '../offline/offline_view.dart';
+import '../seasonal/seasonal_controller.dart';
+import '../seasonal/seasonal_home.dart';
 import 'video_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -25,39 +30,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final cont = ref.watch(continueProvider).value;
+    // Wave 3: back online, reload the lists that failed.
+    ref.listen(networkStatusProvider.select((s) => s.online), (was, online) {
+      if (was == false && online) {
+        for (final t in FeedTab.values) {
+          if (ref.read(feedProvider(t)).error != null) ref.read(feedProvider(t).notifier).refresh();
+        }
+        ref.invalidate(continueProvider);
+      }
+    });
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Row(children: [LogoWordmark(), Spacer(), NotificationBell()]),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: SeasonalHomeDecoration()), // wave 3: seasonal art + effect
+          SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Row(children: [LogoWordmark(), Spacer(), NotificationBell()]),
+                ),
+                const HomeSearchBar(), // wave 2: search
+                SizedBox(
+                  height: 56,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    children: [
+                      for (final t in FeedTab.values) ...[
+                        _TabPill(label: t.label, selected: t == _tab, onTap: () => setState(() => _tab = t)),
+                        const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                ),
+                OfflineBanner(onRetry: () => ref.read(feedProvider(_tab).notifier).refresh()), // wave 3
+                Expanded(
+                  child: IndexedStack(
+                    index: _tab.index,
+                    children: [for (final t in FeedTab.values) _FeedList(tab: t, onSwitchTab: (t) => setState(() => _tab = t))],
+                  ),
+                ),
+                if (cont != null) ContinueBar(video: cont),
+                Divider(height: 1, color: p.raised),
+              ],
             ),
-            const HomeSearchBar(), // wave 2: search
-            SizedBox(
-              height: 56,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                children: [
-                  for (final t in FeedTab.values) ...[
-                    _TabPill(label: t.label, selected: t == _tab, onTap: () => setState(() => _tab = t)),
-                    const SizedBox(width: 8),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: IndexedStack(
-                index: _tab.index,
-                children: [for (final t in FeedTab.values) _FeedList(tab: t, onSwitchTab: (t) => setState(() => _tab = t))],
-              ),
-            ),
-            if (cont != null) ContinueBar(video: cont),
-            Divider(height: 1, color: p.raised),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -105,7 +125,19 @@ class _FeedList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(feedProvider(tab));
     final ctrl = ref.read(feedProvider(tab).notifier);
+    // Wave 3: a request that could not reach the server means the app is offline.
+    ref.listen(feedProvider(tab), (_, next) {
+      if (next.loading) return;
+      if (next.error != null) {
+        ref.read(networkStatusProvider.notifier).report(next.error);
+      } else if (next.loadedOnce) {
+        ref.read(networkStatusProvider.notifier).reportOk();
+      }
+    });
     if (!s.loadedOnce && s.loading) return const _Skeleton();
+    if (s.items.isEmpty && s.error != null && (isNetworkError(s.error) || !ref.watch(networkStatusProvider).online)) {
+      return OfflineView(onRetry: ctrl.refresh);
+    }
     if (s.items.isEmpty && s.error != null) {
       return MessageView(
         icon: Icons.wifi_off_rounded,
@@ -126,6 +158,9 @@ class _FeedList extends ConsumerWidget {
             )
           : const MessageView(icon: Icons.video_library_outlined, title: 'No videos yet', body: 'New videos are being prepared. Check back soon.');
     }
+    // Wave 3: the season's playlist heads For You.
+    final pack = tab == FeedTab.forYou ? ref.watch(activeSeasonProvider) : null;
+    final banner = pack != null && pack.hasPlaylist;
     return RefreshIndicator(
       onRefresh: () async {
         await ctrl.refresh();
@@ -138,9 +173,13 @@ class _FeedList extends ConsumerWidget {
         },
         child: ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
-          itemCount: s.items.length + (s.hasMore ? 1 : 0),
-          separatorBuilder: (_, _) => const SizedBox(height: 20),
+          itemCount: s.items.length + (s.hasMore ? 1 : 0) + (banner ? 1 : 0),
+          separatorBuilder: (_, i) => SizedBox(height: banner && i == 0 ? 16 : 20),
           itemBuilder: (context, i) {
+            if (banner) {
+              if (i == 0) return const SeasonalPlaylistBanner(); // wave 3: themed playlist
+              i--;
+            }
             if (i >= s.items.length) {
               return const Padding(
                 padding: EdgeInsets.all(16),

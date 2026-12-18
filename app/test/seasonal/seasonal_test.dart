@@ -1,0 +1,456 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/features/share/share_card.dart';
+import 'package:solo_tube/core/providers.dart';
+import 'package:solo_tube/data/local_store.dart';
+import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
+import 'package:solo_tube/models/community_models.dart';
+import 'package:solo_tube/features/seasonal/seasonal_effects.dart';
+import 'package:solo_tube/features/seasonal/seasonal_home.dart';
+import 'package:solo_tube/theme/app_theme.dart';
+import 'package:solo_tube/theme/colors.dart';
+import 'package:solo_tube/theme/seasonal.dart';
+import 'package:solo_tube/theme/seasonal_art.dart';
+
+import '../support/contrast.dart';
+import '../support/fakes.dart';
+
+/// Windows as the server computes them (Asia/Ho_Chi_Minh, UTC+7).
+DateTime ict(int y, int m, int d, [int h = 0]) => DateTime.utc(y, m, d, h).subtract(const Duration(hours: 7));
+
+Map<String, Object?> packJson(String id, DateTime start, DateTime end, {bool? effects, Map<String, Object?>? playlist, Map<String, Object?>? dark}) => {
+  'id': id,
+  'starts_at': start.toIso8601String(),
+  'ends_at': end.toIso8601String(),
+  'effects': ?effects,
+  'playlist': ?playlist,
+  'dark': ?dark,
+};
+
+/// The schedule `stctl theme export-static -from 2026-12-01` writes (abridged).
+final schedule = [
+  SeasonalPack.fromJson(packJson('noel', ict(2026, 12, 15), ict(2026, 12, 27)))!,
+  SeasonalPack.fromJson(packJson('new_year', ict(2026, 12, 27), ict(2027, 1, 5)))!,
+  SeasonalPack.fromJson(packJson('tet', ict(2027, 1, 30), ict(2027, 2, 14)))!,
+  SeasonalPack.fromJson(packJson('trung_thu', ict(2027, 9, 5), ict(2027, 9, 19)))!,
+  SeasonalPack.fromJson(packJson('halloween', ict(2027, 10, 24), ict(2027, 11, 2)))!,
+];
+
+class FakeSource implements SeasonalSource {
+  FakeSource(this.next);
+  SeasonalFetch Function() next;
+  final etags = <String?>[];
+  int calls = 0;
+  @override
+  Future<SeasonalFetch> fetch({String? etag}) async {
+    calls++;
+    etags.add(etag);
+    return next();
+  }
+}
+
+Future<ProviderContainer> seasonContainer({required DateTime now, SeasonalSource? source, Map<String, Object> prefs = const {}, String? preview}) async {
+  SharedPreferences.setMockInitialValues(prefs);
+  final local = LocalStore(await SharedPreferences.getInstance());
+  final c = ProviderContainer(
+    overrides: [
+      localStoreProvider.overrideWithValue(local),
+      repositoryProvider.overrideWithValue(FakeRepo()),
+      seasonalClockProvider.overrideWithValue(() => now),
+      seasonalSourceProvider.overrideWithValue(source ?? FakeSource(() => const SeasonalFetch())),
+      seasonalPreviewProvider.overrideWithValue(preview),
+    ],
+  );
+  addTearDown(c.dispose);
+  return c;
+}
+
+Future<void> settle() => Future<void>.delayed(Duration.zero).then((_) => Future<void>.delayed(Duration.zero));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('resolution by date', () {
+    test('each pack is active inside its window only', () {
+      expect(resolveSeasonalPack(schedule, ict(2026, 12, 14, 23))?.id, isNull);
+      expect(resolveSeasonalPack(schedule, ict(2026, 12, 15))?.id, 'noel');
+      expect(resolveSeasonalPack(schedule, ict(2026, 12, 26, 23))?.id, 'noel');
+      expect(resolveSeasonalPack(schedule, ict(2026, 12, 27))?.id, 'new_year', reason: 'end is exclusive; New Year starts on the 27th');
+      expect(resolveSeasonalPack(schedule, ict(2027, 1, 1))?.id, 'new_year');
+      expect(resolveSeasonalPack(schedule, ict(2027, 1, 10))?.id, isNull);
+      expect(resolveSeasonalPack(schedule, ict(2027, 2, 6))?.id, 'tet', reason: 'Tết Đinh Mùi is Feb 6, 2027');
+      expect(resolveSeasonalPack(schedule, ict(2027, 2, 14))?.id, isNull);
+      expect(resolveSeasonalPack(schedule, ict(2027, 9, 15))?.id, 'trung_thu', reason: 'Trung thu 2027 is Sep 15');
+      expect(resolveSeasonalPack(schedule, ict(2027, 10, 31))?.id, 'halloween');
+      expect(resolveSeasonalPack(schedule, ict(2027, 11, 2))?.id, isNull);
+    });
+
+    test('Vietnam time decides, not the device zone', () {
+      // 23:30 UTC on Dec 14 is 06:30 on Dec 15 in Vietnam: Noel has started.
+      expect(resolveSeasonalPack(schedule, DateTime.utc(2026, 12, 14, 23, 30))?.id, 'noel');
+      expect(resolveSeasonalPack(schedule, DateTime.utc(2026, 12, 14, 16, 59))?.id, isNull);
+    });
+
+    test('overlapping windows: the earlier start wins', () {
+      final forced = SeasonalPack.fromJson(packJson('tet', ict(2026, 12, 10), ict(2026, 12, 20)))!;
+      expect(resolveSeasonalPack([schedule.first, forced], ict(2026, 12, 18))?.id, 'tet');
+    });
+
+    test('fromJson rejects unknown packs and bad windows; colors and playlist come through', () {
+      expect(SeasonalPack.fromJson(packJson('easter', ict(2026, 1, 1), ict(2026, 1, 2))), isNull);
+      expect(SeasonalPack.fromJson({'id': 'tet'}), isNull);
+      expect(SeasonalPack.fromJson(packJson('tet', ict(2026, 1, 2), ict(2026, 1, 1))), isNull);
+      expect(SeasonalPack.fromJson('tet'), isNull);
+      final p = SeasonalPack.fromJson(
+        packJson('tet', ict(2027, 1, 30), ict(2027, 2, 14), effects: false, playlist: {'title': 'Tết playlist', 'count': 12}, dark: {'accent': '#ABCDEF'}),
+      )!;
+      expect(p.effectsAllowed, isFalse);
+      expect(p.hasPlaylist, isTrue);
+      expect(p.videoCount, 12);
+      expect(p.dark.accent, const Color(0xFFABCDEF));
+      expect(p.dark.bannerTitle, SeasonalCatalog.builtIn('tet')!.dark.bannerTitle, reason: 'colors not sent keep the built-in ones');
+      final back = SeasonalPack.fromJson(jsonDecode(jsonEncode(p.toJson())), effectsAllowed: true)!;
+      expect(back.toJson(), p.toJson());
+    });
+
+    test('a pack without playlist videos shows no playlist row', () {
+      expect(schedule.first.hasPlaylist, isFalse);
+    });
+  });
+
+  group('static preview data', () {
+    test('theme.json lists every pack, each parses and the windows do not overlap', () {
+      final j = jsonDecode(File('../deploy/web-preview/data/theme.json').readAsStringSync()) as Map;
+      final packs = [for (final p in j['packs'] as List) SeasonalPack.fromJson(p)];
+      expect(packs, everyElement(isNotNull));
+      expect({for (final p in packs) p!.id}, SeasonalIds.all.toSet());
+      for (var i = 1; i < packs.length; i++) {
+        expect(packs[i]!.startsAt.isBefore(packs[i - 1]!.endsAt), isFalse, reason: '${packs[i]!.id} overlaps ${packs[i - 1]!.id}');
+      }
+      expect(packs.where((p) => p!.hasPlaylist), isNotEmpty);
+      expect(packs.every((p) => !p!.hasPlaylist || p.playlistSample), isTrue, reason: 'the preview playlist is labelled a sample');
+    });
+
+    test('channel_vote.json is a read-only sample', () {
+      final j = jsonDecode(File('../deploy/web-preview/data/channel_vote.json').readAsStringSync()) as Map<String, dynamic>;
+      final b = ChannelVoteBoard.fromJson(j, readOnly: true);
+      expect(b.readOnly, isTrue);
+      expect(b.canVote, isFalse);
+      expect(b.candidates, isNotEmpty);
+      expect(b.winners, isNotEmpty);
+    });
+  });
+
+  group('colors', () {
+    test('every built-in pack meets WCAG AA in dark and light', () {
+      for (final id in SeasonalIds.all) {
+        final pack = SeasonalCatalog.builtIn(id)!;
+        for (final (b, c, pal) in [(Brightness.dark, pack.dark, StPalette.dark), (Brightness.light, pack.light, StPalette.light)]) {
+          final why = '$id ${b.name}';
+          for (final bg in [c.bannerFrom, c.bannerTo]) {
+            expect(contrastRatio(c.bannerTitle, bg), greaterThanOrEqualTo(4.5), reason: '$why title');
+            expect(contrastRatio(c.bannerBody, bg), greaterThanOrEqualTo(4.5), reason: '$why body');
+          }
+          // The badge holds an emblem, not text: a graphic needs 3:1 (WCAG 1.4.11).
+          expect(contrastRatio(c.badgeInk, c.badgeFill), greaterThanOrEqualTo(3), reason: '$why badge');
+          for (final bg in [pal.bg, pal.surface]) {
+            expect(contrastRatio(c.accent, bg), greaterThanOrEqualTo(4.5), reason: '$why accent on page');
+          }
+        }
+      }
+    });
+
+    test('share card theme: the pack look in a season, both brightnesses', () {
+      final pack = SeasonalCatalog.builtIn('tet')!;
+      for (final b in Brightness.values) {
+        final t = ShareCardTheme.seasonal(pack, b);
+        final bg = (t.background as LinearGradient).colors;
+        expect(bg, hasLength(2));
+        expect(t.decoration, isNotNull);
+        expect(t.badge, isNull);
+        for (final c in bg) {
+          expect(contrastRatio(t.accent, c), greaterThanOrEqualTo(4.5), reason: '$b accent');
+          expect(contrastRatio(t.text, c), greaterThanOrEqualTo(4.5), reason: '$b text');
+        }
+      }
+    });
+  });
+
+  group('SeasonalThemeNotifier', () {
+    final now = ict(2026, 12, 18, 9);
+
+    test('fetches, caches on the device and revalidates with the ETag', () async {
+      final src = FakeSource(() => SeasonalFetch(packs: [schedule.first], etag: '"t1"'));
+      final c = await seasonContainer(now: now, source: src);
+      c.listen(activeSeasonProvider, (_, _) {});
+      expect(c.read(activeSeasonProvider), isNull, reason: 'nothing cached yet');
+      await settle();
+      expect(c.read(activeSeasonProvider)?.id, 'noel');
+      expect(src.etags, [null]);
+      final cache = c.read(localStoreProvider).settings[SeasonalThemeNotifier.cacheKey] as Map;
+      expect(cache['etag'], '"t1"');
+
+      src.next = () => const SeasonalFetch(notModified: true, etag: '"t1"');
+      await c.read(seasonalThemeProvider.notifier).refresh();
+      expect(src.etags.last, '"t1"');
+      expect(c.read(activeSeasonProvider)?.id, 'noel', reason: '304 keeps the pack');
+    });
+
+    test('the cached pack shows at once on the next start, and survives a failed fetch', () async {
+      final cached = {
+        'packs': [schedule.first.toJson()],
+        'etag': '"t1"',
+        'fetched_at': now.toIso8601String(),
+      };
+      final src = FakeSource(() => throw offlineError());
+      final c = await seasonContainer(
+        now: now,
+        source: src,
+        prefs: {
+          'settings': jsonEncode({SeasonalThemeNotifier.cacheKey: cached}),
+        },
+      );
+      c.listen(activeSeasonProvider, (_, _) {});
+      expect(c.read(activeSeasonProvider)?.id, 'noel');
+      await settle();
+      expect(src.calls, 1);
+      expect(c.read(activeSeasonProvider)?.id, 'noel');
+    });
+
+    test('a cached pack outside its window is not shown', () async {
+      final cached = {
+        'packs': [schedule[2].toJson()], // Tết, months away
+        'fetched_at': now.toIso8601String(),
+      };
+      final c = await seasonContainer(
+        now: now,
+        source: FakeSource(() => throw offlineError()),
+        prefs: {
+          'settings': jsonEncode({SeasonalThemeNotifier.cacheKey: cached}),
+        },
+      );
+      expect(c.read(activeSeasonProvider), isNull);
+    });
+
+    test('remote kill switch: an empty answer removes the cached pack', () async {
+      final cached = {
+        'packs': [schedule.first.toJson()],
+        'etag': '"t1"',
+        'fetched_at': now.toIso8601String(),
+      };
+      final c = await seasonContainer(
+        now: now,
+        source: FakeSource(() => const SeasonalFetch(etag: '"t0"')),
+        prefs: {
+          'settings': jsonEncode({SeasonalThemeNotifier.cacheKey: cached}),
+        },
+      );
+      c.listen(activeSeasonProvider, (_, _) {});
+      expect(c.read(activeSeasonProvider)?.id, 'noel');
+      await settle();
+      expect(c.read(activeSeasonProvider), isNull);
+      expect(((c.read(localStoreProvider).settings[SeasonalThemeNotifier.cacheKey] as Map)['packs'] as List), isEmpty);
+    });
+
+    test('refresh(ifOlderThan) skips a fresh config', () async {
+      final src = FakeSource(() => SeasonalFetch(packs: [schedule.first], etag: '"t1"'));
+      final c = await seasonContainer(now: now, source: src);
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      await c.read(seasonalThemeProvider.notifier).refresh(ifOlderThan: const Duration(hours: 6));
+      expect(src.calls, 1);
+    });
+  });
+
+  group('settings and preview', () {
+    final now = ict(2026, 12, 18, 9);
+
+    test('Seasonal themes off: no pack, no effects, standard share card', () async {
+      final c = await seasonContainer(
+        now: now,
+        source: FakeSource(() => SeasonalFetch(packs: [schedule.first])),
+      );
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      expect(c.read(seasonalEffectsOnProvider), isTrue);
+      await c.read(seasonalPrefsProvider.notifier).setThemes(false);
+      expect(c.read(activeSeasonProvider), isNull);
+      expect(c.read(seasonalEffectsOnProvider), isFalse);
+      expect(c.read(seasonalShareCardThemeProvider)(Brightness.dark), isNull);
+      expect(c.read(localStoreProvider).settings[SeasonalPrefsNotifier.themesKey], false);
+    });
+
+    test('Effects off keeps the theme; the server can turn effects off too', () async {
+      final c = await seasonContainer(
+        now: now,
+        source: FakeSource(() => SeasonalFetch(packs: [schedule.first])),
+      );
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      await c.read(seasonalPrefsProvider.notifier).setEffects(false);
+      expect(c.read(activeSeasonProvider)?.id, 'noel');
+      expect(c.read(seasonalEffectsOnProvider), isFalse);
+
+      final noFx = SeasonalPack.fromJson(packJson('noel', ict(2026, 12, 15), ict(2026, 12, 27), effects: false))!;
+      final c2 = await seasonContainer(
+        now: now,
+        source: FakeSource(() => SeasonalFetch(packs: [noFx])),
+      );
+      c2.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      expect(c2.read(activeSeasonProvider)?.id, 'noel');
+      expect(c2.read(seasonalEffectsOnProvider), isFalse);
+    });
+
+    test('the saved settings are read back', () async {
+      final c = await seasonContainer(
+        now: now,
+        prefs: {
+          'settings': jsonEncode({SeasonalPrefsNotifier.themesKey: true, SeasonalPrefsNotifier.effectsKey: false}),
+        },
+      );
+      expect(c.read(seasonalPrefsProvider).effects, isFalse);
+      expect(c.read(seasonalPrefsProvider).themes, isTrue);
+    });
+
+    test('?theme= forces any pack now; ?theme=none hides the current one', () async {
+      for (final id in SeasonalIds.all) {
+        final c = await seasonContainer(now: now, preview: id);
+        expect(c.read(activeSeasonProvider)?.id, id);
+        expect(c.read(activeSeasonProvider)!.forced, isTrue);
+      }
+      final none = await seasonContainer(
+        now: now,
+        preview: 'none',
+        source: FakeSource(() => SeasonalFetch(packs: [schedule.first])),
+      );
+      none.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      expect(none.read(activeSeasonProvider), isNull);
+      final bogus = await seasonContainer(now: now, preview: 'easter');
+      expect(bogus.read(activeSeasonProvider), isNull);
+    });
+  });
+
+  group('Home decoration', () {
+    Future<ProviderContainer> pumpDecoration(
+      WidgetTester tester, {
+      bool effects = true,
+      bool reduceMotion = false,
+      bool light = false,
+      String? pack = 'tet',
+    }) async {
+      SharedPreferences.setMockInitialValues({
+        'settings': jsonEncode({SeasonalPrefsNotifier.effectsKey: effects}),
+      });
+      final local = LocalStore(await SharedPreferences.getInstance());
+      final c = ProviderContainer(
+        overrides: [
+          localStoreProvider.overrideWithValue(local),
+          repositoryProvider.overrideWithValue(FakeRepo()),
+          seasonalClockProvider.overrideWithValue(() => ict(2026, 12, 18, 9)),
+          seasonalSourceProvider.overrideWithValue(FakeSource(() => const SeasonalFetch())),
+          seasonalPreviewProvider.overrideWithValue(pack ?? 'none'),
+        ],
+      );
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            theme: buildTheme(light ? Brightness.light : Brightness.dark),
+            home: MediaQuery(
+              data: MediaQueryData(size: const Size(390, 844), disableAnimations: reduceMotion),
+              child: const Scaffold(
+                body: Stack(children: [Positioned.fill(child: SeasonalHomeDecoration())]),
+              ),
+            ),
+          ),
+        ),
+      );
+      return c;
+    }
+
+    testWidgets('a pack draws its art and plays its effect once, then stops ticking', (tester) async {
+      await pumpDecoration(tester);
+      expect(find.byKey(const ValueKey('season-art-tet')), findsOneWidget);
+      expect(find.byType(SeasonalEffectLayer), findsOneWidget);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.binding.hasScheduledFrame, isFalse, reason: 'the ticker stops after its run');
+    });
+
+    testWidgets('Effects off: art only', (tester) async {
+      await pumpDecoration(tester, effects: false);
+      expect(find.byKey(const ValueKey('season-art-tet')), findsOneWidget);
+      expect(find.byType(SeasonalEffectLayer), findsNothing);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse, reason: 'nothing animates');
+    });
+
+    testWidgets('reduce motion: art only', (tester) async {
+      await pumpDecoration(tester, reduceMotion: true, light: true);
+      expect(find.byKey(const ValueKey('season-art-tet')), findsOneWidget);
+      expect(find.byType(SeasonalEffectLayer), findsNothing);
+    });
+
+    testWidgets('no season: nothing', (tester) async {
+      await pumpDecoration(tester, pack: null);
+      expect(find.byType(CustomPaint).evaluate().where((e) => (e.widget as CustomPaint).painter is SeasonalArtPainter), isEmpty);
+      expect(find.byType(SeasonalEffectLayer), findsNothing);
+    });
+
+    testWidgets('every pack paints in dark and light with every effect', (tester) async {
+      for (final light in [false, true]) {
+        for (final id in SeasonalIds.all) {
+          await pumpDecoration(tester, light: light, pack: id);
+          await tester.pump(const Duration(seconds: 3));
+          expect(tester.takeException(), isNull, reason: '$id light=$light');
+          expect(find.byKey(ValueKey('season-art-$id')), findsOneWidget);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Settings tiles: Effects is disabled while themes are off or the device reduces motion', (tester) async {
+      Future<void> pumpTiles({bool reduceMotion = false}) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: await seasonContainer(now: ict(2026, 12, 18)),
+            child: MaterialApp(
+              theme: buildTheme(Brightness.light),
+              home: MediaQuery(
+                data: MediaQueryData(disableAnimations: reduceMotion),
+                child: const Scaffold(body: SeasonalSettingsTiles()),
+              ),
+            ),
+          ),
+        );
+      }
+
+      SwitchListTile tile(String title) => tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, title));
+
+      await pumpTiles();
+      expect(tile('Seasonal themes').value, isTrue);
+      expect(tile('Effects').value, isTrue);
+      expect(tile('Effects').onChanged, isNotNull);
+      await tester.tap(find.text('Seasonal themes'));
+      await tester.pump();
+      expect(tile('Seasonal themes').value, isFalse);
+      expect(tile('Effects').onChanged, isNull);
+
+      await pumpTiles(reduceMotion: true);
+      expect(find.text('Off while your device reduces motion'), findsOneWidget);
+      expect(tile('Effects').value, isFalse);
+      expect(tile('Effects').onChanged, isNull);
+    });
+  });
+}

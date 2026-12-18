@@ -447,6 +447,7 @@ class ProfileLists extends ConsumerWidget {
               onTap: () => context.push('/stats'),
             ),
             row(Icons.card_giftcard_rounded, 'Invite friends', '/invite', value: 'Get +100'), // wave 3
+            row(Icons.how_to_vote_outlined, 'Channel vote', '/channel-vote'), // wave 3
           ],
         ),
       ),

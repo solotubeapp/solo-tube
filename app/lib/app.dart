@@ -15,6 +15,8 @@ import 'features/notifications/notif_permission_screen.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/auth/sign_in_screen.dart';
+import 'features/channel_vote/channel_vote_screen.dart'; // wave 3
+import 'features/seasonal/seasonal_playlist_screen.dart'; // wave 3
 import 'features/clips/clips_feed_screen.dart';
 import 'features/dictation/dictation_screen.dart';
 import 'features/flashcards/flashcard_screen.dart';
@@ -112,6 +114,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
       GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
+      // Wave 3: Profile > Channel vote; a seasonal pack's playlist.
+      GoRoute(path: '/channel-vote', builder: (_, _) => const ChannelVoteScreen()),
+      GoRoute(
+        path: '/season/:id',
+        builder: (_, s) => SeasonalPlaylistScreen(key: ValueKey(s.pathParameters['id']), packId: s.pathParameters['id']!),
+      ),
       GoRoute(
         path: '/channel/:id',
         builder: (_, s) => ChannelScreen(key: ValueKey(s.pathParameters['id']), channelId: s.pathParameters['id']!),

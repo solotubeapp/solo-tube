@@ -53,6 +53,9 @@ func main() {
 		Notify:  d.Notify,
 		IAP:     stores,
 	}
+	if d.Cfg.YouTubeAPIKey != "" {
+		srv.Vetter = d.Pipeline.YT // channel vote: resolve + vet suggestions (wave 3)
+	}
 	if withCreds {
 		var mailer auth.Mailer = auth.LogMailer{Log: log}
 		if d.Cfg.SMTPHost != "" {

@@ -7,8 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import '../../core/connectivity.dart'; // wave 3
 import '../../core/events.dart';
 import '../../core/providers.dart';
+import '../../data/repository.dart' show NotFoundException;
+import '../../models/community_models.dart' show UnavailableReason;
 import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/app_theme.dart';
@@ -19,6 +22,7 @@ import '../translate/word_sheet.dart';
 import 'player_session.dart';
 import 'subtitle_band.dart';
 import 'transcript.dart';
+import 'video_unavailable.dart'; // wave 3
 import '../../widgets/sheets.dart';
 
 class PlayerScreen extends ConsumerStatefulWidget {
@@ -193,7 +197,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             child: ListenableBuilder(
               listenable: s,
               builder: (context, _) {
+                // Wave 3: removed / private / embedding-disabled videos (design VideoUnavailable).
+                if (s.loadError is NotFoundException && s.detail == null) {
+                  return VideoUnavailableView(videoId: widget.videoId, reason: UnavailableReason.removed, related: _related, report: false);
+                }
+                final unavailable = unavailableReasonFor(s.playerError);
+                if (unavailable != null) return VideoUnavailableView(videoId: widget.videoId, reason: unavailable, related: _related);
                 if (s.loadError != null && s.detail == null) {
+                  final offline = isNetworkError(s.loadError);
                   // Drawn on the player's black page, so dark in both themes.
                   return Theme(
                     data: buildTheme(Brightness.dark),
@@ -207,9 +218,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           ),
                           Expanded(
                             child: MessageView(
-                              icon: Icons.error_outline_rounded,
-                              title: "This video can't be played",
-                              body: 'It may have been removed, or you are offline.',
+                              icon: offline ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
+                              title: offline ? 'You’re offline' : "This video can't be played",
+                              body: offline ? 'Check your connection and try again.' : 'Something went wrong. Try again in a moment.',
                               action: 'Try again',
                               onAction: s.retry,
                             ),

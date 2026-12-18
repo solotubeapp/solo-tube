@@ -81,9 +81,16 @@ func (e *env) doDev(method, path, token, device string, body, out any) int {
 }
 
 // user makes the account for a dev token (and a display name) and returns its id.
+// doOwn is do() from the caller's own phone: every test account has its own install id,
+// so the anti-abuse device checks see separate devices (do() shares one test device).
+func (e *env) doOwn(method, path, token string, body any, out any) int {
+	e.t.Helper()
+	return e.doFrom("phone-"+token, method, path, token, body, out)
+}
+
 func (e *env) user(token, name string) uuid.UUID {
 	e.t.Helper()
-	if code := e.do("PATCH", "/v1/me", token, map[string]any{"display_name": name}, nil); code != 200 {
+	if code := e.doOwn("PATCH", "/v1/me", token, map[string]any{"display_name": name}, nil); code != 200 {
 		e.t.Fatalf("create %s: %d", token, code)
 	}
 	id, err := e.st.UserIDByFirebaseUID(context.Background(), token)
@@ -112,7 +119,7 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 	alice := e.user("dev:alice", "Alice Nguyen")
 
 	// Guests have no invite link and cannot claim one.
-	if code := e.do("GET", "/v1/referral", "dev:anon-1", nil, nil); code != 403 {
+	if code := e.doOwn("GET", "/v1/referral", "dev:anon-1", nil, nil); code != 403 {
 		t.Fatalf("guest referral: %d", code)
 	}
 	if code, out := e.redeem("dev:anon-1", "dev-g", "ABCDEFG"); code != 403 || out.Error.Code != "sign_in_required" {
@@ -120,14 +127,14 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 	}
 
 	var ref referralBody
-	if code := e.do("GET", "/v1/referral", "dev:alice", nil, &ref); code != 200 || len(ref.Code) != store.ReferralCodeLen || ref.URL != "https://solo.test/i/"+ref.Code {
+	if code := e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); code != 200 || len(ref.Code) != store.ReferralCodeLen || ref.URL != "https://solo.test/i/"+ref.Code {
 		t.Fatalf("referral: %d %+v", code, ref)
 	}
 	if ref.Joined != 0 || ref.Reward != 100 || ref.MaxRewarded != 50 || !ref.CanRedeem || ref.RedeemUntil == "" || ref.Redeemed != nil || len(ref.Friends) != 0 {
 		t.Fatalf("fresh referral: %+v", ref)
 	}
 	var again referralBody
-	if e.do("GET", "/v1/referral", "dev:alice", nil, &again); again.Code != ref.Code {
+	if e.doOwn("GET", "/v1/referral", "dev:alice", nil, &again); again.Code != ref.Code {
 		t.Fatalf("code changed: %s -> %s", ref.Code, again.Code)
 	}
 	code := ref.Code
@@ -154,7 +161,7 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 	// Another code on an account that already claimed one.
 	carol := e.user("dev:carol", "Carol")
 	var cref referralBody
-	e.do("GET", "/v1/referral", "dev:carol", nil, &cref)
+	e.doOwn("GET", "/v1/referral", "dev:carol", nil, &cref)
 	if status, out := e.redeem("dev:bob", "dev-bob", cref.Code); status != 409 || out.Error.Code != "already_redeemed" {
 		t.Fatalf("second code: %d %+v", status, out)
 	}
@@ -169,7 +176,7 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 	}
 	// The inviter cannot claim the code of a friend who joined with theirs.
 	var bref referralBody
-	e.do("GET", "/v1/referral", "dev:bob", nil, &bref)
+	e.doOwn("GET", "/v1/referral", "dev:bob", nil, &bref)
 	if status, out := e.redeem("dev:alice", "dev-alice", bref.Code); status != 409 || out.Error.Code != "reciprocal" {
 		t.Fatalf("reciprocal: %d %+v", status, out)
 	}
@@ -181,7 +188,7 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 		t.Fatalf("old account: %d %+v", status, out)
 	}
 	var dref referralBody
-	if e.do("GET", "/v1/referral", "dev:dave", nil, &dref); dref.CanRedeem || dref.RedeemUntil != "" {
+	if e.doOwn("GET", "/v1/referral", "dev:dave", nil, &dref); dref.CanRedeem || dref.RedeemUntil != "" {
 		t.Fatalf("old account can redeem: %+v", dref)
 	}
 
@@ -207,12 +214,12 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 	}
 
 	// The inviter's screen.
-	if code := e.do("GET", "/v1/referral", "dev:alice", nil, &ref); code != 200 || ref.Joined != 1 || ref.Rewarded != 1 || ref.BonusEarned != 100 ||
+	if code := e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); code != 200 || ref.Joined != 1 || ref.Rewarded != 1 || ref.BonusEarned != 100 ||
 		ref.BonusTranslations != 100 || len(ref.Friends) != 1 || ref.Friends[0].Name != "Bob Tran" || !ref.Friends[0].Rewarded {
 		t.Fatalf("inviter view: %d %+v", code, ref)
 	}
 	// The invitee's screen.
-	if code := e.do("GET", "/v1/referral", "dev:bob", nil, &bref); code != 200 || bref.Redeemed == nil || bref.Redeemed.Code != ref.Code ||
+	if code := e.doOwn("GET", "/v1/referral", "dev:bob", nil, &bref); code != 200 || bref.Redeemed == nil || bref.Redeemed.Code != ref.Code ||
 		bref.Redeemed.InviterName != "Alice Nguyen" || bref.CanRedeem {
 		t.Fatalf("invitee view: %d %+v", code, bref)
 	}
@@ -224,7 +231,7 @@ func TestReferralCapAndConcurrency(t *testing.T) {
 	ctx := context.Background()
 	alice := e.user("dev:alice", "Alice")
 	var ref referralBody
-	e.do("GET", "/v1/referral", "dev:alice", nil, &ref)
+	e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref)
 
 	// Many parallel claims by one new account: exactly one grant.
 	gina := e.user("dev:gina", "Gina")
@@ -251,8 +258,8 @@ func TestReferralCapAndConcurrency(t *testing.T) {
 	e.user("dev:p1", "P1")
 	e.user("dev:p2", "P2")
 	var r1, r2 referralBody
-	e.do("GET", "/v1/referral", "dev:p1", nil, &r1)
-	e.do("GET", "/v1/referral", "dev:p2", nil, &r2)
+	e.doOwn("GET", "/v1/referral", "dev:p1", nil, &r1)
+	e.doOwn("GET", "/v1/referral", "dev:p2", nil, &r2)
 	var s1, s2 int
 	wg.Add(2)
 	go func() { defer wg.Done(); s1, _ = e.redeem("dev:p1", "dev-p1", r2.Code) }()
@@ -270,13 +277,13 @@ func TestReferralCapAndConcurrency(t *testing.T) {
 	if status != 200 || out.Redeemed.InviterRewarded || e.bonus(hana) != 100 || e.bonus(alice) != 100 {
 		t.Fatalf("past cap: %d %+v alice %d hana %d", status, out, e.bonus(alice), e.bonus(hana))
 	}
-	if e.do("GET", "/v1/referral", "dev:alice", nil, &ref); ref.Joined != 2 || ref.Rewarded != store.ReferralMaxRewarded || len(ref.Friends) != 2 ||
+	if e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); ref.Joined != 2 || ref.Rewarded != store.ReferralMaxRewarded || len(ref.Friends) != 2 ||
 		ref.Friends[0].Name != "Hana" || ref.Friends[0].Rewarded {
 		t.Fatalf("capped view: %+v", ref)
 	}
 
 	// A deleted inviter's code stops working; the claim record (device) stays.
-	if code := e.do("DELETE", "/v1/me", "dev:alice", nil, nil); code != 204 {
+	if code := e.doOwn("DELETE", "/v1/me", "dev:alice", nil, nil); code != 204 {
 		t.Fatalf("delete: %d", code)
 	}
 	e.user("dev:ivan", "Ivan")

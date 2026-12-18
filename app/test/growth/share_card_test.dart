@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/theme/seasonal.dart';
 import 'package:solo_tube/core/growth.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
@@ -107,49 +108,59 @@ void main() {
   setUp(mockTempDir);
 
   for (final data in cards) {
-    for (final theme in [ShareCardTheme.dark, ShareCardTheme.light]) {
-      testWidgets('${data.kind} card (${theme.brightness.name}) renders a 1080x1920 PNG with the logo, link and QR', (tester) async {
-        await tester.runAsync(loadFonts);
-        final key = GlobalKey();
-        const url = ShareUrl('https://watchsolotube.com/s/Ab3dE6gH', short: true);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Center(
-              child: FittedBox(
-                child: RepaintBoundary(
-                  key: key,
-                  child: ShareCard(data: data, theme: theme, url: url),
+    for (final theme in [
+      ShareCardTheme.dark,
+      ShareCardTheme.light,
+      for (final id in ['tet', 'noel', 'trung_thu'])
+        for (final b in Brightness.values) ShareCardTheme.seasonal(SeasonalCatalog.builtIn(id)!, b),
+    ]) {
+      testWidgets(
+        '${data.kind} card (${theme.brightness.name}${theme.decoration == null ? '' : ', seasonal ${theme.background.colors.first.toARGB32()}'}) renders a 1080x1920 PNG with the logo, link and QR',
+        (tester) async {
+          await tester.runAsync(loadFonts);
+          final key = GlobalKey();
+          const url = ShareUrl('https://watchsolotube.com/s/Ab3dE6gH', short: true);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Center(
+                child: FittedBox(
+                  child: RepaintBoundary(
+                    key: key,
+                    child: ShareCard(data: data, theme: theme, url: url),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pump();
-        expect(tester.takeException(), isNull, reason: 'nothing overflows the card');
-        expect(find.byType(AppLogo), findsOneWidget);
-        expect(find.byType(QrImageView), findsOneWidget);
-        expect(tester.widget<QrImageView>(find.byType(QrImageView)).semanticsLabel, contains('watchsolotube.com/s/Ab3dE6gH'));
-        expect(find.text('watchsolotube.com/s/Ab3dE6gH'), findsOneWidget);
-        expect(find.text(data.cta), findsOneWidget);
-        switch (data) {
-          case SentenceCardData d:
-            expect(find.textContaining(d.native), findsOneWidget);
-            expect(find.textContaining('Rail Stories'), findsOneWidget);
-          case WordCardData d:
-            expect(find.text(d.word), findsOneWidget);
-            expect(find.text(d.meaning), findsOneWidget);
-          case StreakCardData d:
-            expect(find.text('${d.days}'), findsOneWidget);
-            expect(find.text('Best: 60 days'), findsOneWidget);
-          case ClipCardData d:
-            expect(find.text(d.clip.title), findsOneWidget);
-        }
-        final png = (await tester.runAsync(() => renderCardPng(key.currentContext!.findRenderObject()! as RenderRepaintBoundary)))!;
-        expect(pngSize(png), (1080, 1920));
-        expect(png.length, greaterThan(20000), reason: 'a real picture, not an empty frame');
-        final out = Platform.environment['SHARE_CARD_OUT'];
-        if (out != null) File('$out/${data.kind}-${theme.brightness.name}.png').writeAsBytesSync(png);
-      });
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: 'nothing overflows the card');
+          expect(find.byType(AppLogo), findsOneWidget);
+          expect(find.byType(QrImageView), findsOneWidget);
+          expect(tester.widget<QrImageView>(find.byType(QrImageView)).semanticsLabel, contains('watchsolotube.com/s/Ab3dE6gH'));
+          expect(find.text('watchsolotube.com/s/Ab3dE6gH'), findsOneWidget);
+          expect(find.text(data.cta), findsOneWidget);
+          switch (data) {
+            case SentenceCardData d:
+              expect(find.textContaining(d.native), findsOneWidget);
+              expect(find.textContaining('Rail Stories'), findsOneWidget);
+            case WordCardData d:
+              expect(find.text(d.word), findsOneWidget);
+              expect(find.text(d.meaning), findsOneWidget);
+            case StreakCardData d:
+              expect(find.text('${d.days}'), findsOneWidget);
+              expect(find.text('Best: 60 days'), findsOneWidget);
+            case ClipCardData d:
+              expect(find.text(d.clip.title), findsOneWidget);
+          }
+          final png = (await tester.runAsync(() => renderCardPng(key.currentContext!.findRenderObject()! as RenderRepaintBoundary)))!;
+          expect(pngSize(png), (1080, 1920));
+          expect(png.length, greaterThan(20000), reason: 'a real picture, not an empty frame');
+          final out = Platform.environment['SHARE_CARD_OUT'];
+          if (out != null)
+            File('$out/${data.kind}-${theme.brightness.name}${theme.decoration == null ? '' : '-${theme.background.colors.first.toARGB32()}'}.png')
+                .writeAsBytesSync(png);
+        },
+      );
     }
   }
 

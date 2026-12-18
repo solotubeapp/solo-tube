@@ -1,5 +1,6 @@
 import '../features/search/text_match.dart';
 import '../models/clip.dart';
+import '../models/community_models.dart';
 import '../models/discover_models.dart';
 import 'clip_ranking.dart';
 
@@ -19,16 +20,18 @@ import '../models/premium.dart';
 import '../models/profile_models.dart';
 import 'channel_vocab.dart';
 import 'local_store.dart';
+import 'community_repository.dart';
 import 'repository.dart';
 
 part 'static_discover.dart';
 part 'static_premium.dart';
 part 'static_profile.dart';
+part 'static_community.dart'; // wave 3
 
 /// Reads a published snapshot (catalog, subtitles, dictionary) and keeps the
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.
-class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, FollowChangeEvents implements SoloRepository {
+class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, _StaticCommunity, FollowChangeEvents implements SoloRepository, CommunityRepository {
   StaticRepository(this._local, {Dio? dio, String? base, this.onWatched, DateTime Function()? now})
     : _dio = dio ?? Dio(),
       _base = base ?? AppConfig.staticBase,

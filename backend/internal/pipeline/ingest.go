@@ -158,6 +158,10 @@ func (p *Pipeline) refreshMetadata(ctx context.Context, ids []string) (int, erro
 			if err := p.Store.SetVideoStatus(ctx, v.ID, "hidden", "no longer public or embeddable on YouTube"); err != nil {
 				return 0, err
 			}
+		} else if v.BlockedIn("VN") { // wave 3: learners report videos YouTube won't play here
+			if err := p.Store.SetVideoStatus(ctx, v.ID, "hidden", "blocked in Vietnam"); err != nil {
+				return 0, err
+			}
 		}
 	}
 	hidden := 0

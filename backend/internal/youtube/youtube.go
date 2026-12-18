@@ -6,11 +6,13 @@ package youtube
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +61,21 @@ type Video struct {
 	MadeForKids     bool
 	Embeddable      bool
 	PrivacyStatus   string
+	// Region restriction (contentDetails.regionRestriction): ISO 3166-1 alpha-2 codes.
+	RegionAllowed []string // when set, only these countries can watch
+	RegionBlocked []string
 }
+
+// BlockedIn reports whether YouTube blocks the video in country (e.g. "VN").
+func (v Video) BlockedIn(country string) bool {
+	if slices.Contains(v.RegionBlocked, country) {
+		return true
+	}
+	return v.RegionAllowed != nil && !slices.Contains(v.RegionAllowed, country)
+}
+
+// ErrChannelNotFound is returned when no channel matches a reference.
+var ErrChannelNotFound = errors.New("channel not found")
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
 	// The key goes in a header, never the URL: transport errors (*url.Error) print the
@@ -172,7 +188,7 @@ func (c *Client) ResolveChannel(ctx context.Context, ref string) (Channel, error
 		return Channel{}, err
 	}
 	if len(out.Items) == 0 {
-		return Channel{}, fmt.Errorf("channel %q not found", ref)
+		return Channel{}, fmt.Errorf("%w: %q", ErrChannelNotFound, ref)
 	}
 	it := out.Items[0]
 	return Channel{
@@ -239,7 +255,11 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 					DefaultAudioLanguage string    `json:"defaultAudioLanguage"`
 				} `json:"snippet"`
 				ContentDetails struct {
-					Duration string `json:"duration"`
+					Duration          string `json:"duration"`
+					RegionRestriction *struct {
+						Allowed []string `json:"allowed"`
+						Blocked []string `json:"blocked"`
+					} `json:"regionRestriction"`
 				} `json:"contentDetails"`
 				Statistics struct {
 					ViewCount string `json:"viewCount"`
@@ -257,6 +277,10 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 			return res, err
 		}
 		for _, it := range out.Items {
+			var allowed, blocked []string
+			if rr := it.ContentDetails.RegionRestriction; rr != nil {
+				allowed, blocked = rr.Allowed, rr.Blocked // "allowed": [] decodes non-nil: blocked everywhere
+			}
 			res = append(res, Video{
 				ID: it.ID, ChannelID: it.Snippet.ChannelID, Title: it.Snippet.Title, Description: it.Snippet.Description,
 				ThumbnailURL: it.Snippet.Thumbnails.best(), PublishedAt: it.Snippet.PublishedAt,
@@ -265,6 +289,7 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 				WasLive: it.LiveStreamingDetails != nil, DefaultLanguage: it.Snippet.DefaultLanguage,
 				AudioLanguage: it.Snippet.DefaultAudioLanguage, MadeForKids: it.Status.MadeForKids,
 				Embeddable: it.Status.Embeddable, PrivacyStatus: it.Status.PrivacyStatus,
+				RegionAllowed: allowed, RegionBlocked: blocked,
 			})
 		}
 	}
@@ -296,6 +321,8 @@ func Eligibility(v Video, maxDuration time.Duration) (ok bool, reason string) {
 		return false, "not public"
 	case !v.Embeddable:
 		return false, "not embeddable"
+	case v.BlockedIn("VN"):
+		return false, "blocked in Vietnam"
 	case v.LiveContent == "live" || v.LiveContent == "upcoming":
 		return false, "live or upcoming"
 	case v.WasLive:

@@ -73,6 +73,12 @@ type Config struct {
 	IOSBundleID       string   // iOS bundle id (apple-app-site-association)
 	AndroidPackage    string   // Android application id (assetlinks.json)
 	AndroidCertSHA256 []string // SHA-256 fingerprints of the Android signing certificates (assetlinks.json)
+	// Seasonal themes (wave 3). SeasonalThemes=false is a hard kill switch (no pack is
+	// ever served); the admin switches in the database (stctl theme ...) act within it.
+	// ThemeMaxAge is the Cache-Control max-age of GET /v1/config/theme: how long a
+	// switch takes, at most, to reach apps through CDNs and HTTP caches.
+	SeasonalThemes bool
+	ThemeMaxAge    time.Duration
 
 	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
 	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
@@ -156,6 +162,8 @@ func Load() (Config, error) {
 		IOSBundleID:           get("IOS_BUNDLE_ID", "com.solotube.soloTube"),
 		AndroidPackage:        get("ANDROID_PACKAGE", "com.solotube.solo_tube"),
 		AndroidCertSHA256:     getList("ANDROID_CERT_SHA256", nil),
+		SeasonalThemes:        getBool("SEASONAL_THEMES", true),
+		ThemeMaxAge:           getDuration("THEME_MAX_AGE", 5*time.Minute),
 	}
 	if v := os.Getenv("APPLE_APP_ID"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)

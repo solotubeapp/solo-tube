@@ -42,9 +42,13 @@ type Server struct {
 	Notify   *notify.Service    // WebSub callback (nil: endpoint off)
 	IAP      IAP                // In-App Purchase stores (wave 3); zero value: purchases off
 	Log      *slog.Logger
+	// Vetter resolves and checks channels suggested in the channel vote (wave 3);
+	// nil (no YouTube API key) = suggestions wait for an admin's review.
+	Vetter ChannelVetter
 
 	users      userCache
-	deviceSeen userCache // user|device pairs whose last use was recorded recently
+	deviceSeen userCache  // user|device pairs whose last use was recorded recently
+	theme      themeCache // rendered GET /v1/config/theme (wave 3)
 }
 
 // Router builds the HTTP handler.
@@ -66,6 +70,9 @@ func (s *Server) Router() http.Handler {
 			r.Get("/videos/{id}/subtitles", s.getSubtitles)
 			// Share links (wave 3): what a /s/<id> link opens (counts an open).
 			r.Get("/links/{id}", s.getLink)
+			// Seasonal themes (wave 3, seasonal.go).
+			r.Get("/config/theme", s.getThemeConfig)
+			r.Get("/config/theme/{pack}/playlist", s.getThemePlaylist)
 		})
 		// Email one-time code (no Firebase token yet).
 		r.Group(func(r chi.Router) {
@@ -165,6 +172,12 @@ func (s *Server) Router() http.Handler {
 			r.With(s.rateLimitUser("links", 30, time.Minute), s.rateLimitUser("links_d", 300, 24*time.Hour), s.rateLimitIP("links_ip", 600, time.Hour)).
 				Post("/links", s.postLink)
 			r.Get("/clips/{id}", s.getClip)
+			// Channel vote + unavailable videos (wave 3, channelvote.go).
+			r.Get("/channel-vote", s.getChannelVote)
+			r.With(s.rateLimitUser("chsuggest", 10, 24*time.Hour)).Post("/channel-vote/suggestions", s.postChannelSuggestion)
+			r.With(s.rateLimitUser("chvote", 60, time.Minute)).Put("/channel-vote/suggestions/{id}/vote", s.putChannelVote)
+			r.With(s.rateLimitUser("chvote", 60, time.Minute)).Delete("/channel-vote/suggestions/{id}/vote", s.deleteChannelVote)
+			r.With(s.rateLimitUser("unavailable", 30, time.Hour)).Post("/videos/{id}/unavailable", s.postVideoUnavailable)
 		})
 	})
 

@@ -5,6 +5,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../models/clip.dart';
 import '../../models/growth.dart';
 import '../../theme/colors.dart';
+import '../../theme/seasonal.dart';
+import '../../theme/seasonal_art.dart';
+import '../seasonal/seasonal_controller.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 
@@ -59,14 +62,41 @@ class ShareCardTheme {
   );
 
   static ShareCardTheme standard(Brightness b) => b == Brightness.dark ? dark : light;
+
+  /// A seasonal pack's look: its banner gradient, title colour as accent and its corner
+  /// art (top right, never over the logo). Text colours stay the standard ones.
+  static ShareCardTheme seasonal(SeasonalPack pack, Brightness b) {
+    final base = standard(b);
+    final c = b == Brightness.dark ? pack.dark : pack.light;
+    return ShareCardTheme(
+      brightness: b,
+      background: LinearGradient(begin: const Alignment(-0.6, -1), end: const Alignment(0.6, 1), colors: [c.bannerFrom, c.bannerTo]),
+      text: base.text,
+      muted: c.bannerBody,
+      native: base.native,
+      accent: c.bannerTitle,
+      placeholder: base.placeholder,
+      decoration: (_) => Align(
+        alignment: Alignment.topRight,
+        child: SizedBox.fromSize(
+          size: SeasonalArtPainter.size,
+          child: CustomPaint(
+            painter: SeasonalArtPainter(packId: pack.id, brightness: b),
+          ),
+        ),
+      ),
+      // No badge: the corner art already says which season it is, and they would overlap.
+    );
+  }
 }
 
-/// The seasonal share-card theme for a brightness, or null for the standard one.
-/// The seasonal-themes feature overrides this provider.
-final seasonalShareCardThemeProvider = Provider<ShareCardTheme? Function(Brightness)>(
-  (ref) =>
-      (_) => null,
-);
+/// The seasonal share-card theme for a brightness, or null outside a season (or with
+/// seasonal themes turned off): the pack's banner colours and corner art.
+final seasonalShareCardThemeProvider = Provider<ShareCardTheme? Function(Brightness)>((ref) {
+  final pack = ref.watch(activeSeasonProvider);
+  if (pack == null) return (_) => null;
+  return (b) => ShareCardTheme.seasonal(pack, b);
+});
 
 /// What a share card shows. Each kind knows its link target and share text.
 sealed class ShareCardData {
