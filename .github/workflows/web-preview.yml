@@ -1,7 +1,9 @@
 # Builds the Flutter web app in static-snapshot mode and deploys it to the
 # solotube-preview Firebase Hosting site. Auth is keyless: GitHub's OIDC token is
-# exchanged through Workload Identity Federation (repo variables GCP_WIF_PROVIDER
-# and GCP_DEPLOY_SA), so no service-account key exists anywhere. The snapshot data
+# exchanged through Workload Identity Federation (pool "github", provider
+# "solo-tube-repo", only this repository may use it) for a short-lived token of the
+# github-web-deploy service account (Firebase Hosting Admin + Service Usage
+# Consumer). No service-account key exists anywhere; these ids are not secrets. The snapshot data
 # (catalog, subtitles, dictionary) comes from deploy/web-preview/data, exported
 # with `stctl export-static`.
 name: web-preview
@@ -16,7 +18,6 @@ permissions:
 concurrency: {group: web-preview, cancel-in-progress: true}
 jobs:
   deploy:
-    if: vars.GCP_WIF_PROVIDER != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,8 +35,8 @@ jobs:
           cp -r deploy/web-preview/data deploy/web-preview/public/data
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
+          service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
       - name: Deploy
         working-directory: deploy/web-preview
         run: npx --yes firebase-tools@16 deploy --only hosting:solotube-preview --project solotube-app --non-interactive
