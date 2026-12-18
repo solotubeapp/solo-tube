@@ -842,16 +842,19 @@ class _Chip extends StatelessWidget {
                   if (icon != null && text != null) const SizedBox(width: 5),
                   if (text != null)
                     Flexible(
-                      child: Text(
-                        text!,
-                        maxLines: 1,
-                        overflow: TextOverflow.fade,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: icon != null ? 12 : 13,
-                          fontWeight: icon != null ? FontWeight.w700 : FontWeight.w800,
-                          color: fg,
-                          decoration: toggle && strikeWhenOff && !on ? TextDecoration.lineThrough : null,
+                      // Narrow phones (375 pt): shrink the label a little instead of clipping it.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          text!,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: icon != null ? 12 : 13,
+                            fontWeight: icon != null ? FontWeight.w700 : FontWeight.w800,
+                            color: fg,
+                            decoration: toggle && strikeWhenOff && !on ? TextDecoration.lineThrough : null,
+                          ),
                         ),
                       ),
                     ),

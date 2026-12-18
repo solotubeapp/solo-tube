@@ -209,6 +209,7 @@ class PlayerSession extends ChangeNotifier {
       if (!playing) unawaited(saveProgress());
       if (playing) {
         ended = false;
+        _hideYoutubeCaptions();
         if (_rate != 1.0) controller.setPlaybackRate(_rate);
         if (!_startLogged) {
           _startLogged = true;
@@ -217,6 +218,13 @@ class PlayerSession extends ChangeNotifier {
       }
       notifyListeners();
     }
+  }
+
+  /// Our own bilingual subtitles replace YouTube's: some videos turn the creator's
+  /// captions on by default despite cc_load_policy=0, so the captions module is
+  /// unloaded whenever playback starts.
+  void _hideYoutubeCaptions() {
+    controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
   }
 
   void _onVideoState(YoutubeVideoState s) {
