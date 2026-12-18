@@ -7,6 +7,8 @@ import '../data/local_store.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
 
+export 'words.dart' show savedWordsProvider, SavedWordsNotifier, SaveResult;
+
 /// Overridden in main() once SharedPreferences is loaded.
 final localStoreProvider = Provider<LocalStore>((ref) => throw UnimplementedError('localStoreProvider'));
 
@@ -136,23 +138,5 @@ class PlayerPrefsNotifier extends Notifier<PlayerPrefs> {
 
 final playerPrefsProvider = NotifierProvider<PlayerPrefsNotifier, PlayerPrefs>(PlayerPrefsNotifier.new);
 
-/// Saved words (wave 1 keeps them on the device; wave 2 syncs and adds flashcards).
-class SavedWordsNotifier extends Notifier<List<SavedWord>> {
-  @override
-  List<SavedWord> build() => ref.read(localStoreProvider).savedWords;
-
-  bool contains(String lemma) => state.any((w) => w.entry.lemma.toLowerCase() == lemma.toLowerCase());
-
-  Future<void> toggle(SavedWord w) async {
-    final exists = contains(w.entry.lemma);
-    state = exists ? state.where((x) => x.entry.lemma.toLowerCase() != w.entry.lemma.toLowerCase()).toList() : [w, ...state];
-    await ref.read(localStoreProvider).setSavedWords(state);
-  }
-
-  Future<void> remove(String lemma) async {
-    state = state.where((x) => x.entry.lemma != lemma).toList();
-    await ref.read(localStoreProvider).setSavedWords(state);
-  }
-}
-
-final savedWordsProvider = NotifierProvider<SavedWordsNotifier, List<SavedWord>>(SavedWordsNotifier.new);
+// Saved words, flashcards (wave 2): core/words.dart. Re-exported so existing
+// imports of savedWordsProvider keep working.

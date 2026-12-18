@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 import 'features/auth/sign_in_screen.dart';
+import 'features/flashcards/flashcard_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/language_screen.dart';
 import 'features/onboarding/level_screen.dart';
@@ -14,6 +15,7 @@ import 'features/onboarding/welcome_screen.dart';
 import 'features/player/player_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/shell/main_shell.dart';
+import 'features/streak/streak_screen.dart';
 import 'features/words/words_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -55,6 +57,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           startAt: double.tryParse(s.uri.queryParameters['t'] ?? '') ?? 0,
         ),
       ),
+      // Wave 2: flashcards + streak.
+      GoRoute(path: '/flashcards', builder: (_, _) => const FlashcardScreen()),
+      GoRoute(path: '/streak', builder: (_, _) => const StreakScreen()),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [

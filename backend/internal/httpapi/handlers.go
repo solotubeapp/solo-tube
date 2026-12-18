@@ -276,6 +276,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 var settingKeys = map[string]bool{
 	"sub_en": true, "sub_native": true, "rate": true, "auto_pause": true, "loop": true, "sub_size": true,
 	"blur_en": true, "theme_mode": true, "accent": true, "haptics": true, "seasonal_effects": true,
+	"flashcard_front": true, // wave 2: "en" or "native"
 }
 
 func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {

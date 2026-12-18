@@ -84,6 +84,16 @@ func (s *Server) Router() http.Handler {
 			r.Delete("/channels/{id}/follow", s.unfollow)
 			r.With(s.rateLimitUser("dict", 120, time.Minute)).Get("/dictionary/{word}", s.lookupWord)
 			r.With(s.rateLimitUser("events", 120, time.Minute)).Post("/events", s.postEvents)
+			// Wave 2: saved words, flashcards, streak (words.go).
+			r.Get("/words", s.getWords)
+			r.Group(func(r chi.Router) {
+				r.Use(s.rateLimitUser("words", 240, time.Minute))
+				r.Put("/words/{lemma}", s.putWord)
+				r.Delete("/words/{lemma}", s.deleteWord)
+				r.Post("/words/reviews", s.postReviews)
+				r.Post("/streak/activity", s.postActivity)
+			})
+			r.Get("/streak", s.getStreak)
 		})
 	})
 

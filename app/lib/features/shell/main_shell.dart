@@ -1,23 +1,28 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MainShell extends StatelessWidget {
+import '../../core/words.dart';
+import '../../theme/colors.dart';
+
+class MainShell extends ConsumerWidget {
   const MainShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = Theme.of(context);
+    final due = ref.watch(dueWordsCountProvider); // wave 2: Words tab badge
     final muted = p.brightness == Brightness.dark ? const Color(0xFFB0B0B0) : const Color(0xFF616161);
     final fg = p.brightness == Brightness.dark ? const Color(0xFFFAFAFA) : const Color(0xFF212121);
-    Widget item(int i, IconData icon, IconData active, String label) {
+    Widget item(int i, IconData icon, IconData active, String label, {int badge = 0}) {
       final on = shell.currentIndex == i;
       return Expanded(
         child: Semantics(
           selected: on,
           button: true,
-          label: label,
+          label: badge > 0 ? '$label, $badge words due' : label,
           excludeSemantics: true,
           child: InkResponse(
             onTap: () {
@@ -27,7 +32,32 @@ class MainShell extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(on ? active : icon, size: 24, color: on ? fg : muted),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(on ? active : icon, size: 24, color: on ? fg : muted),
+                    if (badge > 0)
+                      Positioned(
+                        top: -5,
+                        right: -12,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 20),
+                          height: 17,
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: StColors.green,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: p.scaffoldBackgroundColor, width: 2),
+                          ),
+                          child: Text(
+                            badge > 99 ? '99+' : '$badge',
+                            style: const TextStyle(fontSize: 10, height: 1, fontWeight: FontWeight.w800, color: StColors.greenInk),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 4),
                 Text(
                   label,
@@ -52,7 +82,7 @@ class MainShell extends StatelessWidget {
               children: [
                 item(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
                 item(1, Icons.smart_display_outlined, Icons.smart_display_rounded, 'Clips'),
-                item(2, Icons.style_outlined, Icons.style_rounded, 'Words'),
+                item(2, Icons.style_outlined, Icons.style_rounded, 'Words', badge: due),
                 item(3, Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
               ],
             ),

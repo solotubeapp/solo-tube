@@ -1,0 +1,152 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:solo_tube/core/entitlements.dart';
+import 'package:solo_tube/core/streak.dart';
+import 'package:solo_tube/models/fsrs.dart';
+import 'package:solo_tube/models/models.dart';
+
+import 'support/fakes.dart';
+import 'support/harness.dart';
+
+final now = DateTime(2026, 12, 18, 10);
+
+List<SavedWord> due3() => [
+  word('commute', meaning: 'quãng đường đi làm hằng ngày', sentence: 'My daily commute costs more than my lunch.', card: reviewCard(now, inDays: -0.5)),
+  word('grind', meaning: 'xay (cà phê)', pos: 'verb', card: reviewCard(now, inDays: -0.3)),
+  word('punctual', meaning: 'đúng giờ', pos: 'adjective', card: reviewCard(now, inDays: -0.1)),
+];
+
+Finder get card => find.bySemanticsLabel('Flashcard, tap to flip');
+
+Future<void> swipe(WidgetTester tester, double dx) async {
+  await tester.drag(find.text('Tap to flip').first, Offset(dx, 0));
+  await tester.pumpAndSettle();
+}
+
+String counter(WidgetTester tester, String label) =>
+    tester.widget<Text>(find.descendant(of: find.byKey(ValueKey('count-$label')), matching: find.byType(Text)).last).data!;
+
+void main() {
+  testWidgets('front shows the word; tap flips to the meaning and the saved sentence', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(find.text('commute'), findsOneWidget);
+    expect(find.text('/commute/'), findsOneWidget);
+    expect(find.text('← Swipe left: study again · Swipe right: got it →'), findsOneWidget);
+    expect(find.text('quãng đường đi làm hằng ngày'), findsNothing);
+
+    await tester.tap(find.text('Tap to flip').last);
+    await tester.pumpAndSettle();
+    expect(find.text('quãng đường đi làm hằng ngày'), findsOneWidget);
+    expect(find.text('commute · noun'), findsOneWidget);
+    expect(find.textContaining('My daily commute costs more', findRichText: true), findsOneWidget);
+    expect(find.textContaining('In the video'), findsNothing);
+    expect(find.textContaining('IN THE VIDEO'), findsNothing);
+
+    await tester.tap(find.text('Tap to flip').last);
+    await tester.pumpAndSettle();
+    expect(find.text('quãng đường đi làm hằng ngày'), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('swipe right = Got it, left = Study again (comes back), undo, summary', (tester) async {
+    final handle = tester.ensureSemantics();
+    final h = await pumpApp(tester, now: now, words: due3());
+    await tester.tap(find.text('Review flashcards'));
+    await tester.pumpAndSettle();
+
+    // A short drag springs back without answering.
+    await swipe(tester, 40);
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(counter(tester, 'Got it'), '0');
+
+    await swipe(tester, 300);
+    expect(counter(tester, 'Got it'), '1');
+    expect(find.text('2 of 3'), findsOneWidget);
+    expect(h.words.firstWhere((w) => w.key == 'commute').flashcard.lastReview, now.toUtc());
+
+    await swipe(tester, -300); // grind: study again
+    expect(counter(tester, 'Study again'), '1');
+    expect(find.text('2 of 3'), findsOneWidget);
+    expect(find.text('punctual'), findsOneWidget);
+    expect(h.words.firstWhere((w) => w.key == 'grind').flashcard.state, CardState.relearning);
+
+    // Undo the last swipe: grind is back on top, counter and card restored.
+    await tester.tap(find.byTooltip('Undo last card'));
+    await tester.pumpAndSettle();
+    expect(find.text('grind'), findsOneWidget);
+    expect(counter(tester, 'Study again'), '0');
+    expect(h.words.firstWhere((w) => w.key == 'grind').flashcard.state, CardState.review);
+
+    await swipe(tester, -300); // grind: study again
+    await swipe(tester, 300); // punctual: got it
+    expect(find.text('grind'), findsOneWidget); // failed card came back in the same session
+    expect(find.text('3 of 3'), findsOneWidget);
+    await swipe(tester, 300);
+
+    expect(find.text('Session complete'), findsOneWidget);
+    expect(find.text('You reviewed 3 words. 1 day streak, keep it going!'), findsOneWidget);
+    expect(h.container.read(streakProvider).days, {'2026-12-18'});
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('My words'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('speaker reads the word', (tester) async {
+    final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+    await tester.tap(find.byTooltip('Play pronunciation'));
+    expect(h.pronouncer.spoken, ['commute']);
+  });
+
+  testWidgets('Watch this moment: Free sees Premium, Premium jumps to the video', (tester) async {
+    final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+    await tester.tap(find.text('Watch this moment in the video'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Watching the moment in the video is part of Premium'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await h.container.read(entitlementProvider.notifier).setDevPremium(true);
+    await tester.pump();
+    await tester.tap(find.text('Watch this moment in the video'));
+    await tester.pumpAndSettle();
+    expect(find.text('route:watch vid00000001 t=12.0'), findsOneWidget);
+  });
+
+  testWidgets('front side setting: meaning first', (tester) async {
+    await pumpApp(tester, location: '/flashcards', now: now, words: due3(), prefs: {'settings': '{"flashcard_front":"native"}'});
+    expect(find.text('quãng đường đi làm hằng ngày'), findsOneWidget);
+    expect(find.text('commute'), findsNothing);
+    await tester.tap(find.text('Tap to flip').last);
+    await tester.pumpAndSettle();
+    expect(find.text('commute'), findsOneWidget);
+  });
+
+  testWidgets('keyboard: arrows answer, space flips', (tester) async {
+    await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('quãng đường đi làm hằng ngày'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 3'), findsOneWidget);
+  });
+
+  testWidgets('nothing due: a practice round of upcoming words', (tester) async {
+    await pumpApp(
+      tester,
+      location: '/flashcards',
+      now: now,
+      words: [word('later', card: reviewCard(now, inDays: 4))],
+    );
+    expect(find.text('1 of 1 · practice'), findsOneWidget);
+  });
+
+  testWidgets('no words at all', (tester) async {
+    await pumpApp(tester, location: '/flashcards', now: now);
+    expect(find.text('No words to review'), findsOneWidget);
+  });
+}

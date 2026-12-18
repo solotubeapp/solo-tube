@@ -2,12 +2,13 @@ import 'package:dio/dio.dart';
 
 import '../auth/auth_service.dart';
 import '../core/config.dart';
+import '../models/learning.dart';
 import '../models/models.dart';
 import 'repository.dart';
 
 /// Talks to the Go API. Every call carries the current Firebase ID token.
 class ApiRepository implements SoloRepository {
-  ApiRepository(this._auth, {Dio? dio})
+  ApiRepository(this._auth, {Dio? dio, this.onWatched})
     : _dio =
           dio ??
           Dio(
@@ -47,6 +48,9 @@ class ApiRepository implements SoloRepository {
 
   final AuthService _auth;
   final Dio _dio;
+
+  /// Streak (wave 2): seconds of video watched, reported once the server has them.
+  final void Function(double seconds)? onWatched;
 
   Future<Map<String, dynamic>> _get(String path, [Map<String, dynamic>? q]) async {
     try {
@@ -99,15 +103,19 @@ class ApiRepository implements SoloRepository {
   }
 
   @override
-  Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0}) => _dio.put(
-    '/v1/videos/$id/progress',
-    data: {
-      'position_sec': positionSec,
-      'duration_sec': durationSec,
-      'watched_delta_sec': watchedDelta,
-      'completed': durationSec > 0 && positionSec >= durationSec * 0.9,
-    },
-  );
+  Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0}) async {
+    await _dio.put(
+      '/v1/videos/$id/progress',
+      data: {
+        'position_sec': positionSec,
+        'duration_sec': durationSec,
+        'watched_delta_sec': watchedDelta,
+        'completed': durationSec > 0 && positionSec >= durationSec * 0.9,
+      },
+    );
+    // The player resends an unsaved delta with its next save, so count it only now.
+    if (watchedDelta > 0) onWatched?.call(watchedDelta);
+  }
 
   @override
   Future<void> setFollow(String channelId, bool follow) => follow ? _dio.put('/v1/channels/$channelId/follow') : _dio.delete('/v1/channels/$channelId/follow');
@@ -123,4 +131,57 @@ class ApiRepository implements SoloRepository {
 
   @override
   Future<void> deleteAccount() => _dio.delete('/v1/me');
+
+  // Wave 2: saved words, flashcards, streak ---------------------------------------
+
+  @override
+  bool get syncsLearnerState => true;
+
+  @override
+  Future<WordsDelta> wordsSince(String cursor) async => WordsDelta.fromJson(await _get('/v1/words', {'since': cursor}));
+
+  @override
+  Future<void> putWord(SavedWord w, String lang) async {
+    try {
+      await _dio.put(
+        '/v1/words/${Uri.encodeComponent(w.key)}',
+        data: {
+          'word': w.word.length > 64 ? w.word.substring(0, 64) : w.word,
+          'lang': lang,
+          'entry': w.entry.toJson(),
+          'sentence': w.sentence.length > 1000 ? w.sentence.substring(0, 1000) : w.sentence,
+          'video_id': w.videoId,
+          'at': w.at,
+          'saved_at': w.savedAt.toUtc().toIso8601String(),
+        },
+      );
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      if (e.response?.statusCode == 403 && body is Map && (body['error'] as Map?)?['code'] == 'word_limit') throw const WordLimitException();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> deleteWord(String lemma) => _dio.delete('/v1/words/${Uri.encodeComponent(lemma)}');
+
+  @override
+  Future<void> postReviews(List<Map<String, Object?>> reviews) => _dio.post('/v1/words/reviews', data: {'reviews': reviews});
+
+  @override
+  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days) async {
+    final r = await _dio.post<Map<String, dynamic>>(
+      '/v1/streak/activity',
+      data: {
+        'tz_offset': tzOffsetMinutes,
+        'days': [
+          for (final e in days.entries) {'day': e.key, 'watch_sec': e.value.watchSec, 'reviews': e.value.reviews, 'dictation': e.value.dictation},
+        ],
+      },
+    );
+    return StreakSnapshot.fromJson(r.data ?? const {});
+  }
+
+  @override
+  Future<void> updateSettings(Map<String, Object?> patch) => _dio.patch('/v1/me/settings', data: patch);
 }
