@@ -7,12 +7,14 @@ import '../models/discover_models.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
+import '../models/profile_models.dart';
 import 'repository.dart';
 
 part 'api_discover.dart';
+part 'api_profile.dart';
 
 /// Talks to the Go API. Every call carries the current Firebase ID token.
-class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloRepository {
+class ApiRepository with _ApiDiscover, _ApiProfile, FollowChangeEvents implements SoloRepository {
   ApiRepository(this._auth, {Dio? dio, this.onWatched})
     : _dio =
           dio ??
@@ -118,6 +120,7 @@ class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloReposit
         'duration_sec': durationSec,
         'watched_delta_sec': watchedDelta,
         'completed': durationSec > 0 && positionSec >= durationSec * 0.9,
+        'tz_offset': DateTime.now().timeZoneOffset.inMinutes, // Profile: minutes watched per local day
       },
     );
     // The player resends an unsaved delta with its next save, so count it only now.
@@ -262,6 +265,7 @@ class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloReposit
   }
 
   // Clips (wave 2) -----------------------------------------------------------
+  @override
   ClipPage _clipPage(Map<String, dynamic> j) => ClipPage(
     [for (final c in (j['items'] as List? ?? const [])) Clip.fromJson((c as Map).cast<String, dynamic>())],
     j['next_cursor'] as String?,

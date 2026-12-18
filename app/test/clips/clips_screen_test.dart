@@ -384,7 +384,7 @@ void main() {
               height: height,
               child: Align(
                 alignment: Alignment.topLeft,
-                child: ClipLines(window: window, position: ValueNotifier(22), showEn: true, showTr: true, savedWords: const {}, onWord: (_, _) {}),
+                child: ClipLines(window: window, position: ValueNotifier(22), showEn: true, showTr: true, savedWords: const {}, onWord: (_, _, _) {}),
               ),
             ),
           ),

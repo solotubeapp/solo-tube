@@ -10,6 +10,8 @@ import 'package:solo_tube/core/words.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/flashcards/flashcard_screen.dart';
 import 'package:solo_tube/features/profile/profile_screen.dart';
+import 'package:solo_tube/features/profile/settings_screen.dart';
+import 'package:solo_tube/features/profile/video_list_screens.dart';
 import 'package:solo_tube/features/shell/main_shell.dart';
 import 'package:solo_tube/features/streak/streak_screen.dart';
 import 'package:solo_tube/features/translate/pronouncer.dart';
@@ -70,6 +72,7 @@ Future<Harness> pumpApp(
   DateTime? now,
   bool light = false,
   bool syncs = false,
+  FakeRepo? repo,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -81,7 +84,7 @@ Future<Harness> pumpApp(
     await local.setSavedWords(words);
     await local.setWordsSync({'outbox': <Object>[], 'cursor': '0'}); // not a wave-1 upgrade
   }
-  final repo = FakeRepo(syncs: syncs);
+  repo ??= FakeRepo(syncs: syncs);
   final pron = FakePronouncer();
   final clock = now ?? DateTime.now();
   final container = ProviderContainer(
@@ -104,6 +107,12 @@ Future<Harness> pumpApp(
       GoRoute(path: '/streak', builder: (_, _) => const StreakScreen()),
       GoRoute(path: '/dictation', builder: (_, _) => placeholder('dictation')),
       GoRoute(path: '/watch/:id', builder: (_, s) => placeholder('watch ${s.pathParameters['id']} t=${s.uri.queryParameters['t']}')),
+      // Profile pages (wave 2).
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+      GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
+      GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
+      GoRoute(path: '/following', builder: (_, _) => placeholder('following')),
+      GoRoute(path: '/channel/:id', builder: (_, s) => placeholder('channel ${s.pathParameters['id']}')),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [

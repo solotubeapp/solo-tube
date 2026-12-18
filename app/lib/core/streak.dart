@@ -39,9 +39,13 @@ DateTime _dateOf(String key) => DateTime.utc(int.parse(key.substring(0, 4)), int
 }
 
 class StreakState {
-  const StreakState({required this.days, this.serverBest = 0});
+  const StreakState({required this.days, this.serverBest = 0, this.watchSec = const {}});
   final Set<String> days; // active days, YYYY-MM-DD in the learner's time zone
   final int serverBest;
+
+  /// Seconds of video watched on this device per local day (the last two months), for
+  /// the Profile "Minutes watched" chart.
+  final Map<String, int> watchSec;
 
   ({int current, int best, bool todayActive}) at(DateTime now) {
     final s = computeStreak(days, dayKey(now));
@@ -84,10 +88,15 @@ class StreakNotifier extends Notifier<StreakState> {
     };
     ref.listen(authStateProvider, (_, _) => unawaited(sync()));
     Future.microtask(() => ref.mounted ? sync() : null);
-    return StreakState(days: {for (final d in (j['days'] as List? ?? const [])) '$d'}, serverBest: (j['best'] as num?)?.toInt() ?? 0);
+    return StreakState(days: {for (final d in (j['days'] as List? ?? const [])) '$d'}, serverBest: (j['best'] as num?)?.toInt() ?? 0, watchSec: _watchSec());
   }
 
   DateTime _now() => ref.read(clockProvider)();
+
+  Map<String, int> _watchSec() => Map.unmodifiable({
+    for (final e in _totals.entries)
+      if (e.value.watchSec > 0) e.key: e.value.watchSec,
+  });
 
   Future<void> _persist() => ref.read(localStoreProvider).setStreak({
     'days': state.days.toList()..sort(),
@@ -117,9 +126,9 @@ class StreakNotifier extends Notifier<StreakState> {
     final cutoff = dayKey(_now().subtract(const Duration(days: _keepTotalsDays)));
     _totals.removeWhere((k, _) => k.compareTo(cutoff) < 0);
     final becameActive = after.active && !state.days.contains(today);
-    if (becameActive) {
-      _pending.add(today);
-      state = StreakState(days: {...state.days, today}, serverBest: state.serverBest);
+    if (becameActive) _pending.add(today);
+    if (becameActive || kind == ActivityKind.watch) {
+      state = StreakState(days: becameActive ? {...state.days, today} : state.days, serverBest: state.serverBest, watchSec: _watchSec());
     }
     await _persist();
     // Only a newly active day changes the streak, so only that is worth a request.
@@ -170,7 +179,11 @@ class StreakNotifier extends Notifier<StreakState> {
             _totals[e.key] = _max(_totals[e.key], e.value);
             _pending.add(e.key);
           }
-          state = StreakState(days: {...state.days, ...back.entries.where((e) => e.value.active).map((e) => e.key)}, serverBest: state.serverBest);
+          state = StreakState(
+            days: {...state.days, ...back.entries.where((e) => e.value.active).map((e) => e.key)},
+            serverBest: state.serverBest,
+            watchSec: _watchSec(),
+          );
         }
         _owner = auth.uid;
         _ownerGuest = !auth.signedIn;
@@ -186,7 +199,11 @@ class StreakNotifier extends Notifier<StreakState> {
       final snap = await repo.postActivity(now.timeZoneOffset.inMinutes, sending);
       if (!ref.mounted) return;
       _pending.removeAll(_pending.where((d) => sending.containsKey(d) || d.compareTo(earliest) < 0).toList());
-      state = StreakState(days: {...state.days, ...snap.days}, serverBest: snap.best > state.serverBest ? snap.best : state.serverBest);
+      state = StreakState(
+        days: {...state.days, ...snap.days},
+        serverBest: snap.best > state.serverBest ? snap.best : state.serverBest,
+        watchSec: state.watchSec,
+      );
       await _persist();
     } catch (_) {
       // Offline: pending days are kept and sent next time.

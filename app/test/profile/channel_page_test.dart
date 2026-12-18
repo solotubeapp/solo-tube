@@ -1,0 +1,151 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:solo_tube/core/providers.dart';
+import 'package:solo_tube/features/channels/channel_screen.dart';
+import 'package:solo_tube/features/profile/saved_videos.dart';
+import 'package:solo_tube/models/clip.dart';
+import 'package:solo_tube/models/discover_models.dart';
+import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/models/profile_models.dart';
+import 'package:solo_tube/theme/app_theme.dart';
+
+import '../clips/fakes.dart' show makeClip;
+import '../discover/fakes.dart';
+import '../support/harness.dart' show loadFonts;
+
+const cityId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
+
+class ChannelRepo extends FakeRepo {
+  String description = 'Budget travel and everyday life in big cities, told slowly and clearly.';
+  int learners = 12400;
+  List<ChannelWord> words = const [ChannelWord('budget', 'ngân sách'), ChannelWord('commute', 'đi lại'), ChannelWord('fare', '')];
+  List<Clip> clips = [makeClip('k1', videoId: 'aaaaaaaaaaa', start: 42, channel: cityId), makeClip('k2', videoId: 'aaaaaaaaaaa', start: 90, channel: cityId)];
+  final wordCalls = <String>[];
+
+  @override
+  Future<ChannelSummary> channel(String id) async => ChannelSummary(
+    id: cityId,
+    title: 'City Diaries',
+    thumbnailUrl: '',
+    videoCount: 86,
+    levelMin: 5,
+    levelMax: 7,
+    topicId: 5,
+    description: description,
+    subscriberCount: 99000,
+    learnerCount: learners,
+  );
+
+  @override
+  Future<FeedPage> channelVideos(String id, {ChannelSort sort = ChannelSort.latest, String? cursor}) async =>
+      FeedPage([card('aaaaaaaaaaa', title: 'I tried living on \$10 a day in London')], null);
+
+  @override
+  Future<List<ChannelWord>> channelWords(String channelId, {int limit = 6}) async {
+    wordCalls.add(channelId);
+    return words;
+  }
+
+  @override
+  Future<ClipPage> channelClips(String channelId, {String? cursor}) async => ClipPage(clips, null);
+}
+
+Future<ProviderContainer> _pump(WidgetTester t, ChannelRepo repo) async {
+  await t.runAsync(loadFonts);
+  final store = await memoryStore({'level': 5.0});
+  final c = ProviderContainer(
+    overrides: [localStoreProvider.overrideWithValue(store), repositoryProvider.overrideWithValue(repo), authServiceProvider.overrideWithValue(FakeAuth())],
+  );
+  addTearDown(c.dispose);
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      GoRoute(
+        path: '/home',
+        builder: (_, _) => const Scaffold(body: Text('HOME')),
+      ),
+      GoRoute(
+        path: '/channel/:id',
+        builder: (_, s) => ChannelScreen(channelId: s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/watch/:id',
+        builder: (_, s) => Scaffold(body: Text('WATCH ${s.pathParameters['id']} t=${s.uri.queryParameters['t']}')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  t.view.physicalSize = const Size(390 * 3, 844 * 3);
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(
+    UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp.router(theme: buildTheme(Brightness.dark), routerConfig: router),
+    ),
+  );
+  router.push('/channel/$cityId');
+  await t.pumpAndSettle();
+  return c;
+}
+
+void main() {
+  testWidgets('channel page: description, learners, words you will hear, Videos and Clips tabs', (tester) async {
+    final repo = ChannelRepo();
+    await _pump(tester, repo);
+    expect(find.text('B1–B2 · 86 videos · 12.4K learners'), findsOneWidget);
+    expect(find.textContaining('Budget travel and everyday life'), findsOneWidget);
+    expect(find.text("Words you'll hear often here"), findsOneWidget);
+    expect(find.textContaining('ngân sách'), findsOneWidget);
+    expect(find.textContaining('fare'), findsOneWidget);
+    expect(repo.wordCalls, [cityId]);
+    expect(find.text('Latest'), findsOneWidget);
+    expect(find.text('Easiest first'), findsOneWidget);
+    expect(find.text(r'I tried living on $10 a day in London'), findsOneWidget);
+
+    await tester.tap(find.text('Clips'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clip k1'), findsOneWidget);
+    expect(find.text('Clip k2'), findsOneWidget);
+    expect(find.text(r'I tried living on $10 a day in London'), findsNothing);
+    await tester.ensureVisible(find.text('Clip k2'));
+    await tester.tap(find.text('Clip k2'));
+    await tester.pumpAndSettle();
+    expect(find.text('WATCH aaaaaaaaaaa t=90.0'), findsOneWidget);
+  });
+
+  testWidgets('a channel without a description or words: an about line, no words card', (tester) async {
+    final repo = ChannelRepo()
+      ..description = ''
+      ..words = const []
+      ..learners = 0;
+    await _pump(tester, repo);
+    expect(find.text('B1–B2 · 86 videos · 99K subscribers'), findsOneWidget);
+    expect(find.text('Travel videos in B1–B2 English, with English and Vietnamese subtitles.'), findsOneWidget);
+    expect(find.text("Words you'll hear often here"), findsNothing);
+  });
+
+  testWidgets('the words are fetched again when the level changes', (tester) async {
+    final repo = ChannelRepo();
+    final c = await _pump(tester, repo);
+    await c.read(profileProvider.notifier).setLevel(3);
+    await tester.pumpAndSettle();
+    expect(repo.wordCalls, [cityId, cityId]);
+  });
+
+  testWidgets('video menu on a channel page: Save for later, no "Go to channel"', (tester) async {
+    final c = await _pump(tester, ChannelRepo());
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Go to'), findsNothing);
+    await tester.tap(find.text('Save for later'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved for later'), findsOneWidget);
+    expect([for (final v in c.read(savedVideosProvider)) v.video.id], ['aaaaaaaaaaa']);
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove from Saved videos'), findsOneWidget);
+  });
+}

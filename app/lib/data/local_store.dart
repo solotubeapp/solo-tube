@@ -204,5 +204,10 @@ class LocalStore {
   Set<String> get readNotifications => (_p.getStringList('read_notifications') ?? const <String>[]).toSet();
   Future<void> setReadNotifications(Set<String> v) => _p.setStringList('read_notifications', v.toList());
 
+  // Profile (wave 2): saved videos ("Save for later"): the device's list, unsent
+  // saves and the identity they belong to. Owned by features/profile/saved_videos.dart.
+  Map<String, dynamic>? get savedVideosSync => _json('saved_videos_sync');
+  Future<void> setSavedVideosSync(Map<String, dynamic> v) => _p.setString('saved_videos_sync', jsonEncode(v));
+
   Future<void> clearAll() => _p.clear();
 }

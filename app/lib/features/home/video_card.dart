@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../profile/video_menu.dart';
 
 class VideoCardTile extends ConsumerWidget {
   const VideoCardTile({super.key, required this.video, this.onOpen});
@@ -57,6 +58,11 @@ class VideoCardTile extends ConsumerWidget {
                         ),
                       ],
                     ),
+                  ),
+                  // Wave 2 (Profile): Save for later, Go to channel.
+                  Transform.translate(
+                    offset: const Offset(10, -8),
+                    child: VideoMenuButton(video: video, size: 40),
                   ),
                 ],
               ),

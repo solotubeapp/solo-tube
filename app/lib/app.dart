@@ -23,6 +23,8 @@ import 'features/onboarding/topics_screen.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'features/player/player_screen.dart';
 import 'features/profile/profile_screen.dart';
+import 'features/profile/settings_screen.dart';
+import 'features/profile/video_list_screens.dart';
 import 'features/shell/main_shell.dart';
 import 'features/streak/streak_screen.dart';
 import 'features/words/words_screen.dart';
@@ -80,6 +82,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
       ),
       GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
+      // Profile pages (wave 2, QA #10): settings behind the gear, saved videos, history.
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+      GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
+      GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
       GoRoute(
         path: '/channel/:id',
         builder: (_, s) => ChannelScreen(key: ValueKey(s.pathParameters['id']), channelId: s.pathParameters['id']!),

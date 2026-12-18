@@ -13,13 +13,17 @@ type ExportVideo struct {
 	Description  string            `json:"description"`
 	Popularity   float32           `json:"popularity"`
 	TopicWeights map[int16]float32 `json:"topic_weights"`
+	// Channel page (wave 2): the static preview has no channel endpoint.
+	ChannelDescription string `json:"channel_description"`
+	ChannelSubscribers int64  `json:"channel_subscribers"`
 }
 
 // ExportReadyVideos lists every ready video for a static snapshot.
 func (s *Store) ExportReadyVideos(ctx context.Context) ([]ExportVideo, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT `+cardColumns+`, v.description, v.popularity,
-		       COALESCE((SELECT jsonb_object_agg(topic_id, weight) FROM video_topics WHERE video_id = v.id), '{}')
+		       COALESCE((SELECT jsonb_object_agg(topic_id, weight) FROM video_topics WHERE video_id = v.id), '{}'),
+		       c.description, c.subscriber_count
 		FROM videos v
 		JOIN channels c ON c.id = v.channel_id
 		LEFT JOIN watch_progress wp ON false
@@ -33,7 +37,7 @@ func (s *Store) ExportReadyVideos(ctx context.Context) ([]ExportVideo, error) {
 		c := &e.VideoCard
 		err := r.Scan(&c.ID, &c.Title, &c.ThumbnailURL, &c.DurationSec, &c.PublishedAt, &c.Level, &c.CEFR, &c.TopicIDs,
 			&c.Channel.ID, &c.Channel.Title, &c.Channel.ThumbnailURL, &c.PositionSec, &c.Completed,
-			&e.Description, &e.Popularity, &e.TopicWeights)
+			&e.Description, &e.Popularity, &e.TopicWeights, &e.ChannelDescription, &e.ChannelSubscribers)
 		return e, err
 	})
 }

@@ -14,15 +14,18 @@ import '../core/entitlements.dart' show FreeLimits;
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
+import '../models/profile_models.dart';
+import 'channel_vocab.dart';
 import 'local_store.dart';
 import 'repository.dart';
 
 part 'static_discover.dart';
+part 'static_profile.dart';
 
 /// Reads a published snapshot (catalog, subtitles, dictionary) and keeps the
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.
-class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloRepository {
+class StaticRepository with _StaticDiscover, _StaticProfile, FollowChangeEvents implements SoloRepository {
   StaticRepository(this._local, {Dio? dio, String? base, this.onWatched, DateTime Function()? now})
     : _dio = dio ?? Dio(),
       _base = base ?? AppConfig.staticBase,
@@ -54,6 +57,15 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
   Future<List<_Video>> _videos() =>
       _catalog ??= _json('catalog.json').then((j) => [for (final v in (j as Map)['videos'] as List) _Video((v as Map).cast<String, dynamic>())]);
 
+  /// The snapshot dictionary of [lang]: {entries: lemma -> entry, forms: form -> lemma}.
+  @override
+  Future<Map<String, dynamic>> _dictionary(String lang) =>
+      _dict ??= _json('dict.$lang.json').then((j) => (j as Map).cast<String, dynamic>()).catchError((Object e) {
+        _dict = null; // let a later call retry
+        throw e;
+      });
+
+  @override
   Future<_Video> _find(String id) async => (await _videos()).firstWhere((v) => v.card.id == id, orElse: () => throw const NotFoundException());
 
   @override
@@ -169,7 +181,7 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
 
   @override
   Future<DictEntry> lookup(String word, String lang) async {
-    final dict = await (_dict ??= _json('dict.$lang.json').then((j) => (j as Map).cast<String, dynamic>()));
+    final dict = await _dictionary(lang);
     final forms = (dict['forms'] as Map).cast<String, dynamic>();
     final entries = (dict['entries'] as Map).cast<String, dynamic>();
     final key = normalizeWord(word);
@@ -326,6 +338,7 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
   // Clips (wave 2) -----------------------------------------------------------
   // data/clips.json is written by `stctl export-static`; ranking runs on the device
   // (clip_ranking.dart mirrors the server), saves stay on the device.
+  @override
   Future<List<Clip>> _allClips() =>
       _clips ??= _json('clips.json')
           .then((j) => [for (final c in (j as Map)['clips'] as List) Clip.fromJson((c as Map).cast<String, dynamic>())])
@@ -368,11 +381,15 @@ class _Video {
   _Video(Map<String, dynamic> j)
     : card = VideoCard.fromJson(j),
       description = j['description'] as String? ?? '',
+      channelDescription = j['channel_description'] as String? ?? '',
+      channelSubscribers = (j['channel_subscribers'] as num?)?.toInt() ?? 0,
       popularity = (j['popularity'] as num?)?.toDouble() ?? 0,
       topics = {for (final e in ((j['topic_weights'] as Map?) ?? const {}).entries) int.parse('${e.key}'): (e.value as num).toDouble()};
 
   final VideoCard card;
   final String description;
+  final String channelDescription; // Channel page (wave 2): exported with each video
+  final int channelSubscribers;
   final double popularity;
   final Map<int, double> topics;
 }
