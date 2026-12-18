@@ -169,6 +169,12 @@ class LocalStore {
 
   Future<void> setNotificationSettings(Map<String, Object?> v) => _p.setString('notification_settings', jsonEncode(v));
 
+  /// The push settings the app shows, with the account they belong to and whether a
+  /// change still has to reach the server. Owned by NotificationSettingsNotifier
+  /// (`notificationSettings` above is the static mode's server copy).
+  Map<String, dynamic>? get notificationSettingsSync => _json('notification_settings_sync');
+  Future<void> setNotificationSettingsSync(Map<String, dynamic> v) => _p.setString('notification_settings_sync', jsonEncode(v));
+
   // Static mode: per-channel mute and which derived notifications were read.
   Set<String> get mutedChannels => (_p.getStringList('muted_channels') ?? const <String>[]).toSet();
   Future<void> setMutedChannels(Set<String> v) => _p.setStringList('muted_channels', v.toList());

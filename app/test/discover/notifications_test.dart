@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/features/channels/follow_controller.dart';
 import 'package:solo_tube/features/notifications/notifications_controller.dart';
+import 'package:solo_tube/models/discover_models.dart';
 
 import 'fakes.dart';
 
@@ -208,12 +210,105 @@ void main() {
       final n = c.read(notificationSettingsProvider.notifier);
       await n.setEnabled(false);
       expect(c.read(notificationSettingsProvider).enabled, isFalse);
-      expect(local.notificationSettings!['enabled'], false);
+      expect(local.notificationSettingsSync!['settings']['enabled'], false);
+      expect(local.notificationSettingsSync!['owner'], 'guest-1');
+      expect(local.notificationSettingsSync!['dirty'], false);
+      expect(repo.settingsUpdates.last.$1, 'guest-1');
+      expect(repo.settingsUpdates.last.$2.enabled, isFalse);
       expect(push.requests, 0);
       await n.setEnabled(true);
       expect(push.requests, 1);
       await n.update(c.read(notificationSettingsProvider).copyWith(activeStartMin: 9 * 60, activeEndMin: 21 * 60 + 30));
       expect(c.read(notificationSettingsProvider).hoursLabel, '9:00–21:30');
+      expect(repo.serverSettings['guest-1']!.activeStartMin, 9 * 60);
+    });
+
+    test('first launch loads the account settings from the server', () async {
+      final repo = FakeRepo()..serverSettings['guest-1'] = const NotificationSettings(enabled: false);
+      final c = discoverContainer(await memoryStore(), repo);
+      addTearDown(c.dispose);
+      c.listen(notificationSettingsProvider, (_, _) {});
+      await settle();
+      expect(c.read(notificationSettingsProvider).enabled, isFalse);
+      expect(repo.settingsUpdates, isEmpty);
+    });
+
+    test('a change made offline is sent on the next launch', () async {
+      final repo = FakeRepo()..settingsOffline = true;
+      final local = await memoryStore();
+      final c = discoverContainer(local, repo);
+      await c.read(notificationSettingsProvider.notifier).setEnabled(false);
+      expect(local.notificationSettingsSync!['dirty'], true);
+      c.dispose();
+
+      repo.settingsOffline = false;
+      final c2 = discoverContainer(local, repo);
+      addTearDown(c2.dispose);
+      c2.listen(notificationSettingsProvider, (_, _) {});
+      await settle();
+      expect(c2.read(notificationSettingsProvider).enabled, isFalse);
+      expect(repo.settingsUpdates.single.$1, 'guest-1');
+      expect(local.notificationSettingsSync!['dirty'], false);
+    });
+
+    test("another account never gets the previous account's settings", () async {
+      final auth = FakeAuth(state: const AuthState(AuthKind.account, uid: 'alice'));
+      final repo = FakeRepo()..serverSettings['bob'] = const NotificationSettings(activeStartMin: 7 * 60);
+      final local = await memoryStore();
+      final c = discoverContainer(local, repo, auth: auth);
+      addTearDown(c.dispose);
+      c.listen(notificationSettingsProvider, (_, _) {});
+      await settle();
+      await c.read(notificationSettingsProvider.notifier).update(const NotificationSettings(enabled: false, activeStartMin: 10 * 60));
+      expect(repo.settingsUpdates.single.$1, 'alice');
+
+      // Alice signs out (a new guest), then Bob signs in on the same phone.
+      auth.switchTo(const AuthState(AuthKind.guest, uid: 'guest-2'));
+      await settle();
+      expect(c.read(notificationSettingsProvider).enabled, isTrue);
+      expect(c.read(notificationSettingsProvider).activeStartMin, 8 * 60);
+      auth.switchTo(const AuthState(AuthKind.account, uid: 'bob'));
+      await settle();
+      expect(c.read(notificationSettingsProvider).activeStartMin, 7 * 60);
+      expect(repo.settingsUpdates, hasLength(1), reason: "nothing was sent in another account's name");
+      expect(local.notificationSettingsSync!['owner'], 'bob');
+
+      // Relaunch: still Bob's.
+      final c2 = discoverContainer(local, repo, auth: auth);
+      addTearDown(c2.dispose);
+      expect(c2.read(notificationSettingsProvider).activeStartMin, 7 * 60);
+    });
+
+    test("a guest's unsent change goes with the guest into the account", () async {
+      final auth = FakeAuth();
+      final repo = FakeRepo()..settingsOffline = true;
+      final c = discoverContainer(await memoryStore(), repo, auth: auth);
+      addTearDown(c.dispose);
+      c.listen(notificationSettingsProvider, (_, _) {}); // the settings screen is open
+      await c.read(notificationSettingsProvider.notifier).setEnabled(false);
+      expect(repo.settingsUpdates, isEmpty);
+
+      repo.settingsOffline = false;
+      auth.switchTo(const AuthState(AuthKind.account, uid: 'alice'));
+      await settle();
+      expect(c.read(notificationSettingsProvider).enabled, isFalse);
+      expect(repo.settingsUpdates.single.$1, 'alice');
+      expect(repo.serverSettings['alice']!.enabled, isFalse);
+    });
+
+    test("a guest's synced settings stay with the guest; the account's are loaded", () async {
+      final auth = FakeAuth();
+      final repo = FakeRepo()..serverSettings['alice'] = const NotificationSettings(activeEndMin: 23 * 60);
+      final c = discoverContainer(await memoryStore(), repo, auth: auth);
+      addTearDown(c.dispose);
+      await c.read(notificationSettingsProvider.notifier).setEnabled(false);
+      // No screen shows the settings now: main.dart's account-change hook refreshes them.
+      auth.switchTo(const AuthState(AuthKind.account, uid: 'alice'));
+      await c.read(pushControllerProvider.notifier).onAccountChanged();
+      await settle();
+      expect(c.read(notificationSettingsProvider).activeEndMin, 23 * 60);
+      expect(c.read(notificationSettingsProvider).enabled, isTrue);
+      expect(repo.settingsUpdates.map((u) => u.$1), ['guest-1']);
     });
   });
 }

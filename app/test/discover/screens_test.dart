@@ -50,6 +50,7 @@ Future<(ProviderContainer, GoRouter)> pump(WidgetTester t, String location, Scre
     overrides: [
       localStoreProvider.overrideWithValue(store),
       repositoryProvider.overrideWithValue(repo),
+      authServiceProvider.overrideWithValue(FakeAuth()),
       if (push != null) pushMessagingProvider.overrideWithValue(push),
     ],
   );
