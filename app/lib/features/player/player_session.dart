@@ -91,7 +91,14 @@ class RuleAction {
 
 /// State of one watch session, shared by the portrait and fullscreen layouts.
 class PlayerSession extends ChangeNotifier {
-  PlayerSession({required this.videoId, required this.repo, required this.events, required this.nativeLang, double startAt = 0, double rate = 1.0})
+  PlayerSession({
+    required this.videoId,
+    required this.repo,
+    required this.events,
+    required this.nativeLang,
+    double startAt = 0,
+    double rate = 1.0,
+  })
     // ignore: prefer_initializing_formals
     : _rate = rate {
     controller = YoutubePlayerController(
@@ -253,7 +260,9 @@ class PlayerSession extends ChangeNotifier {
         ytDirectCall(videoId, 'unloadModule', ['captions']);
         ytDirectCall(videoId, 'unloadModule', ['cc']);
       } else {
-        controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
+        controller.webViewController
+            .runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}')
+            .catchError((Object _) {});
       }
     }
 
@@ -328,8 +337,21 @@ class PlayerSession extends ChangeNotifier {
   /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
   /// (see ytDirectCall), so the player is called directly there.
   Future<void> _seek(double t) async {
+    _markSeek();
     if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
     await controller.seekTo(seconds: t, allowSeekAhead: true);
+  }
+
+  /// YouTube shows its title bar, logo and a "More videos" card for a few seconds
+  /// after every seek, even with controls off; the player masks those strips while
+  /// [recentlySeeked] is true.
+  bool get recentlySeeked => _seekMaskTimer?.isActive ?? false;
+  Timer? _seekMaskTimer;
+
+  void _markSeek() {
+    _seekMaskTimer?.cancel();
+    _seekMaskTimer = Timer(const Duration(milliseconds: 3200), () => notifyListeners());
+    notifyListeners();
   }
 
   /// Web only: the iframe player has no fullscreen of its own there, so the player
@@ -435,6 +457,7 @@ class PlayerSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _seekMaskTimer?.cancel();
     if (pseudoFullscreen) exitBrowserFullscreen();
     _saveTimer?.cancel();
     unawaited(saveProgress());
