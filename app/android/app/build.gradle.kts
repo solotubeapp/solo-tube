@@ -27,6 +27,9 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Host of share and invite links (app links, wave 3): `-Psolotube.linkHost=watchsolotube.com`
+        // or android/gradle.properties. Must match SHARE_BASE / SHARE_BASE_URL.
+        manifestPlaceholders["linkHost"] = (project.findProperty("solotube.linkHost") as String?) ?: "solotube-preview.web.app"
     }
 
     buildTypes {

@@ -178,6 +178,20 @@ class LocalStore {
     return fresh;
   }
 
+  // Invites (wave 3) -----------------------------------------------------------
+  /// An invite code to claim once signed in: {"code": ..., "at": ms}. The /i/<code>
+  /// landing page writes the same key in the browser (localStorage
+  /// "flutter.pending_invite"), so a code opened on the web survives sign-up.
+  Map<String, dynamic>? get pendingInvite {
+    try {
+      return _json('pending_invite');
+    } catch (_) {
+      return null; // written by the landing page: never trust its shape
+    }
+  }
+
+  Future<void> setPendingInvite(Map<String, dynamic>? v) => v == null ? _p.remove('pending_invite') : _p.setString('pending_invite', jsonEncode(v));
+
   List<String> get recentSearches => _p.getStringList('recent_searches') ?? const [];
   Future<void> setRecentSearches(List<String> v) => _p.setStringList('recent_searches', v);
 

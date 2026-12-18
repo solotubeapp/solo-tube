@@ -1,0 +1,346 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../core/events.dart';
+import '../../core/growth.dart';
+import '../../core/platform/web_files.dart';
+import '../../models/growth.dart';
+import '../../theme/colors.dart';
+import 'share_card.dart';
+
+/// Opens the Share screen for a card (design: ShareCard): the story image with a
+/// short link and QR code, dark or light, shared as an image, saved, or as a link.
+Future<void> showShareCard(BuildContext context, ShareCardData data) {
+  HapticFeedback.selectionClick();
+  return Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => ShareCardScreen(data: data)));
+}
+
+/// Renders the card inside [boundary] as a PNG (1080 × 1920).
+Future<Uint8List> renderCardPng(RenderRepaintBoundary boundary) async {
+  final image = await boundary.toImage(pixelRatio: ShareCard.pixelRatio);
+  try {
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    return bytes!.buffer.asUint8List();
+  } finally {
+    image.dispose();
+  }
+}
+
+class ShareCardScreen extends ConsumerStatefulWidget {
+  const ShareCardScreen({super.key, required this.data});
+  final ShareCardData data;
+
+  @override
+  ConsumerState<ShareCardScreen> createState() => _ShareCardScreenState();
+}
+
+class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
+  final _card = GlobalKey();
+  Brightness _look = Brightness.dark;
+  bool _busy = false;
+
+  /// The PNG of the card as shown, made ahead of the tap: browsers only open the
+  /// share sheet straight from a tap, not after a slow render.
+  Future<Uint8List?>? _png;
+  Timer? _renderSoon;
+
+  @override
+  void dispose() {
+    _renderSoon?.cancel();
+    super.dispose();
+  }
+
+  ShareCardTheme get _theme => ref.read(seasonalShareCardThemeProvider)(_look) ?? ShareCardTheme.standard(_look);
+
+  /// Renders the card again once it has settled (link resolved, thumbnail loaded).
+  void _scheduleRender() {
+    _png = null;
+    _renderSoon?.cancel();
+    _renderSoon = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) _png = _render();
+    });
+  }
+
+  Future<Uint8List?> _render() async {
+    final boundary = _card.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    try {
+      return await renderCardPng(boundary);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The image to share: rendered now in the app (the thumbnail may have loaded
+  /// since), the one made ahead in a browser.
+  Future<Uint8List?> _image() => kIsWeb ? (_png ??= _render()) : _render();
+
+  void _log(String action) =>
+      ref.read(eventsProvider).log('share_card', surface: widget.data.kind, props: {'action': action, 'look': _look.name, 'short': _url?.short ?? false});
+
+  ShareUrl? get _url => ref.read(shareUrlProvider(widget.data.target)).value;
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<bool> _copyLink() async {
+    final url = _url;
+    if (url == null) return false;
+    try {
+      await Clipboard.setData(ClipboardData(text: url.url));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _run(String action, Future<void> Function() body) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await body();
+      _log(action);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The image and the link through the system share sheet (Instagram, Facebook,
+  /// Zalo, Messages ... are there). In a browser that cannot share files, the link
+  /// is copied instead.
+  Future<void> _share(Rect? origin) => _run('share', () async {
+    final url = _url;
+    final png = await _image();
+    final text = url == null ? widget.data.shareText : '${widget.data.shareText} ${url.url}';
+    if (png != null) {
+      if (kIsWeb) {
+        if (await webShareFile(bytes: png, name: widget.data.fileName, mime: 'image/png', title: widget.data.title, text: text)) return;
+      } else {
+        try {
+          await SharePlus.instance.share(
+            ShareParams(
+              files: [XFile.fromData(png, mimeType: 'image/png', name: widget.data.fileName)],
+              fileNameOverrides: [widget.data.fileName],
+              text: text,
+              subject: widget.data.title,
+              sharePositionOrigin: origin,
+            ),
+          );
+          return;
+        } catch (_) {
+          // No share sheet: copy the link below.
+        }
+      }
+    }
+    _toast(await _copyLink() ? 'Link copied. Save the image to post it as a story.' : "Couldn't share or copy the link on this device.");
+  });
+
+  /// The picture alone: downloaded in a browser, through the share sheet (Save
+  /// Image, Files ...) in the app.
+  Future<void> _save(Rect? origin) => _run('save', () async {
+    final png = await _image();
+    if (png == null) return _toast("Couldn't make the image. Try again.");
+    if (kIsWeb) {
+      _toast(webDownload(png, name: widget.data.fileName, mime: 'image/png') ? 'Image downloaded' : "Couldn't download the image.");
+      return;
+    }
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(png, mimeType: 'image/png', name: widget.data.fileName)],
+          fileNameOverrides: [widget.data.fileName],
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (_) {
+      _toast("Couldn't save the image on this device.");
+    }
+  });
+
+  Future<void> _copy() => _run('copy', () async {
+    _toast(await _copyLink() ? 'Link copied' : "Couldn't copy the link on this device.");
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final url = ref.watch(shareUrlProvider(widget.data.target));
+    ref.listen(shareUrlProvider(widget.data.target), (_, _) => _scheduleRender());
+    ref.watch(seasonalShareCardThemeProvider);
+    final theme = _theme;
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 8, 0),
+              child: Row(
+                children: [
+                  IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded, size: 24), tooltip: 'Close'),
+                  const SizedBox(width: 4),
+                  const Expanded(
+                    child: Text('Share', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: ShareCard.logicalSize.aspectRatio,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: p.isDark ? 0.5 : 0.18),
+                            blurRadius: 40,
+                            offset: const Offset(0, 16),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: FittedBox(
+                          child: RepaintBoundary(
+                            key: _card,
+                            child: ShareCard(data: widget.data, theme: theme, url: url.value),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _LookPicker(
+              value: _look,
+              onChanged: (b) {
+                HapticFeedback.selectionClick();
+                setState(() => _look = b);
+                _scheduleRender();
+              },
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Row(
+                children: [
+                  _Action(icon: Icons.ios_share_rounded, label: 'Share', enabled: url.hasValue && !_busy, onTap: _share),
+                  _Action(icon: Icons.download_rounded, label: 'Save image', enabled: url.hasValue && !_busy, onTap: _save),
+                  _Action(icon: Icons.link_rounded, label: 'Copy link', enabled: url.hasValue && !_busy, onTap: (_) => _copy()),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LookPicker extends StatelessWidget {
+  const _LookPicker({required this.value, required this.onChanged});
+  final Brightness value;
+  final ValueChanged<Brightness> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    Widget option(Brightness b, String label) {
+      final on = value == b;
+      return Semantics(
+        button: true,
+        selected: on,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(b),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: on ? p.primaryFill : Colors.transparent, borderRadius: BorderRadius.circular(18)),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: on ? p.primaryInk : p.muted),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(22)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [option(Brightness.dark, 'Dark'), option(Brightness.light, 'Light')]),
+    );
+  }
+}
+
+class _Action extends StatelessWidget {
+  const _Action({required this.icon, required this.label, required this.enabled, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final void Function(Rect? origin) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: label,
+        excludeSemantics: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: enabled
+              ? () {
+                  final box = context.findRenderObject() as RenderBox?;
+                  onTap(box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+                }
+              : null,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.45,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
+                    child: Icon(icon, color: p.text, size: 22),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:solo_tube/features/streak/streak_screen.dart';
 
 import 'support/harness.dart';
 
@@ -71,9 +70,13 @@ void main() {
     expect(find.text('route:home'), findsOneWidget);
   });
 
-  test('share text', () {
-    expect(streakShareText(7), contains('7-day streak'));
-    expect(streakShareText(7), contains('https://'));
-    expect(streakShareText(0), isNot(contains('streak')));
+  testWidgets('Share my streak opens the streak story card', (tester) async {
+    await pumpApp(tester, location: '/streak', now: now, prefs: prefs);
+    await tester.tap(find.text('Share my streak'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-card-link')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('share-card-link'))).data, 'solotube-preview.web.app/home');
+    expect(find.text('Best: 4 days'), findsOneWidget);
+    expect(find.text('Learning English with real YouTube videos'), findsOneWidget);
   });
 }

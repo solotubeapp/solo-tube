@@ -1,21 +1,14 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/share_link.dart';
 import '../../core/streak.dart';
 import '../../core/words.dart';
 import '../../theme/colors.dart';
-
-const _shareUrl = String.fromEnvironment('SHARE_URL', defaultValue: 'https://watchsolotube.com');
+import '../share/share_card.dart';
+import '../share/share_screen.dart';
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-/// Text shared from "Share my streak" (wave 3 adds a share image).
-String streakShareText(int days) => days > 0
-    ? 'I’m on a $days-day streak learning English with real YouTube videos on Solo Tube! $_shareUrl'
-    : 'I’m learning English with real YouTube videos on Solo Tube. $_shareUrl';
 
 /// Route /streak: current and best streak and this month's calendar.
 class StreakScreen extends ConsumerStatefulWidget {
@@ -115,7 +108,7 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
                         child: Builder(
                           // Nothing to brag about at 0 days: the action starts a streak instead.
                           builder: (context) => s.current > 0
-                              ? _BottomAction(icon: Icons.ios_share_rounded, label: 'Share my streak', onPressed: () => _share(context, s.current))
+                              ? _BottomAction(icon: Icons.ios_share_rounded, label: 'Share my streak', onPressed: () => _share(context, s.current, s.best))
                               : _BottomAction(icon: Icons.play_arrow_rounded, label: 'Watch a video', onPressed: () => context.go('/home')),
                         ),
                       ),
@@ -130,16 +123,9 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
     );
   }
 
-  Future<void> _share(BuildContext context, int days) async {
-    HapticFeedback.lightImpact();
-    final box = context.findRenderObject() as RenderBox?;
-    final outcome = await shareLink(
-      title: 'My Solo Tube streak',
-      text: streakShareText(days),
-      origin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
-    );
-    if (context.mounted) showShareOutcome(context, outcome);
-  }
+  /// "Share my streak": the streak story card (wave 3) with its link and QR code.
+  Future<void> _share(BuildContext context, int days, int best) =>
+      showShareCard(context, StreakCardData(days: days, best: best, tzOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes));
 }
 
 class _BottomAction extends StatelessWidget {

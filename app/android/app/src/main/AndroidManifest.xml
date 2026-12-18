@@ -16,6 +16,8 @@
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues
                  to determine the Window background behind the Flutter UI. -->
+            <!-- Links that open the app are passed to the router (wave 3). -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
@@ -23,6 +25,23 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Share and invite links (wave 3): verified app links for the link host
+                 (build.gradle.kts linkHost; the site serves /.well-known/assetlinks.json).
+                 go_router opens the path. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="${linkHost}"/>
+                <data android:pathPrefix="/i/"/>
+                <data android:pathPrefix="/s/"/>
+                <data android:pathPrefix="/watch/"/>
+                <data android:pathPrefix="/clip/"/>
+                <data android:pathPrefix="/channel/"/>
+                <data android:path="/clips"/>
+                <data android:path="/invite"/>
+                <data android:path="/streak"/>
             </intent-filter>
         </activity>
         <!-- New-video notifications (wave 2): channel created in MainActivity. -->

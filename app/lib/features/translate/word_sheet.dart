@@ -12,6 +12,8 @@ import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
 import '../explain/explain_button.dart';
 import '../player/subtitle_band.dart' show tokenize;
+import '../share/share_card.dart';
+import '../share/share_screen.dart';
 import '../words/word_limit_sheet.dart';
 import 'pronouncer.dart';
 
@@ -22,9 +24,24 @@ final _lookupProvider = FutureProvider.autoDispose.family<DictEntry, (String, St
 /// Bottom sheet for a tapped word: IPA, pronunciation tip, US/UK/slow audio,
 /// meaning in the native language, the sentence from the video, Save word.
 class WordSheet extends ConsumerStatefulWidget {
-  const WordSheet({super.key, required this.word, required this.sentence, required this.videoId, required this.at, this.wordIndex, this.onReplay});
+  const WordSheet({
+    super.key,
+    required this.word,
+    required this.sentence,
+    required this.videoId,
+    required this.at,
+    this.wordIndex,
+    this.onReplay,
+    this.cue,
+    this.video,
+  });
   final String word, sentence, videoId;
   final double at;
+
+  /// The line [sentence] comes from and its video, for the share cards (wave 3):
+  /// without them the sentence card is not offered.
+  final Cue? cue;
+  final VideoCard? video;
 
   /// Which token of [sentence] (as [tokenize] splits it) was tapped, so "In this
   /// video" highlights that occurrence. Without it, the first whole-word match.
@@ -145,6 +162,16 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             ],
           ),
         ),
+        if (e != null)
+          Transform.translate(
+            offset: const Offset(10, -4),
+            child: IconButton(
+              key: const ValueKey('share-word'),
+              onPressed: () => _shareWord(e),
+              icon: Icon(Icons.ios_share_rounded, color: context.pal.muted, size: 22),
+              tooltip: 'Share word card',
+            ),
+          ),
         Transform.translate(
           offset: const Offset(10, -4),
           child: IconButton(
@@ -232,8 +259,21 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                   ],
                 ),
               ),
+              if (widget.cue != null && widget.video != null) ...[
+                const SizedBox(width: 8),
+                Material(
+                  color: context.pal.raised,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    key: const ValueKey('share-sentence'),
+                    onPressed: _shareSentence,
+                    icon: Icon(Icons.ios_share_rounded, color: context.pal.text, size: 20),
+                    tooltip: 'Share this sentence',
+                  ),
+                ),
+              ],
               if (widget.onReplay != null) ...[
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Material(
                   color: context.pal.raised,
                   shape: const CircleBorder(),
@@ -297,6 +337,43 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           child: AiExplainButton(videoId: widget.videoId, at: widget.at, sentence: widget.sentence, focus: widget.word),
         ),
       ],
+    );
+  }
+
+  /// The word's story card (wave 3).
+  void _shareWord(DictEntry e) {
+    final ipa = _pronouncer.accent == Voice.uk && e.ipaUk.isNotEmpty ? e.ipaUk : e.ipaUs;
+    showShareCard(
+      context,
+      WordCardData(
+        word: e.lemma.isNotEmpty ? e.lemma : widget.word,
+        meaning: e.meaning,
+        ipa: ipa,
+        pos: e.pos,
+        example: widget.sentence,
+        videoId: widget.videoId,
+        at: widget.at,
+        videoTitle: widget.video?.title ?? '',
+      ),
+    );
+  }
+
+  /// The sentence's story card (wave 3): the line, its translation and the video.
+  void _shareSentence() {
+    final cue = widget.cue!, v = widget.video!;
+    showShareCard(
+      context,
+      SentenceCardData(
+        en: cue.en,
+        native: cue.tr,
+        videoId: v.id,
+        cue: cue.index,
+        startSec: cue.start,
+        videoTitle: v.title,
+        channelTitle: v.channel.title,
+        thumbnailUrl: v.thumbnailUrl,
+        highlight: widget.word,
+      ),
     );
   }
 

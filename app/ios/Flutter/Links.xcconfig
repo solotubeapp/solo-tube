@@ -1,0 +1,5 @@
+// Host of share and invite links (universal links, wave 3). Must match SHARE_BASE
+// (dart-define) and the backend's SHARE_BASE_URL. Change it to watchsolotube.com
+// once the domain is live; the site must serve /.well-known/apple-app-site-association
+// (the API does once APPLE_TEAM_ID is set).
+SOLOTUBE_LINK_HOST = solotube-preview.web.app

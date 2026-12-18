@@ -13,10 +13,12 @@ import 'auth/auth_service.dart';
 import 'auth/firebase_auth_service.dart';
 import 'auth/local_auth.dart';
 import 'core/config.dart';
+import 'core/growth.dart';
 import 'core/platform/web_url.dart';
 import 'core/providers.dart';
 import 'core/streak.dart';
 import 'data/api_repository.dart';
+import 'data/growth_repository.dart';
 import 'data/local_store.dart';
 import 'data/repository.dart';
 import 'data/static_repository.dart';
@@ -68,9 +70,13 @@ Future<void> main() async {
     }
   }
 
+  // Invites and share links (wave 3): the API's, or the preview's own long links.
+  final growth = repo is ApiRepository ? ApiGrowthRepository(repo.http) : StaticGrowthRepository(base: appBaseUri()?.toString() ?? AppConfig.shareBase);
+
   container = ProviderContainer(
     overrides: [
       localStoreProvider.overrideWithValue(local),
+      growthRepositoryProvider.overrideWithValue(growth),
       authServiceProvider.overrideWithValue(auth),
       repositoryProvider.overrideWithValue(repo),
       pushMessagingProvider.overrideWithValue(push),

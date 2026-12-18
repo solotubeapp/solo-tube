@@ -10,6 +10,7 @@ import 'package:solo_tube/core/streak.dart';
 import 'package:solo_tube/core/words.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/flashcards/flashcard_screen.dart';
+import 'package:solo_tube/features/growth/invite_screen.dart';
 import 'package:solo_tube/features/profile/profile_screen.dart';
 import 'package:solo_tube/features/profile/settings_screen.dart';
 import 'package:solo_tube/features/profile/video_list_screens.dart';
@@ -115,6 +116,7 @@ Future<Harness> pumpApp(
       GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
       GoRoute(path: '/following', builder: (_, _) => placeholder('following')),
       GoRoute(path: '/channel/:id', builder: (_, s) => placeholder('channel ${s.pathParameters['id']}')),
+      GoRoute(path: '/invite', builder: (_, s) => InviteScreen(code: s.uri.queryParameters['code'])), // wave 3
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [

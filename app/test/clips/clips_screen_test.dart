@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +14,7 @@ import 'package:solo_tube/features/clips/clip_player.dart';
 import 'package:solo_tube/features/clips/clip_logic.dart';
 import 'package:solo_tube/features/clips/clip_text.dart';
 import 'package:solo_tube/features/clips/clips_feed_screen.dart';
+import 'package:solo_tube/features/share/share_card.dart';
 import 'package:solo_tube/features/shell/main_shell.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/models/level.dart';
@@ -346,29 +346,20 @@ void main() {
     expect(hint.overlaps(tester.getRect(find.bySemanticsLabel('English subtitles').first)), isFalse);
   });
 
-  testWidgets('share without a share sheet or clipboard says so instead of failing silently', (tester) async {
+  testWidgets('Share opens the clip\'s story card, whose link opens the clip itself', (tester) async {
     await pumpClips(tester, threeClips());
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'denied');
-      return null;
-    });
-    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    const share = MethodChannel('dev.fluttercommunity.plus/share');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(share, (call) async => throw PlatformException(code: 'unavailable'));
-    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(share, null));
     await tester.tap(find.bySemanticsLabel('Share clip').first);
     for (var i = 0; i < 5; i++) {
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
     }
     expect(tester.takeException(), isNull);
-    expect(find.text("Couldn't share or copy the link on this device."), findsOneWidget);
-  });
-
-  test('the web share link is a path link to the clip moment, under the app base', () {
-    final clip = makeClip('a');
-    expect(clipShareUrl(clip, Uri.parse('https://solotube.example/'), web: true), 'https://solotube.example/watch/vid00000001?t=10');
-    expect(clipShareUrl(clip, Uri.parse('https://host/preview/'), web: true), 'https://host/preview/watch/vid00000001?t=10');
-    expect(clipShareUrl(clip, null), 'https://www.youtube.com/watch?v=vid00000001&t=10s');
+    expect(find.text('Share'), findsWidgets);
+    final link = tester.widget<Text>(find.byKey(const ValueKey('share-card-link')));
+    expect(link.data, 'solotube-preview.web.app/clip/a', reason: 'a shared clip opens in Clips (QA: it used to open the full video)');
+    expect(find.descendant(of: find.byType(ShareCard), matching: find.text('Clip a')), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-card-link')), findsNothing);
   });
 
   group('FitColumn: the dim lines go before anything is cut', () {

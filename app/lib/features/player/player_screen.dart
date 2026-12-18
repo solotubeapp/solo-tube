@@ -89,6 +89,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       wordIndex: wordIndex,
       videoId: widget.videoId,
       at: at,
+      cue: idx >= 0 && idx < s.cues.length ? s.cues[idx] : null,
+      video: s.detail?.card,
       onReplay: () {
         replayed = true;
         s.replaySentence(idx);
