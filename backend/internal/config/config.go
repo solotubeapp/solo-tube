@@ -63,6 +63,30 @@ type Config struct {
 	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
 	// per-IP rate limits cannot be dodged by setting a header.
 	TrustedProxies []*net.IPNet
+
+	// In-App Purchase (wave 3). Every store setting is optional: without it the
+	// matching endpoint answers 503 iap_unavailable.
+	IAPProductIDs []string // subscription product ids sold in the app (both stores)
+	// App Store: the app's bundle id turns on StoreKit 2 transaction verification and
+	// App Store Server Notifications V2 (/webhooks/apple). AppleAppID is the numeric App
+	// Store id (checked on production notifications). The In-App Purchase key (key id,
+	// issuer id, .p8 file) additionally lets the server ask the App Store Server API for
+	// the subscription's renewal state.
+	AppleBundleID     string
+	AppleAppID        int64
+	AppleAllowSandbox bool
+	AppleIAPKeyID     string
+	AppleIAPIssuerID  string
+	AppleIAPKeyFile   string
+	// Google Play: package name + a service-account JSON key with access to the Play
+	// Developer API turn on /v1/iap/google and RTDN (/webhooks/google). The RTDN push
+	// subscription must be authenticated: its OIDC audience (and service account email),
+	// or, without OIDC, a shared token in the push URL (?token=).
+	GooglePlayPackage     string
+	GooglePlayCredentials string
+	GoogleRTDNAudience    string
+	GoogleRTDNEmail       string
+	GoogleRTDNToken       string
 }
 
 // Load reads the configuration from the environment and validates required values.
@@ -96,6 +120,28 @@ func Load() (Config, error) {
 		WebSubSecret:      os.Getenv("WEBSUB_SECRET"),
 		WebSubHub:         get("WEBSUB_HUB", "https://pubsubhubbub.appspot.com/subscribe"),
 		PushEnabled:       getBool("PUSH_ENABLED", false),
+
+		IAPProductIDs:         getList("IAP_PRODUCT_IDS", []string{"solotube.premium.6m", "solotube.premium.12m"}),
+		AppleBundleID:         os.Getenv("APPLE_BUNDLE_ID"),
+		AppleAllowSandbox:     getBool("APPLE_ALLOW_SANDBOX", true),
+		AppleIAPKeyID:         os.Getenv("APPLE_IAP_KEY_ID"),
+		AppleIAPIssuerID:      os.Getenv("APPLE_IAP_ISSUER_ID"),
+		AppleIAPKeyFile:       os.Getenv("APPLE_IAP_KEY_FILE"),
+		GooglePlayPackage:     os.Getenv("GOOGLE_PLAY_PACKAGE"),
+		GooglePlayCredentials: os.Getenv("GOOGLE_PLAY_CREDENTIALS"),
+		GoogleRTDNAudience:    os.Getenv("GOOGLE_RTDN_AUDIENCE"),
+		GoogleRTDNEmail:       os.Getenv("GOOGLE_RTDN_EMAIL"),
+		GoogleRTDNToken:       os.Getenv("GOOGLE_RTDN_TOKEN"),
+	}
+	if v := os.Getenv("APPLE_APP_ID"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return c, fmt.Errorf("APPLE_APP_ID must be the numeric App Store id")
+		}
+		c.AppleAppID = id
+	}
+	if c.GoogleRTDNToken != "" && len(c.GoogleRTDNToken) < 32 {
+		return c, fmt.Errorf("GOOGLE_RTDN_TOKEN must be at least 32 characters")
 	}
 	for _, cidr := range getList("TRUSTED_PROXY_CIDRS", nil) {
 		_, n, err := net.ParseCIDR(cidr)

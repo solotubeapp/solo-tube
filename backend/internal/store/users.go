@@ -175,7 +175,8 @@ func (s *Store) TouchDevice(ctx context.Context, user uuid.UUID, deviceID, platf
 		INSERT INTO user_devices (user_id, device_id, platform, device_name, app_version)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (user_id, device_id) DO UPDATE SET
-			platform = EXCLUDED.platform, app_version = EXCLUDED.app_version,
+			platform = CASE WHEN EXCLUDED.platform <> '' THEN EXCLUDED.platform ELSE user_devices.platform END,
+			app_version = CASE WHEN EXCLUDED.app_version <> '' THEN EXCLUDED.app_version ELSE user_devices.app_version END,
 			device_name = CASE WHEN EXCLUDED.device_name <> '' THEN EXCLUDED.device_name ELSE user_devices.device_name END,
 			last_seen_at = now()`, user, deviceID, platform, name, appVersion)
 	return err
@@ -241,12 +242,28 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 				return err
 			}
 		}
-		// Wave 2: saved words, flashcard reviews and streak days (words.go). A Free
-		// account's merged words are capped.
+		// Wave 3: a store subscription bought as a guest belongs to the account now, and
+		// so do the guest's bonus translations.
+		var moved int64
+		tag, err := tx.Exec(ctx, `UPDATE subscriptions SET user_id = $2, updated_at = now() WHERE user_id = $1`, from, into)
+		if err != nil {
+			return err
+		}
+		moved = tag.RowsAffected()
+		if _, err := tx.Exec(ctx, `UPDATE users t SET bonus_translations = t.bonus_translations + f.bonus_translations
+			FROM users f WHERE f.id = $1 AND t.id = $2`, from, into); err != nil {
+			return err
+		}
 		var premiumUntil *time.Time
-		if err := tx.QueryRow(ctx, `SELECT premium_until FROM users WHERE id = $1`, into).Scan(&premiumUntil); err != nil {
+		if moved > 0 {
+			if premiumUntil, err = recomputePremium(ctx, tx, into); err != nil {
+				return err
+			}
+		} else if err := tx.QueryRow(ctx, `SELECT premium_until FROM users WHERE id = $1`, into).Scan(&premiumUntil); err != nil {
 			return notFound(err)
 		}
+		// Wave 2: saved words, flashcard reviews and streak days (words.go). A Free
+		// account's merged words are capped.
 		limit := FreeSavedWords
 		if premiumUntil != nil && premiumUntil.After(time.Now()) {
 			limit = 0
@@ -254,7 +271,7 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 		if err := mergeLearnerState(ctx, tx, from, into, limit); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, from)
+		_, err = tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, from)
 		return err
 	})
 }

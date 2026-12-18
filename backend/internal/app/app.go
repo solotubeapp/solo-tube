@@ -11,11 +11,14 @@ import (
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/api/option"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/db"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
 	"github.com/solotubeapp/solo-tube/backend/internal/explain"
+	"github.com/solotubeapp/solo-tube/backend/internal/httpapi"
+	"github.com/solotubeapp/solo-tube/backend/internal/iap"
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
 	"github.com/solotubeapp/solo-tube/backend/internal/notify"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
@@ -109,4 +112,37 @@ func (d *Deps) Close() {
 	_ = d.Queue.Close()
 	_ = d.Redis.Close()
 	d.Pool.Close()
+}
+
+// IAP builds the In-App Purchase store clients from the configuration. A store whose
+// settings are missing stays off (its endpoints answer 503 iap_unavailable).
+func IAP(ctx context.Context, cfg config.Config, log *slog.Logger) (httpapi.IAP, error) {
+	var out httpapi.IAP
+	if cfg.AppleBundleID != "" {
+		out.Apple = &iap.AppleVerifier{Roots: iap.AppleRoots(), BundleID: cfg.AppleBundleID, AppAppleID: cfg.AppleAppID, AllowSandbox: cfg.AppleAllowSandbox}
+		if cfg.AppleIAPKeyID != "" && cfg.AppleIAPIssuerID != "" && cfg.AppleIAPKeyFile != "" {
+			pemData, err := os.ReadFile(cfg.AppleIAPKeyFile)
+			if err != nil {
+				return out, fmt.Errorf("APPLE_IAP_KEY_FILE: %w", err)
+			}
+			key, err := iap.ParseAppStoreKey(pemData)
+			if err != nil {
+				return out, err
+			}
+			out.AppStore = &iap.AppStoreAPI{KeyID: cfg.AppleIAPKeyID, IssuerID: cfg.AppleIAPIssuerID, BundleID: cfg.AppleBundleID, Key: key}
+		}
+		log.Info("App Store purchases on", "bundle", cfg.AppleBundleID, "server_api", out.AppStore != nil)
+	}
+	if cfg.GooglePlayPackage != "" && cfg.GooglePlayCredentials != "" {
+		play, err := iap.NewPlayAPI(ctx, cfg.GooglePlayPackage, option.WithAuthCredentialsFile(option.ServiceAccount, cfg.GooglePlayCredentials))
+		if err != nil {
+			return out, err
+		}
+		out.Play = play
+		if cfg.GoogleRTDNAudience != "" {
+			out.Push = &iap.PushVerifier{Audience: cfg.GoogleRTDNAudience, Email: cfg.GoogleRTDNEmail}
+		}
+		log.Info("Google Play purchases on", "package", cfg.GooglePlayPackage, "rtdn_oidc", out.Push != nil, "rtdn_token", cfg.GoogleRTDNToken != "")
+	}
+	return out, nil
 }

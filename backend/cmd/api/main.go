@@ -41,11 +41,17 @@ func main() {
 		verifier = auth.DevVerifier{Next: fb}
 	}
 
+	stores, err := app.IAP(ctx, d.Cfg, log)
+	if err != nil {
+		log.Error("in-app purchase setup", "err", err)
+		os.Exit(1)
+	}
 	srv := &httpapi.Server{
 		Cfg: d.Cfg, Store: d.Store, Redis: d.Redis, Verifier: verifier, Log: log,
 		Feed: &feed.Service{Store: d.Store, Redis: d.Redis}, Dict: d.Dict, Pipeline: d.Pipeline,
 		Explain: d.Explain,
 		Notify:  d.Notify,
+		IAP:     stores,
 	}
 	if withCreds {
 		var mailer auth.Mailer = auth.LogMailer{Log: log}

@@ -37,7 +37,7 @@ func lemmaParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 // wordLimit is the caller's saved-word cap: 0 (none) for Premium.
 func (s *Server) wordLimit(r *http.Request) (int, error) {
-	p, err := s.Store.IsPremium(r.Context(), caller(r).ID, time.Now())
+	p, err := s.premium(r)
 	if err != nil || p {
 		return 0, err
 	}

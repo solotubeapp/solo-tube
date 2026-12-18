@@ -58,8 +58,9 @@ type explainOut struct {
 	Quota         explainQuota         `json:"quota"`
 }
 
-func (s *Server) explainQuotaOf(ctx context.Context, user uuid.UUID) (explainQuota, error) {
-	premium, err := s.Store.IsPremium(ctx, user, time.Now())
+func (s *Server) explainQuotaOf(r *http.Request) (explainQuota, error) {
+	ctx, user := r.Context(), caller(r).ID
+	premium, err := s.premium(r)
 	if err != nil {
 		return explainQuota{}, err
 	}
@@ -133,7 +134,7 @@ func (s *Server) getExplainQuota(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, explainQuota{FreeLimit: ExplainFreeUses, FreeLeft: ExplainFreeUses})
 		return
 	}
-	q, err := s.explainQuotaOf(r.Context(), c.ID)
+	q, err := s.explainQuotaOf(r)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -208,7 +209,7 @@ func (s *Server) postExplain(w http.ResponseWriter, r *http.Request) {
 		in.Focus = "" // not a word of this line: explain the line
 	}
 
-	q, err := s.explainQuotaOf(ctx, uid)
+	q, err := s.explainQuotaOf(r)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -350,7 +351,7 @@ func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	q, err := s.explainQuotaOf(ctx, uid)
+	q, err := s.explainQuotaOf(r)
 	if err != nil {
 		s.internal(w, r, err)
 		return

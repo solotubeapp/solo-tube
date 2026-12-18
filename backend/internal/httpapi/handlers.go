@@ -164,7 +164,16 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	// Wave 3: the plan as it applies on this device (Premium, device slot, limits).
+	e, err := s.entitlementOf(r)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		store.User
+		Entitlement entitlement `json:"entitlement"`
+	}{u, e})
 }
 
 type patchMeBody struct {
@@ -534,7 +543,41 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_lang", "unsupported language")
 		return
 	}
+	// Wave 3: a tap-translation counts toward the Free daily translations. Lookups the
+	// app makes for other reasons (src=audio: pronunciation, src=dictation: a missed
+	// word) do not, but are capped per day so they cannot stand in for translations.
+	src := r.URL.Query().Get("src")
+	if src != "" && src != "tap" && src != "audio" && src != "dictation" {
+		writeErr(w, http.StatusBadRequest, "bad_src", "src must be tap, audio or dictation")
+		return
+	}
+	tzOff, ok := translateOffset(w, r.URL.Query().Get("tz_offset"))
+	if !ok {
+		return
+	}
+	if src == "audio" || src == "dictation" {
+		if !s.allowOtherLookup(r) {
+			writeErr(w, http.StatusTooManyRequests, "lookup_limit", "too many lookups today, try again tomorrow")
+			return
+		}
+	}
 	e, err := s.Dict.Lookup(r.Context(), word, lang, caller(r).ID.String())
+	if err == nil && (src == "" || src == "tap") {
+		q, allowed, qerr := s.spendTranslation(r, dict.NormalizeForm(word), tzOff)
+		if qerr != nil {
+			s.internal(w, r, qerr)
+			return
+		}
+		if !allowed {
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error": map[string]string{"code": "translate_limit", "message": "today's free translations are used up"},
+				"quota": q,
+			})
+			return
+		}
+		setTranslationHeaders(w, q)
+	}
 	switch {
 	case errors.Is(err, dict.ErrBudget):
 		writeErr(w, http.StatusTooManyRequests, "lookup_limit", "too many new words today, try again later")
@@ -546,9 +589,32 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("dictionary lookup", "err", err, "word", clip(word, 40))
 		writeErr(w, http.StatusServiceUnavailable, "dictionary_unavailable", "dictionary temporarily unavailable")
 	default:
-		w.Header().Set("Cache-Control", "private, max-age=86400")
+		if w.Header().Get("X-Translations-Used") != "" {
+			w.Header().Set("Cache-Control", "private, no-store") // the counts change
+		} else {
+			w.Header().Set("Cache-Control", "private, max-age=86400")
+		}
 		writeJSON(w, http.StatusOK, e)
 	}
+}
+
+// otherLookupsPerDay caps dictionary lookups that are not tap-translations
+// (pronunciation audio, dictation's missed word) for a Free learner.
+const otherLookupsPerDay = 150
+
+func (s *Server) allowOtherLookup(r *http.Request) bool {
+	if p, err := s.premium(r); err != nil || p {
+		return true
+	}
+	key := "lk:o:" + caller(r).ID.String() + ":" + time.Now().UTC().Format(time.DateOnly)
+	n, err := s.Redis.Incr(r.Context(), key).Result()
+	if err != nil {
+		return true
+	}
+	if n == 1 {
+		s.Redis.Expire(r.Context(), key, 25*time.Hour)
+	}
+	return n <= otherLookupsPerDay
 }
 
 // ---------------------------------------------------------------- events

@@ -24,6 +24,9 @@ const videoSearchBatch = 200
 // no-ops once finished.
 func (p *Pipeline) RunMaintenance(ctx context.Context, budget time.Duration) error {
 	start := time.Now()
+	if err := p.premiumUpkeep(ctx, start); err != nil {
+		return err
+	}
 	if err := p.Store.BuildPartitionIndexes(ctx, func(ix store.PartitionIndex) {
 		p.Log.Info("partition index built", "index", ix.Index, "partition", ix.Partition, "parent", ix.Parent)
 	}); err != nil {
@@ -79,6 +82,37 @@ func (p *Pipeline) backfillLemmas(ctx context.Context, start time.Time, budget t
 			return nil
 		}
 		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+}
+
+// deviceExpiryBatch Premium device slots freed per statement.
+const deviceExpiryBatch = 1000
+
+// premiumUpkeep (wave 3) frees the Premium slots of devices unused for 60 days and
+// drops device-removal and store-notification records nobody needs any more.
+func (p *Pipeline) premiumUpkeep(ctx context.Context, now time.Time) error {
+	var total int64
+	for {
+		n, err := p.Store.ExpireInactiveDevices(ctx, now.Add(-store.DeviceInactiveAfter), deviceExpiryBatch)
+		if err != nil {
+			return err
+		}
+		total += n
+		if n < deviceExpiryBatch {
+			break
+		}
+	}
+	if total > 0 {
+		p.Log.Info("inactive premium devices removed", "devices", total)
+	}
+	if err := p.Store.PruneDeviceRemovals(ctx, now); err != nil {
+		return err
+	}
+	for {
+		n, err := p.Store.PruneIAPNotifications(ctx, now.AddDate(0, 0, -90), deviceExpiryBatch)
+		if err != nil || n < deviceExpiryBatch {
 			return err
 		}
 	}

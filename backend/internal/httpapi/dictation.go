@@ -52,7 +52,7 @@ func dictationReportedDay(w http.ResponseWriter, v string) (time.Time, bool) {
 }
 
 func (s *Server) dictationLimit(r *http.Request) (limit int, premium bool, err error) {
-	premium, err = s.Store.IsPremium(r.Context(), caller(r).ID, time.Now())
+	premium, err = s.premium(r)
 	if err != nil || premium {
 		return 0, premium, err
 	}

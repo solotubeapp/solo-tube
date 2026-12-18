@@ -40,9 +40,11 @@ type Server struct {
 	Pipeline *pipeline.Pipeline // used by the edge endpoints to enqueue processing
 	Explain  *explain.Service   // AI explain (wave 2); nil = unavailable
 	Notify   *notify.Service    // WebSub callback (nil: endpoint off)
+	IAP      IAP                // In-App Purchase stores (wave 3); zero value: purchases off
 	Log      *slog.Logger
 
-	users userCache
+	users      userCache
+	deviceSeen userCache // user|device pairs whose last use was recorded recently
 }
 
 // Router builds the HTTP handler.
@@ -139,8 +141,28 @@ func (s *Server) Router() http.Handler {
 			r.Get("/me/watch-time", s.getWatchTime)
 			r.Get("/channels/{id}/clips", s.getChannelClips)
 			r.Get("/channels/{id}/words", s.getChannelWords)
+
+			// Premium, In-App Purchase, Free limits, devices (wave 3: premium.go, iap.go, translate.go).
+			r.Get("/me/entitlement", s.getEntitlement)
+			r.Get("/translations/quota", s.getTranslationQuota)
+			r.Get("/me/stats", s.getStats)
+			r.Get("/me/devices", s.getDevices)
+			r.Group(func(r chi.Router) {
+				r.Use(s.rateLimitUser("devices", 20, time.Hour))
+				r.Post("/me/devices/claim", s.claimDevice)
+				r.Delete("/me/devices/{id}", s.removeDevice)
+			})
+			r.Group(func(r chi.Router) {
+				r.Use(s.rateLimitUser("iap", 30, time.Minute), s.rateLimitUser("iap_h", 300, time.Hour))
+				r.Post("/iap/apple", s.postApplePurchase)
+				r.Post("/iap/google", s.postGooglePurchase)
+			})
 		})
 	})
+
+	// Store server notifications (public; signed by Apple / authenticated by Pub/Sub).
+	r.With(s.rateLimitIP("store_webhooks", 3000, time.Minute)).Post("/webhooks/apple", s.appleNotification)
+	r.With(s.rateLimitIP("store_webhooks", 3000, time.Minute)).Post("/webhooks/google", s.googleNotification)
 
 	// YouTube WebSub hub callbacks (public; pushes are HMAC-verified per channel).
 	r.Route("/webhooks/youtube/websub", func(r chi.Router) {
@@ -227,13 +249,21 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			}
 			c.ID = uid
 			s.users.put(key, uid)
-			if c.DeviceID != "" {
-				if err := s.Store.TouchDevice(r.Context(), uid, c.DeviceID, c.Platform, clip(r.Header.Get("X-Device-Name"), 64), c.Version); err != nil {
+		}
+		// Each device's last use is recorded every few minutes (Premium devices unused
+		// for 60 days lose their slot, so every device must be seen, not only the one
+		// that filled the user cache).
+		if c.DeviceID != "" {
+			if dk := c.ID.String() + "|" + c.DeviceID; !s.deviceSeen.seen(dk) {
+				if err := s.Store.TouchDevice(r.Context(), c.ID, c.DeviceID, c.Platform, clip(r.Header.Get("X-Device-Name"), 64), c.Version); err != nil {
 					s.Log.Warn("touch device", "err", err)
+				} else {
+					s.deviceSeen.put(dk, c.ID)
 				}
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, c)))
+		ctx := context.WithValue(r.Context(), ctxUser, c)
+		next.ServeHTTP(w, r.WithContext(withAccessMemo(ctx)))
 	})
 }
 
@@ -357,6 +387,12 @@ func (c *userCache) put(k string, id uuid.UUID) {
 		c.m = make(map[string]cachedUser)
 	}
 	c.m[k] = cachedUser{id: id, exp: time.Now().Add(5 * time.Minute)}
+}
+
+// seen reports whether k was put within the last few minutes.
+func (c *userCache) seen(k string) bool {
+	_, ok := c.get(k)
+	return ok
 }
 
 func (c *userCache) drop(id uuid.UUID) {

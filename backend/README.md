@@ -61,6 +61,34 @@ them in `dict.<lang>.json`. Clip paths carry the render version (`v1/`), so re-r
 `v2/` and re-importing never serves a stale cached clip. Words generated later by the LLM have
 no clips until the next render; the app then falls back to the device voice.
 
+## Premium and In-App Purchase (wave 3)
+
+Premium is sold only as auto-renewable subscriptions in the stores (`solotube.premium.6m`,
+`solotube.premium.12m`, one subscription group, 7-day free trial configured in the stores).
+
+- The app sends each purchase/restore to `POST /v1/iap/apple` (StoreKit 2 signed transaction:
+  x5c chain verified to the embedded, fingerprint-pinned Apple Root CA - G3, ES256 signature
+  checked) or `POST /v1/iap/google` (Play Developer API `purchases.subscriptionsv2.get`, then
+  acknowledged). It finishes the store transaction only after a 200.
+- Store notifications keep Premium in sync without the app: App Store Server Notifications V2 at
+  `POST /webhooks/apple`, Google RTDN through an authenticated Pub/Sub push subscription at
+  `POST /webhooks/google` (OIDC token checked, or `?token=` when OIDC is not used).
+- `subscriptions` holds one row per store chain (unique per platform + original transaction id /
+  purchase token); `users.premium_until` is recomputed from it (renewals, expiry, grace period,
+  billing retry, account hold, refunds/revocations, Google upgrades/downgrades). Older store
+  states never overwrite newer ones. A purchase belongs to one account: another signed-in account
+  gets `409 purchase_owned`; a guest's purchase moves to the account that signs in or restores it.
+- Premium applies on at most 3 devices (`X-Device-Id`; `user_devices.premium_at`). The 4th gets
+  `entitlement.device = "limit"` (the app shows DeviceLimit); `DELETE /v1/me/devices/{id}?claim=1`
+  moves the slot (3 removals per 30 days); a removed device is Free from its next request.
+  Devices unused for 60 days lose their slot in the hourly maintenance.
+- Free limits the server owns: 20 tap-translations a day (`/v1/dictionary/{word}`, distinct words
+  per learner-local day in Redis) plus `users.bonus_translations` (referral rewards), AI explain
+  (5 lifetime, Premium hidden cap 100/day), dictation 5/day, 50 saved words; detailed stats
+  (`GET /v1/me/stats`) are Premium-only.
+- Without store credentials the endpoints answer `503 iap_unavailable` (see `.env.example`);
+  tests use a generated certificate chain and a fake Play API (`internal/iap/iaptest`).
+
 ## Tests
 
 ```sh

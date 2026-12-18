@@ -121,6 +121,15 @@ func must(t *testing.T, err error) {
 
 func (e *env) do(method, path, token string, body any, out any) int {
 	e.t.Helper()
+	return e.doFrom(testDevice, method, path, token, body, out)
+}
+
+// testDevice is the X-Device-Id the tests' requests carry (Premium needs a device).
+const testDevice = "test-device"
+
+// doFrom is do from a given device (X-Device-Id; "" sends none).
+func (e *env) doFrom(device, method, path, token string, body any, out any) int {
+	e.t.Helper()
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -131,6 +140,9 @@ func (e *env) do(method, path, token string, body any, out any) int {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if device != "" {
+		req.Header.Set("X-Device-Id", device)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
