@@ -118,3 +118,20 @@ func BenchmarkCut(b *testing.B) {
 		Cut(segs, words)
 	}
 }
+
+// One line per cue when a natural break exists (Quoc, 2026-12-18: split after "rivers,").
+func TestCutSplitsLongCueAtComma(t *testing.T) {
+	segs, words := synth("Mesopotamia means between two rivers, the Tigris and the Euphrates.")
+	cues := Cut(segs, words)
+	if len(cues) != 2 || cues[0].Text != "Mesopotamia means between two rivers," || cues[1].Text != "the Tigris and the Euphrates." {
+		t.Fatalf("got %+v", cues)
+	}
+}
+
+// A comma inside a list of adjectives is not a break.
+func TestCutNoSplitInsideAdjectiveList(t *testing.T) {
+	segs, words := synth("Sumer was a hot, dry land.")
+	if cues := Cut(segs, words); len(cues) != 1 {
+		t.Fatalf("got %+v", cues)
+	}
+}
