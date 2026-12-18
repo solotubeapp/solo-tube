@@ -199,8 +199,19 @@ class PlayerSession extends ChangeNotifier {
     await _load();
   }
 
+  /// YouTube's own player state (cued, buffering, playing, paused, ended...).
+  PlayerState playerState = PlayerState.unknown;
+
+  /// Whether playback has started at least once in this session.
+  bool started = false;
+
   void _onValue(YoutubePlayerValue v) {
     final nowPlaying = v.playerState == PlayerState.playing;
+    if (v.playerState != playerState) {
+      playerState = v.playerState;
+      if (nowPlaying) started = true;
+      notifyListeners();
+    }
     if (v.error != YoutubeError.none && v.error != playerError) {
       playerError = v.error;
       notifyListeners();

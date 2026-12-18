@@ -441,6 +441,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
+                    _YoutubeChromeMask(session: s),
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
                       duration: const Duration(milliseconds: 200),
@@ -993,4 +994,53 @@ class _SheetFrame extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Hides YouTube's own chrome (title bar, "More videos", logo bar, end screen) that
+/// the embedded player draws whenever it isn't playing: our title, channel and
+/// up-next list are already on the page (Quoc, 2026-12-18). Before the first play and
+/// at the end the video's thumbnail covers the player; while paused, black bands
+/// cover the top and bottom strips where YouTube draws, so the paused frame stays
+/// visible for context (e.g. during a word lookup).
+class _YoutubeChromeMask extends StatelessWidget {
+  const _YoutubeChromeMask({required this.session});
+  final PlayerSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = session;
+    final state = s.playerState;
+    if (state == PlayerState.playing || (state == PlayerState.buffering && s.started)) return const SizedBox.shrink();
+    final thumb = s.detail?.card.thumbnailUrl ?? '';
+    if (!s.started || state == PlayerState.ended) {
+      return IgnorePointer(
+        child: ColoredBox(
+          color: Colors.black,
+          child: thumb.isEmpty ? null : Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+        ),
+      );
+    }
+    return IgnorePointer(
+      child: LayoutBuilder(
+        builder: (context, c) => Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: c.maxHeight * 0.24,
+              child: const ColoredBox(color: Colors.black),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: c.maxHeight * 0.28,
+              child: const ColoredBox(color: Colors.black),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
