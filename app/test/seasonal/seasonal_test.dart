@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PictureRecorder;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,12 @@ import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
 import 'package:solo_tube/models/community_models.dart';
 import 'package:solo_tube/features/seasonal/seasonal_effects.dart';
 import 'package:solo_tube/features/seasonal/seasonal_home.dart';
+import 'package:solo_tube/features/seasonal/seasonal_playlist_screen.dart';
+import 'package:solo_tube/data/repository.dart' show NotFoundException;
+import 'package:solo_tube/models/models.dart' show VideoCard;
+import 'package:go_router/go_router.dart';
+import 'package:solo_tube/features/home/home_screen.dart';
+import 'package:solo_tube/features/notifications/notifications_screen.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 import 'package:solo_tube/theme/colors.dart';
 import 'package:solo_tube/theme/seasonal.dart';
@@ -20,6 +27,7 @@ import 'package:solo_tube/theme/seasonal_art.dart';
 
 import '../support/contrast.dart';
 import '../support/fakes.dart';
+import '../support/harness.dart' show loadFonts;
 
 /// Windows as the server computes them (Asia/Ho_Chi_Minh, UTC+7).
 DateTime ict(int y, int m, int d, [int h = 0]) => DateTime.utc(y, m, d, h).subtract(const Duration(hours: 7));
@@ -382,6 +390,7 @@ void main() {
   });
 
   group('Home decoration', () {
+    setUpAll(loadFonts);
     Future<ProviderContainer> pumpDecoration(
       WidgetTester tester, {
       bool effects = true,
@@ -464,6 +473,68 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('the header art never draws behind the Notifications bell (every pack, dark and light, any safe area)', (tester) async {
+      const box = SeasonalArtPainter.size;
+      for (final safeTop in [0.0, 20.0, 47.0, 59.0]) {
+        final bell = SeasonalHomeDecoration.bellInArt(safeTop);
+        for (final b in Brightness.values) {
+          for (final id in SeasonalIds.all) {
+            final rec = PictureRecorder();
+            SeasonalArtPainter(packId: id, brightness: b, clear: bell).paint(Canvas(rec), box);
+            final rgba = await tester.runAsync(() async {
+              final img = await rec.endRecording().toImage(box.width.toInt(), box.height.toInt());
+              return (await img.toByteData())!;
+            });
+            var drawn = 0;
+            for (var y = 0; y < box.height; y++) {
+              for (var x = 0; x < box.width; x++) {
+                final a = rgba!.getUint8((y * box.width.toInt() + x) * 4 + 3);
+                if (a > 0) drawn++;
+                // The 48 px button (icon 26 px + badge) sits on the page, never on art.
+                if ((Offset(x + 0.5, y + 0.5) - bell).distance <= 24) {
+                  expect(a, 0, reason: '$id $b safeTop=$safeTop: art at ($x,$y) behind the bell');
+                }
+              }
+            }
+            expect(drawn, greaterThan(300), reason: '$id still draws its art');
+          }
+        }
+      }
+    });
+
+    for (final safeTop in [0.0, 47.0]) {
+      testWidgets('the art keeps clear of where Home really puts the bell (safe area $safeTop)', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final local = LocalStore(await SharedPreferences.getInstance());
+        final c = ProviderContainer(
+          overrides: [
+            localStoreProvider.overrideWithValue(local),
+            repositoryProvider.overrideWithValue(FakeRepo()),
+            seasonalClockProvider.overrideWithValue(() => ict(2026, 12, 18, 9)),
+            seasonalSourceProvider.overrideWithValue(FakeSource(() => const SeasonalFetch())),
+            seasonalPreviewProvider.overrideWithValue('trung_thu'),
+          ],
+        );
+        addTearDown(c.dispose);
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        tester.view.padding = FakeViewPadding(top: safeTop);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: c,
+            child: MaterialApp(theme: buildTheme(Brightness.dark), home: const HomeScreen()),
+          ),
+        );
+        await tester.pump();
+        final art = find.byKey(const ValueKey('season-art-trung_thu'));
+        final painter = tester.widget<CustomPaint>(art).painter! as SeasonalArtPainter;
+        final bell = tester.getCenter(find.byType(NotificationBell));
+        expect(tester.getTopLeft(art) + painter.clear!, offsetMoreOrLessEquals(bell, epsilon: 1));
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
     testWidgets('Settings tiles: Effects is disabled while themes are off or the device reduces motion', (tester) async {
       Future<void> pumpTiles({bool reduceMotion = false}) async {
         await tester.pumpWidget(
@@ -495,6 +566,71 @@ void main() {
       expect(find.text('Off while your device reduces motion'), findsOneWidget);
       expect(tile('Effects').value, isFalse);
       expect(tile('Effects').onChanged, isNull);
+    });
+  });
+
+  group('playlist screen', () {
+    Future<void> pumpPlaylist(WidgetTester tester, String id, {List<SeasonalPack> listed = const [], Object? error, bool light = false}) async {
+      final c = await seasonContainer(
+        now: ict(2026, 12, 18, 9),
+        source: FakeSource(() => SeasonalFetch(packs: listed)),
+      );
+      final router = GoRouter(
+        initialLocation: '/season/$id',
+        routes: [
+          GoRoute(path: '/home', builder: (_, _) => const Text('route:home')),
+          GoRoute(
+            path: '/season/:id',
+            builder: (_, s) => SeasonalPlaylistScreen(packId: s.pathParameters['id']!),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: ProviderContainer(
+            parent: c,
+            overrides: [
+              seasonalPlaylistProvider.overrideWith((ref, id) async {
+                if (error != null) throw error;
+                return const <VideoCard>[];
+              }),
+            ],
+          ),
+          child: MaterialApp.router(theme: buildTheme(light ? Brightness.light : Brightness.dark), routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final light in [false, true]) {
+      testWidgets('an unknown season says not found, with a way home (${light ? 'light' : 'dark'})', (tester) async {
+        await pumpPlaylist(tester, 'bogus', light: light);
+        expect(find.byKey(const ValueKey('season-not-found')), findsOneWidget);
+        expect(find.text('Playlist not found'), findsOneWidget);
+        expect(find.textContaining('being prepared'), findsNothing);
+        expect(tester.takeException(), isNull);
+        expect(lowContrastText(tester, min: 4.5), isEmpty);
+        await tester.tap(find.text('Go to Home'));
+        await tester.pumpAndSettle();
+        expect(find.text('route:home'), findsOneWidget);
+      });
+    }
+
+    testWidgets('the server does not know the season: not found', (tester) async {
+      await pumpPlaylist(tester, 'tet', error: const NotFoundException());
+      expect(find.text('Playlist not found'), findsOneWidget);
+    });
+
+    testWidgets('a season that is not on now still says its videos are a sample (static preview)', (tester) async {
+      final halloween = SeasonalCatalog.builtIn('halloween')!.copyWith(startsAt: ict(2026, 10, 25), endsAt: ict(2026, 11, 1));
+      final sample = SeasonalPack.fromJson({
+        ...halloween.toJson(),
+        'playlist': {...(halloween.toJson()['playlist'] as Map), 'sample': true},
+      })!;
+      await pumpPlaylist(tester, 'halloween', listed: [sample]);
+      expect(find.textContaining('Preview: these are sample videos'), findsOneWidget);
+      expect(find.text('Playlist not found'), findsNothing);
     });
   });
 }

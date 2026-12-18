@@ -412,6 +412,12 @@ void main() {
       expect(find.text('49.900đ a month'), findsOneWidget);
       expect(find.text('SAVE 25%'), findsOneWidget);
       expect(find.text('7 days free, then 599.000đ for 12 months'), findsOneWidget);
+      // Said up front, before any tap: there is no store on the web.
+      expect(find.byKey(const ValueKey('premium-web-note')), findsOneWidget);
+      expect(find.textContaining('On the web, Premium is bought in the Solo Tube app for iPhone or Android'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('premium-cta')), matching: find.text('Get Premium in the app')), findsOneWidget);
+      expect(find.text('Start 7-day free trial'), findsNothing);
+      expect(find.text('Restore in the app'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('plan-${PremiumProducts.sixMonths}')));
       await tester.pumpAndSettle();
@@ -420,13 +426,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('premium-cta')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('premium-in-app-sheet')), findsOneWidget);
-      expect(find.text('Get Premium in the app'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('premium-in-app-sheet')), matching: find.text('Get Premium in the app')), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Restore purchase'));
+      await tester.ensureVisible(find.text('Restore in the app'));
       await tester.pumpAndSettle();
-      expect(find.text('Restore in the app'), findsOneWidget);
+      await tester.tap(find.text('Restore in the app'));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const ValueKey('premium-in-app-sheet')), matching: find.text('Restore in the app')), findsOneWidget);
     });
 
     testWidgets('the whole paywall fits or scrolls on a 390x844 phone', (tester) async {
@@ -442,6 +450,8 @@ void main() {
       final repo = StoreRepo();
       await pumpApp(tester, location: '/premium', now: now, repo: repo, overrides: [billingProvider.overrideWithValue(billing)]);
       expect(find.text('Start 7-day free trial'), findsOneWidget);
+      expect(find.byKey(const ValueKey('premium-web-note')), findsNothing, reason: 'the store is here');
+      expect(find.text('Restore purchase'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('premium-cta')));
       await tester.pumpAndSettle();
       expect(billing.bought.single.$1, PremiumProducts.twelveMonths);

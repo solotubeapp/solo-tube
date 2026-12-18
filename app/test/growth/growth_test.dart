@@ -108,6 +108,23 @@ void main() {
       expect(const ClipShare('a') == const ClipShare('b'), isFalse);
     });
 
+    test('static preview: a clip link uses a short, stable id (no 3-line UUID on the card)', () async {
+      const uuid = '78cfefdd-841b-59f9-a18a-f0e405436ccb';
+      expect(shortClipId(uuid), '78cfefdd841b');
+      expect(shortClipId('c1'), 'c1', reason: 'other ids are kept');
+      expect(const ClipShare(uuid).shortPath, '/clip/78cfefdd841b');
+      expect(const ClipShare(uuid).path, '/clip/$uuid', reason: 'the server is still asked with the full id');
+      expect(clipIdMatches(uuid, '78cfefdd841b'), isTrue);
+      expect(clipIdMatches(uuid, uuid), isTrue);
+      expect(clipIdMatches(uuid, '78cfefdd841c'), isFalse);
+      expect(clipIdMatches(uuid, '78cfefdd'), isFalse, reason: 'only the 12-digit form');
+      final url = await const StaticGrowthRepository(base: 'https://solotube-preview.web.app').shareUrl(const ClipShare(uuid));
+      expect(url.display, 'solotube-preview.web.app/clip/78cfefdd841b');
+      expect(url.short, isFalse);
+      final word = await const StaticGrowthRepository(base: 'https://solotube-preview.web.app').shareUrl(const VideoShare('vid00000001'));
+      expect(url.display.length, lessThanOrEqualTo(word.display.length), reason: 'as short as a video link');
+    });
+
     test('links are printed without the scheme', () {
       expect(const ShareUrl('https://watchsolotube.com/s/Ab3dE6gH').display, 'watchsolotube.com/s/Ab3dE6gH');
       expect(longShareUrl('/clip/c1', base: 'https://host/preview/').url, 'https://host/preview/clip/c1');

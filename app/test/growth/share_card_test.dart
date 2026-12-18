@@ -305,6 +305,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(copied, ['https://solo.test/s/Ab3dE6gH']);
       expect(find.text('Link copied'), findsOneWidget);
+      // The message floats above the three actions, never over their labels.
+      final bar = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
+      for (final label in ['Share', 'Save image', 'Copy link']) {
+        expect(bar.bottom, lessThanOrEqualTo(tester.getRect(find.text(label).last).top - 40), reason: '$label stays visible');
+      }
     });
 
     testWidgets('Share sends the PNG and the link to the share sheet', (tester) async {

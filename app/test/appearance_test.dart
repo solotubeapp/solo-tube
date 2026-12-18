@@ -65,6 +65,10 @@ void main() {
       expect(buildTheme(Brightness.light).extension<StPalette>(), same(StPalette.light));
       expect(buildTheme(Brightness.dark).extension<StPalette>(), same(StPalette.dark));
       expect(buildTheme(Brightness.dark), same(buildTheme(Brightness.dark)), reason: 'built once');
+      // No shader download on the web (offline it threw an uncaught error on the first tap).
+      expect(splashFactoryFor(web: true), same(InkRipple.splashFactory));
+      expect(splashFactoryFor(web: false), same(InkSparkle.splashFactory));
+      expect(buildTheme(Brightness.light).splashFactory, same(InkSparkle.splashFactory), reason: 'tests run natively');
       final mid = StPalette.light.lerp(StPalette.dark, 0.5);
       expect(mid.bg, Color.lerp(StPalette.light.bg, StPalette.dark.bg, 0.5));
       expect(StPalette.light.lerp(StPalette.dark, 1).text, StPalette.dark.text);

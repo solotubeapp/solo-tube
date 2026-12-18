@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/events.dart';
 import '../../core/providers.dart';
+import '../../data/channel_vocab.dart' show displayLemma;
 import '../../data/repository.dart';
 import '../../models/models.dart';
 import '../../models/premium.dart';
@@ -82,8 +85,14 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     final e = entry.value;
     final limitErr = entry.error;
     if (limitErr is TranslateLimitException) return TranslateLimitSheet(quota: limitErr.quota);
+    // The sheet sizes to its content. On a tall phone that is at most 62% (the
+    // subtitles stay visible above it); on a short one (iPhone SE, a phone browser)
+    // it may grow over the paused video, so the whole entry, the sentence from the
+    // video included, is in view without scrolling. It always leaves the player's
+    // back button row uncovered.
+    final maxHeight = math.max(mq.size.height * 0.62, mq.size.height - mq.padding.top - 56);
     return Container(
-      constraints: BoxConstraints(maxHeight: mq.size.height * 0.62),
+      constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(
         color: context.pal.sheet,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -94,7 +103,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 14),
+            padding: EdgeInsets.only(top: 10, bottom: mq.size.height < 700 ? 10 : 14),
             child: Center(
               child: Container(
                 width: 40,
@@ -157,7 +166,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                e?.lemma.isNotEmpty == true ? e!.lemma : widget.word,
+                displayLemma(e?.lemma.isNotEmpty == true ? e!.lemma : widget.word),
                 style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: context.pal.text),
               ),
               if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: TextStyle(fontSize: 15, color: context.pal.muted))],
@@ -301,13 +310,16 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   }
 
   /// Save word + AI explain (wave 2) side by side. Save word sizes to its label;
-  /// AI explain takes the rest, so its label and badge fit on a 360 pt phone.
-  Widget _actions(DictEntry e) {
+  /// AI explain takes the rest. Below 300 pt of room (a 320 pt iPhone SE) Save word
+  /// says "Save" and both buttons tighten, so neither label is cut.
+  Widget _actions(DictEntry e) => LayoutBuilder(builder: (context, c) => _actionsRow(e, compact: c.maxWidth < 300));
+
+  Widget _actionsRow(DictEntry e, {required bool compact}) {
     final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
     return Row(
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 128),
+          constraints: BoxConstraints(minWidth: compact ? 0 : 128),
           child: SizedBox(
             height: 52,
             child: FilledButton.icon(
@@ -326,21 +338,21 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                 if (!wasSaved && mounted) await showGuestPrompt(context, ref);
               },
               icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
-              label: Text(saved ? 'Saved' : 'Save word'),
+              label: Text(saved ? 'Saved' : (compact ? 'Save' : 'Save word')),
               style: FilledButton.styleFrom(
                 backgroundColor: saved ? context.pal.raised2 : context.pal.primaryFill,
                 foregroundColor: saved ? context.pal.accent : context.pal.primaryInk,
                 side: BorderSide(color: context.pal.text),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        SizedBox(width: compact ? 8 : 10),
         Expanded(
-          child: AiExplainButton(videoId: widget.videoId, at: widget.at, sentence: widget.sentence, focus: widget.word),
+          child: AiExplainButton(videoId: widget.videoId, at: widget.at, sentence: widget.sentence, focus: widget.word, compact: compact),
         ),
       ],
     );

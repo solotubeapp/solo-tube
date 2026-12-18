@@ -273,6 +273,37 @@ void main() {
     });
   }
 
+  for (final online in [false, true]) {
+    testWidgets('a bad invite link (/i/xx) says so and keeps the earlier code (${online ? 'app' : 'static'})', (tester) async {
+      final at = DateTime.now().subtract(const Duration(hours: 1)).millisecondsSinceEpoch;
+      final app = await pumpInvite(
+        tester,
+        growth: FakeGrowth(online: online),
+        auth: const AuthState(AuthKind.guest, uid: 'g1'),
+        prefs: {
+          'pending_invite': jsonEncode({'code': 'ABC2345', 'at': at}),
+        },
+        location: '/invite?code=xx',
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('invite-bad-link')), findsOneWidget);
+      expect(find.text('This invite link isn’t valid'), findsOneWidget);
+      expect(find.textContaining('“xx” isn’t an invite code'), findsOneWidget);
+      expect(find.textContaining('Your earlier code ABC2345 is still saved.'), findsOneWidget);
+      expect(app.container.read(pendingInviteProvider)?.code, 'ABC2345');
+    });
+  }
+
+  testWidgets('a good invite link shows no bad-link note', (tester) async {
+    await pumpInvite(
+      tester,
+      growth: FakeGrowth(online: false),
+      auth: const AuthState(AuthKind.guest, uid: 'g1'),
+      location: '/invite?code=MINH4K7',
+    );
+    expect(find.byKey(const ValueKey('invite-bad-link')), findsNothing);
+  });
+
   testWidgets('a server error offers a retry', (tester) async {
     final g = _FailingGrowth();
     await pumpInvite(tester, growth: g);

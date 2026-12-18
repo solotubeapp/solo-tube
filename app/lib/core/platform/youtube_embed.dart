@@ -1,11 +1,26 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../theme/colors.dart';
 import 'yt_direct.dart' as direct;
+
+/// The player package's page template, which it loads on first use.
+const playerHtmlAsset = 'packages/youtube_player_iframe/assets/player.html';
+
+/// Reads [playerHtmlAsset] once at start (web): the bundle keeps it, so a player
+/// opened later while offline doesn't throw an uncaught "asset does not exist" error
+/// from inside the package. Never fails.
+Future<void> precachePlayerHtml([AssetBundle? bundle]) async {
+  try {
+    await (bundle ?? rootBundle).loadString(playerHtmlAsset);
+  } catch (_) {
+    // Offline at start: the player explains it is offline anyway.
+  }
+}
 
 /// Calls `player.<method>(args...)` on the web player whose controller key is [key];
 /// false when that player isn't reachable (yet). See [direct.ytDirectCall].

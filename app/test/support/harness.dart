@@ -80,6 +80,7 @@ Future<Harness> pumpApp(
   bool syncs = false,
   bool followAppearance = false, // themeMode from Settings > Appearance instead of [light]
   FakeRepo? repo,
+  FakeAuth? auth,
   List<Override> overrides = const [],
 }) async {
   await tester.runAsync(loadFonts);
@@ -98,7 +99,7 @@ Future<Harness> pumpApp(
   final container = ProviderContainer(
     overrides: [
       localStoreProvider.overrideWithValue(local),
-      authServiceProvider.overrideWithValue(FakeAuth()),
+      authServiceProvider.overrideWithValue(auth ?? FakeAuth()),
       repositoryProvider.overrideWithValue(repo),
       pronouncerProvider.overrideWithValue(pron),
       fsrsSchedulerProvider.overrideWithValue(FsrsScheduler(enableFuzzing: false)),

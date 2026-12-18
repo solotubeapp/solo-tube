@@ -199,7 +199,8 @@ class _Paywall extends ConsumerWidget {
       cta = 'Use Premium on this device';
       onCta = () => context.push('/devices/limit');
     } else if (!billing.supported) {
-      cta = trial ? 'Start 7-day free trial' : 'Get Premium';
+      // No store here (web, static preview): say so up front, not only after a tap.
+      cta = 'Get Premium in the app';
       onCta = () => showGetInAppSheet(context);
     } else if (!st.storeReady && !st.loading) {
       cta = 'Try again';
@@ -244,6 +245,10 @@ class _Paywall extends ConsumerWidget {
                   ),
                 ],
                 const Expanded(child: SizedBox(height: 16)),
+                if (!billing.supported && !elsewhere) ...[
+                  const _Note(webBuyNote, icon: Icons.phone_iphone_rounded, noteKey: ValueKey('premium-web-note')),
+                  const SizedBox(height: 12),
+                ],
                 if (st.message != null) ...[_Note(st.message!), const SizedBox(height: 12)],
                 if (st.phase == PurchasePhase.pending && st.message == null) ...[
                   const _Note('Payment is pending. Premium turns on as soon as the store confirms it.'),
@@ -266,7 +271,10 @@ class _Paywall extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _Link('Restore purchase', onTap: busy ? null : () => billing.supported ? ctrl.restore() : showGetInAppSheet(context, restore: true)),
+                    _Link(
+                      billing.supported ? 'Restore purchase' : 'Restore in the app',
+                      onTap: busy ? null : () => billing.supported ? ctrl.restore() : showGetInAppSheet(context, restore: true),
+                    ),
                     _Link('Terms', onTap: () => openSite('/terms')),
                     _Link('Privacy', onTap: () => openSite('/privacy')),
                   ],
@@ -377,9 +385,16 @@ class _PlanCard extends StatelessWidget {
   }
 }
 
+/// The web paywall's up-front line: there is no store here.
+const webBuyNote =
+    'On the web, Premium is bought in the Solo Tube app for iPhone or Android (App Store or Google Play), with the same 7-day free trial. '
+    'Sign in there with the same account and Premium works here too.';
+
 class _Note extends StatelessWidget {
-  const _Note(this.text);
+  const _Note(this.text, {this.icon = Icons.info_outline_rounded, this.noteKey = const ValueKey('premium-note')});
   final String text;
+  final IconData icon;
+  final Key noteKey;
 
   @override
   Widget build(BuildContext context) {
@@ -387,13 +402,13 @@ class _Note extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Container(
-        key: const ValueKey('premium-note'),
+        key: noteKey,
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.info_outline_rounded, size: 18, color: p.muted),
+            Icon(icon, size: 18, color: p.muted),
             const SizedBox(width: 10),
             Expanded(
               child: Text(text, style: TextStyle(fontSize: 13, height: 1.45, color: p.text2)),

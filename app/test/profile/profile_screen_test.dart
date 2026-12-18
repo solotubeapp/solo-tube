@@ -10,6 +10,7 @@ import 'package:solo_tube/features/profile/saved_videos.dart';
 import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/profile_models.dart';
+import 'package:solo_tube/theme/colors.dart';
 
 import '../support/fakes.dart';
 import '../support/harness.dart';
@@ -166,6 +167,15 @@ void main() {
     await h.container.read(streakProvider.notifier).recordActivity(ActivityKind.watch, seconds: 600);
     await tester.pumpAndSettle();
     expect(find.text('40m'), findsOneWidget);
+  });
+
+  testWidgets('Minutes watched: no green bar for a 0-minute today; it turns green once watched', (tester) async {
+    final h = await pumpApp(tester, location: '/profile', now: now, prefs: {'onboarded': true});
+    Color bar() => (tester.widget<AnimatedContainer>(find.byKey(ValueKey('watch-bar-${now.weekday}'))).decoration! as BoxDecoration).color!;
+    expect(bar(), isNot(StColors.green), reason: 'nothing watched today');
+    await h.container.read(streakProvider.notifier).recordActivity(ActivityKind.watch, seconds: 600);
+    await tester.pumpAndSettle();
+    expect(bar(), StColors.green);
   });
 
   testWidgets('Minutes watched: the larger of this device and the account per day', (tester) async {

@@ -16,6 +16,7 @@ import 'core/config.dart';
 import 'core/device_identity.dart';
 import 'core/growth.dart';
 import 'core/platform/web_url.dart';
+import 'core/platform/youtube_embed.dart' show precachePlayerHtml;
 import 'core/providers.dart';
 import 'core/streak.dart';
 import 'data/api_repository.dart';
@@ -37,6 +38,8 @@ Future<void> main() async {
   redirectLegacyHashUrl();
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
+  // Wave 3 (offline): the web loads the player's page on first use; keep it now.
+  if (kIsWeb) unawaited(precachePlayerHtml());
   final local = await LocalStore.open();
   // Streak (wave 2): watch time is counted when the player's progress is saved.
   late final ProviderContainer container;

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../data/channel_vocab.dart' show displayLemma;
 import '../../data/repository.dart';
 import '../../models/clip.dart';
 import '../../models/discover_models.dart';
@@ -400,7 +401,7 @@ class ChannelWordsCard extends ConsumerWidget {
                       TextSpan(
                         children: [
                           TextSpan(
-                            text: w.lemma,
+                            text: displayLemma(w.lemma),
                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.text),
                           ),
                           if (w.meaning.isNotEmpty) ...[

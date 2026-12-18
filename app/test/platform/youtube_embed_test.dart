@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/platform/youtube_embed.dart';
@@ -75,6 +76,20 @@ class RawPlayer with ResilientEmbedCommands {
 }
 
 void main() {
+  group('player page precache (offline: no uncaught error later)', () {
+    test('loads the package page through the caching bundle once', () async {
+      final b = _CountingBundle();
+      await precachePlayerHtml(b);
+      expect(b.keys, [playerHtmlAsset]);
+      expect(await b.loadString(playerHtmlAsset), '<html></html>', reason: 'served from the cache');
+      expect(b.loads, 1);
+    });
+
+    test('a failed load (offline at start) is swallowed', () async {
+      await precachePlayerHtml(_CountingBundle(fail: true));
+    });
+  });
+
   group('resilient commands', () {
     test('a cue that timed out (frame not on screen yet) is sent again as a load on play', () async {
       final p = RawPlayer();
@@ -172,4 +187,19 @@ void main() {
       expect(r.bridge, ['seekTo(7.25, allowSeekAhead)', 'try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}']);
     });
   });
+}
+
+class _CountingBundle extends CachingAssetBundle {
+  _CountingBundle({this.fail = false});
+  final bool fail;
+  final keys = <String>[];
+  int loads = 0;
+
+  @override
+  Future<ByteData> load(String key) async {
+    loads++;
+    keys.add(key);
+    if (fail) throw FlutterError('The asset does not exist or has empty data.');
+    return ByteData.sublistView(Uint8List.fromList('<html></html>'.codeUnits));
+  }
 }

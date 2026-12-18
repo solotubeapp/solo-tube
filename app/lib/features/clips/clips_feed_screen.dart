@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/connectivity.dart';
 import '../../core/events.dart';
 import '../../core/providers.dart';
 import '../../models/clip.dart';
@@ -13,6 +14,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
+import '../offline/offline_view.dart';
 import '../share/share_card.dart';
 import '../share/share_screen.dart';
 import '../translate/word_sheet.dart';
@@ -431,8 +433,29 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
       });
     });
 
+    // Wave 3: a request that could not reach the server means the app is offline;
+    // once it is back, the feed reloads on its own (no tap on Try again needed).
+    ref.listen(clipsFeedProvider(widget.tab), (_, next) {
+      if (next.loading) return;
+      if (next.error != null) {
+        ref.read(networkStatusProvider.notifier).report(next.error);
+      } else if (next.loadedOnce) {
+        ref.read(networkStatusProvider.notifier).reportOk();
+      }
+    });
+    ref.listen(networkStatusProvider.select((n) => n.online), (was, online) {
+      if (was == false && online) {
+        final f = ref.read(clipsFeedProvider(widget.tab));
+        if (f.error == null || f.loading) return;
+        f.items.isEmpty ? _feed.refresh() : _feed.loadMore();
+      }
+    });
+
     if (s.items.isEmpty) {
       if (!s.loadedOnce || s.loading) return const Center(child: CircularProgressIndicator(color: StColors.text, strokeWidth: 2.5));
+      if (s.error != null && (isNetworkError(s.error) || !ref.watch(networkStatusProvider).online)) {
+        return OfflineView(onRetry: _feed.refresh);
+      }
       if (s.error != null) {
         return MessageView(
           icon: Icons.wifi_off_rounded,

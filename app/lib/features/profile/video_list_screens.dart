@@ -12,8 +12,11 @@ import 'saved_videos.dart';
 
 /// Back arrow + title, as on the other Profile sub-pages.
 class ProfilePageHeader extends StatelessWidget {
-  const ProfilePageHeader(this.title, {super.key});
+  const ProfilePageHeader(this.title, {super.key, this.fallback = '/profile'});
   final String title;
+
+  /// Where Back goes when the page was opened directly (a link, a reload).
+  final String fallback;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -21,7 +24,7 @@ class ProfilePageHeader extends StatelessWidget {
     child: Row(
       children: [
         IconButton(
-          onPressed: () => context.canPop() ? context.pop() : context.go('/profile'),
+          onPressed: () => context.canPop() ? context.pop() : context.go(fallback),
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           tooltip: 'Back',
         ),

@@ -1,12 +1,15 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/auth/local_auth.dart';
+import 'package:solo_tube/core/connectivity.dart';
 import 'package:solo_tube/core/events.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
@@ -33,7 +36,14 @@ class Harness {
 
 /// Pumps the Clips screen with fakes. The swipe hint is marked as seen unless
 /// [hint] (its animation repeats forever, which keeps the test clock busy).
-Future<Harness> pumpClips(WidgetTester tester, FakeRepo repo, {bool hint = false, bool shell = false, Map<String, Object> settings = const {}}) async {
+Future<Harness> pumpClips(
+  WidgetTester tester,
+  FakeRepo repo, {
+  bool hint = false,
+  bool shell = false,
+  Map<String, Object> settings = const {},
+  List<Override> overrides = const [],
+}) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -64,6 +74,7 @@ Future<Harness> pumpClips(WidgetTester tester, FakeRepo repo, {bool hint = false
           return events = l;
         }),
         silentPronouncer,
+        ...overrides,
       ],
       child: shell
           // The Clips tab inside the real tab shell.
@@ -223,6 +234,29 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text("Couldn't load clips"), findsNothing);
+    expect(find.byKey(const ValueKey('clip-en')), findsWidgets);
+  });
+
+  testWidgets('offline: says so, then reloads on its own once the network is back', (tester) async {
+    final repo = threeClips()
+      ..feedError = DioException(
+        type: DioExceptionType.connectionError,
+        requestOptions: RequestOptions(path: '/clips'),
+      );
+    var reachable = false;
+    await pumpClips(tester, repo, overrides: [networkProbeProvider.overrideWithValue(() async => reachable)]);
+    expect(find.text('You’re offline'), findsOneWidget);
+    expect(find.text("Couldn't load clips"), findsNothing);
+    final c = ProviderScope.containerOf(tester.element(find.byType(ClipsFeedScreen)));
+    expect(c.read(networkStatusProvider).online, isFalse, reason: 'the failed load put the app offline');
+
+    // Back online (the browser's online event probes the server): no tap needed.
+    repo.feedError = null;
+    reachable = true;
+    await c.read(networkStatusProvider.notifier).retry();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('You’re offline'), findsNothing);
     expect(find.byKey(const ValueKey('clip-en')), findsWidgets);
   });
 

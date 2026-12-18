@@ -5,10 +5,22 @@ import 'package:material_ui/material_ui.dart';
 /// Header art of the seasonal packs (design HomeTet: a corner decoration behind the
 /// Home header). Vector only, drawn into the top-right corner of its box in design
 /// units (the canvas is 390 wide in the design; x is measured from the right edge).
+///
+/// The main shapes (moon, bursts, baubles) sit left of x ≈ 320 so a header button in
+/// the corner (Home's Notifications bell, design x ≈ 350) never has art behind it;
+/// [clear] also knocks a soft hole into the art around that button so smaller bits
+/// (a twig, a string) can never touch it, whatever the pack or theme.
 class SeasonalArtPainter extends CustomPainter {
-  const SeasonalArtPainter({required this.packId, required this.brightness});
+  const SeasonalArtPainter({required this.packId, required this.brightness, this.clear});
   final String packId;
   final Brightness brightness;
+
+  /// Centre (in this painter's box) of a control the art must keep clear of.
+  final Offset? clear;
+
+  /// Inside this radius around [clear] nothing is drawn; the art fades back in up
+  /// to [clearFeather] (an icon button's 48 px hit box fits inside the solid part).
+  static const clearRadius = 26.0, clearFeather = 34.0;
 
   bool get _dark => brightness == Brightness.dark;
 
@@ -17,8 +29,11 @@ class SeasonalArtPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size box) {
+    final clear = this.clear;
     canvas.save();
     canvas.clipRect(Offset.zero & box);
+    if (clear != null) canvas.saveLayer(Offset.zero & box, Paint());
+    canvas.save();
     // Design coordinates: the right edge is x = 390.
     canvas.translate(box.width - 390, 0);
     switch (packId) {
@@ -32,6 +47,20 @@ class SeasonalArtPainter extends CustomPainter {
         _trungThu(canvas);
       case 'halloween':
         _halloween(canvas);
+    }
+    canvas.restore();
+    if (clear != null) {
+      canvas.drawCircle(
+        clear,
+        clearFeather,
+        Paint()
+          ..blendMode = BlendMode.dstOut
+          ..shader = RadialGradient(
+            colors: const [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
+            stops: const [0, clearRadius / clearFeather, 1],
+          ).createShader(Rect.fromCircle(center: clear, radius: clearFeather)),
+      );
+      canvas.restore();
     }
     canvas.restore();
   }
@@ -48,19 +77,19 @@ class SeasonalArtPainter extends CustomPainter {
         ..moveTo(390, 6)
         ..cubicTo(350, 20, 320, 36, 262, 74)
         ..moveTo(330, 30)
-        ..cubicTo(326, 46, 332, 60, 340, 70)
+        ..cubicTo(326, 42, 322, 50, 314, 56)
         ..moveTo(300, 48)
         ..cubicTo(296, 60, 280, 66, 270, 70),
       branch,
     );
     final petal = _dark ? const Color(0xFFF9A8C0) : const Color(0xFFF07FA6);
     final heart = _dark ? const Color(0xFFF2D06B) : const Color(0xFFD9A300);
-    for (final (x, y, s) in const [(300.0, 30.0, 1.0), (330.0, 58.0, 0.7), (356.0, 22.0, 0.8), (276.0, 64.0, 0.55), (372.0, 70.0, 0.6)]) {
+    for (final (x, y, s) in const [(300.0, 30.0, 1.0), (314.0, 56.0, 0.7), (356.0, 22.0, 0.8), (276.0, 64.0, 0.55), (244.0, 84.0, 0.6)]) {
       blossom(c, Offset(x, y), s, petal, heart);
     }
     // Buds along the branch.
     final bud = Paint()..color = petal.withValues(alpha: 0.85);
-    for (final (x, y) in const [(318.0, 38.0), (343.0, 66.0), (287.0, 57.0)]) {
+    for (final (x, y) in const [(318.0, 38.0), (326.0, 44.0), (287.0, 57.0)]) {
       c.drawCircle(Offset(x, y), 2.6, bud);
     }
   }
@@ -80,7 +109,7 @@ class SeasonalArtPainter extends CustomPainter {
       ..color = _dark ? const Color(0xFF8C8470) : const Color(0xFFB5A27A)
       ..strokeWidth = 1.2;
     final balls = _dark ? const [Color(0xFFC0392B), Color(0xFFC9A45C), Color(0xFF2E7D5B)] : const [Color(0xFFB3261E), Color(0xFFC9A45C), Color(0xFF1F6B4A)];
-    const hangs = [(272.0, 40.0, 10.0), (312.0, 62.0, 13.0), (352.0, 30.0, 8.0)];
+    const hangs = [(250.0, 40.0, 10.0), (292.0, 62.0, 13.0), (336.0, 30.0, 8.0)];
     for (var i = 0; i < hangs.length; i++) {
       final (x, len, r) = hangs[i];
       c.drawLine(Offset(x, 0), Offset(x, len - r - 2), string);
@@ -103,7 +132,7 @@ class SeasonalArtPainter extends CustomPainter {
       );
     }
     final spark = _dark ? const Color(0xFFF6E7B4) : const Color(0xFFC9A45C);
-    for (final (x, y, s) in const [(238.0, 20.0, 5.0), (372.0, 64.0, 4.0), (292.0, 94.0, 3.2), (334.0, 14.0, 2.8)]) {
+    for (final (x, y, s) in const [(222.0, 20.0, 5.0), (318.0, 90.0, 4.0), (262.0, 94.0, 3.2), (372.0, 14.0, 2.8)]) {
       sparkle(c, Offset(x, y), s, spark);
     }
   }
@@ -125,10 +154,10 @@ class SeasonalArtPainter extends CustomPainter {
     final gold = _dark ? const Color(0xFFF2D06B) : const Color(0xFFC9A45C);
     final green = _dark ? const Color(0xFF5CEB93) : const Color(0xFF11873A);
     final lilac = _dark ? const Color(0xFFB9A8F0) : const Color(0xFF6A56C9);
-    burst(c, const Offset(328, 44), 30, gold, 14);
-    burst(c, const Offset(266, 72), 18, green, 10);
-    burst(c, const Offset(368, 88), 12, lilac, 8);
-    sparkle(c, const Offset(236, 30), 4, gold);
+    burst(c, const Offset(286, 42), 28, gold, 14);
+    burst(c, const Offset(232, 76), 16, green, 10);
+    burst(c, const Offset(346, 16), 11, lilac, 8);
+    sparkle(c, const Offset(214, 28), 4, gold);
     sparkle(c, const Offset(300, 100), 3, lilac);
   }
 
@@ -150,7 +179,7 @@ class SeasonalArtPainter extends CustomPainter {
 
   // ------------------------------------------------------------------ Trung thu
   void _trungThu(Canvas c) {
-    const moon = Offset(332, 46);
+    const moon = Offset(284, 40);
     c.drawCircle(moon, 40, Paint()..color = const Color(0xFFFFD98A).withValues(alpha: _dark ? 0.10 : 0.22));
     c.drawCircle(
       moon,
@@ -166,7 +195,7 @@ class SeasonalArtPainter extends CustomPainter {
     c.drawCircle(moon + const Offset(9, 6), 3.5, crater);
     c.drawCircle(moon + const Offset(-2, 12), 2.5, crater);
     // Star lantern (đèn ông sao) on a string.
-    const lx = 262.0;
+    const lx = 226.0;
     c.drawLine(
       const Offset(lx, 0),
       const Offset(lx, 38),
@@ -213,13 +242,13 @@ class SeasonalArtPainter extends CustomPainter {
 
   // ------------------------------------------------------------------ Halloween
   void _halloween(Canvas c) {
-    const m = Offset(334, 42);
+    const m = Offset(284, 38);
     c.drawCircle(m, 36, Paint()..color = const Color(0xFFFFC48A).withValues(alpha: _dark ? 0.08 : 0.16));
     c.drawPath(crescent(m, 24), Paint()..color = _dark ? const Color(0xFFFFC48A) : const Color(0xFFE88A2E));
     final batColor = _dark ? const Color(0xFF9A7CC0) : const Color(0xFF3A1F4D);
-    bat(c, const Offset(270, 34), 1, batColor);
-    bat(c, const Offset(296, 78), 0.7, batColor);
-    bat(c, const Offset(372, 92), 0.5, batColor);
+    bat(c, const Offset(232, 30), 1, batColor);
+    bat(c, const Offset(254, 80), 0.7, batColor);
+    bat(c, const Offset(312, 102), 0.5, batColor);
   }
 
   static Path crescent(Offset at, double r) => Path.combine(
@@ -257,7 +286,7 @@ class SeasonalArtPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(SeasonalArtPainter old) => old.packId != packId || old.brightness != brightness;
+  bool shouldRepaint(SeasonalArtPainter old) => old.packId != packId || old.brightness != brightness || old.clear != clear;
 }
 
 /// The pack's emblem on the playlist banner badge.

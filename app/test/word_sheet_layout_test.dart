@@ -70,7 +70,8 @@ Future<void> openSheet(WidgetTester t, Size size) async {
               child: TextButton(
                 onPressed: () => showAppSheet<void>(
                   context: context,
-                  builder: (_) => const WordSheet(word: 'country', sentence: 'Singapore is a tiny country, with no natural resources.', videoId: 'v1', at: 3),
+                  builder: (_) =>
+                      WordSheet(word: 'country', sentence: 'Singapore is a tiny country, with no natural resources.', videoId: 'v1', at: 3, onReplay: () {}),
                 ),
                 child: const Text('open'),
               ),
@@ -87,10 +88,13 @@ Future<void> openSheet(WidgetTester t, Size size) async {
 void main() {
   for (final (name, size) in [
     ('iPhone 390x844', const Size(390, 844)),
+    ('iPhone Pro Max 430x932', const Size(430, 932)),
     ('iPhone Safari 393x659', const Size(393, 659)),
+    ('iPhone SE 375x667', const Size(375, 667)),
     ('small Android 360x640', const Size(360, 640)),
+    ('iPhone SE 1st gen 320x568', const Size(320, 568)),
   ]) {
-    testWidgets('$name: Save word and AI explain are on screen without scrolling, labels whole', (t) async {
+    testWidgets('$name: the whole entry and both buttons are on screen without scrolling, labels whole', (t) async {
       await openSheet(t, size);
       final save = t.getRect(find.byKey(const ValueKey('save-word-button')));
       final ai = t.getRect(find.byKey(const ValueKey('ai-explain-button')));
@@ -101,13 +105,23 @@ void main() {
       expect(save.top, ai.top, reason: 'side by side');
       expect(ai.width, greaterThan(save.width), reason: 'AI explain gets the wider half, as designed');
 
-      // No ellipsis on either label.
-      for (final label in ['Save word', 'AI explain']) {
+      // No ellipsis on either label ("Save" on a 320 pt phone).
+      final saveLabel = size.width < 340 ? 'Save' : 'Save word';
+      for (final label in [saveLabel, 'AI explain']) {
         final p = t.renderObject<RenderParagraph>(find.descendant(of: find.text(label), matching: find.byType(RichText)));
         expect(p.didExceedMaxLines, isFalse, reason: '"$label" is not cut');
       }
-      // The sheet leaves the subtitles above it visible (at most 62% of the screen).
-      expect(t.getRect(find.byType(WordSheet)).height, lessThanOrEqualTo(size.height * 0.62 + 0.5));
+      // "In this video" with its Replay button sits fully above the pinned buttons:
+      // nothing needs scrolling.
+      expect(t.getRect(find.textContaining('IN THIS VIDEO')).bottom, lessThan(save.top));
+      expect(t.getRect(find.byTooltip('Replay this sentence')).bottom, lessThanOrEqualTo(save.top - 8));
+      final details = find.ancestor(of: find.text('TIẾNG VIỆT'), matching: find.byType(Scrollable)).first;
+      expect(t.state<ScrollableState>(details).position.maxScrollExtent, 0, reason: 'nothing hidden under the buttons');
+      // The player's back button row stays uncovered; on a tall phone the sheet
+      // leaves the subtitles visible (at most 62% of the screen).
+      final sheet = t.getRect(find.byType(WordSheet));
+      expect(sheet.top, greaterThanOrEqualTo(56));
+      if (size.height >= 800) expect(sheet.height, lessThanOrEqualTo(size.height * 0.62 + 0.5));
       expect(t.takeException(), isNull);
     });
   }

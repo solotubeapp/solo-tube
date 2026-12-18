@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/entitlements.dart';
@@ -56,7 +57,7 @@ class WordLimitSheet extends ConsumerWidget {
             const Text('Your word list is full', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -0.3)),
             const SizedBox(height: 10),
             Text(
-              'Free accounts can keep $limit words. Remove words you’ve mastered, or go Premium to save as many as you like.',
+              'Free accounts can keep $limit words. Remove words you no longer need, or go Premium to save as many as you like.',
               style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
             ),
             const SizedBox(height: 14),
@@ -102,6 +103,19 @@ class WordLimitSheet extends ConsumerWidget {
                       messenger?.showSnackBar(SnackBar(content: Text('Removed $n mastered word${n == 1 ? '' : 's'}')));
                     },
             ),
+            // Always a way to free a place, mastered words or not.
+            const SizedBox(height: 8),
+            _Option(
+              key: const ValueKey('word-limit-manage'),
+              icon: Icons.delete_sweep_outlined,
+              title: 'Remove words yourself',
+              subtitle: 'Open My words and swipe a word left to remove it',
+              onTap: () {
+                final router = GoRouter.maybeOf(context);
+                Navigator.of(context).pop();
+                router?.go('/words');
+              },
+            ),
           ],
         ),
       ),
@@ -110,7 +124,7 @@ class WordLimitSheet extends ConsumerWidget {
 }
 
 class _Option extends StatelessWidget {
-  const _Option({required this.icon, required this.title, required this.subtitle, required this.onTap, this.highlighted = false, this.iconColor});
+  const _Option({super.key, required this.icon, required this.title, required this.subtitle, required this.onTap, this.highlighted = false, this.iconColor});
   final IconData icon;
   final Color? iconColor;
   final String title, subtitle;

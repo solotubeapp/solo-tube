@@ -109,3 +109,18 @@ String shortGloss(String meaning) {
   if (runes.length > 28) m = '${String.fromCharCodes(runes.take(27)).trim()}…';
   return m;
 }
+
+/// How a lemma is printed on a chip or a word card. Lemmas are stored lower-case, so
+/// an initialism the dictionary keeps lower-case ("gdp") is shown in capitals ("GDP"):
+/// 2-5 letters with no vowel. Interjections, titles and units without vowels ("hmm",
+/// "mr", "km") are kept.
+String displayLemma(String lemma) {
+  if (!RegExp(r'^[a-z]{2,5}$').hasMatch(lemma) || RegExp('[aeiouy]').hasMatch(lemma)) return lemma;
+  return _noVowelWords.contains(lemma) ? lemma : lemma.toUpperCase();
+}
+
+const _noVowelWords = {
+  ...{'hmm', 'hmmm', 'mmm', 'mm', 'hm', 'shh', 'sh', 'ssh', 'psst', 'pst', 'brr', 'brrr', 'grr', 'grrr', 'tsk', 'pfft', 'zzz', 'nth', 'cwm', 'crwth'},
+  ...{'mr', 'mrs', 'ms', 'dr', 'st', 'nd', 'rd', 'th', 'vs'},
+  ...{'ft', 'kg', 'km', 'cm', 'ml', 'mg', 'lb', 'lbs', 'hr', 'hrs', 'pt', 'yr', 'yrs', 'mph', 'kph', 'sq'},
+};

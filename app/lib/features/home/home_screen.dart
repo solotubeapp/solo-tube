@@ -26,6 +26,17 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   FeedTab _tab = FeedTab.forYou;
 
+  /// Tabs whose list is scrolled: cards then pass under the chip row, which gets a
+  /// background and a hairline so a cut-off card never shows between the chips.
+  final _scrolled = <FeedTab>{};
+
+  bool _onScroll(ScrollNotification n, FeedTab t) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final under = n.metrics.pixels > 0.5;
+    if (under != _scrolled.contains(t)) setState(() => under ? _scrolled.add(t) : _scrolled.remove(t));
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
@@ -52,8 +63,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Row(children: [LogoWordmark(), Spacer(), NotificationBell()]),
                 ),
                 const HomeSearchBar(), // wave 2: search
-                SizedBox(
+                AnimatedContainer(
+                  key: const ValueKey('home-chips'),
+                  duration: const Duration(milliseconds: 150),
                   height: 56,
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: _scrolled.contains(_tab) ? p.border : p.border.withValues(alpha: 0))),
+                  ),
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -69,7 +85,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 Expanded(
                   child: IndexedStack(
                     index: _tab.index,
-                    children: [for (final t in FeedTab.values) _FeedList(tab: t, onSwitchTab: (t) => setState(() => _tab = t))],
+                    children: [
+                      for (final t in FeedTab.values)
+                        NotificationListener<ScrollNotification>(
+                          onNotification: (n) => _onScroll(n, t),
+                          child: _FeedList(tab: t, onSwitchTab: (t) => setState(() => _tab = t)),
+                        ),
+                    ],
                   ),
                 ),
                 if (cont != null) ContinueBar(video: cont),
@@ -172,7 +194,8 @@ class _FeedList extends ConsumerWidget {
           return false;
         },
         child: ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
+          // A small gap under the chips, so the first card never touches them.
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           itemCount: s.items.length + (s.hasMore ? 1 : 0) + (banner ? 1 : 0),
           separatorBuilder: (_, i) => SizedBox(height: banner && i == 0 ? 16 : 20),
           itemBuilder: (context, i) {

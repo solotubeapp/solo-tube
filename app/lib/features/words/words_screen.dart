@@ -68,7 +68,25 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                       onPressed: _exporting ? null : () => _export(context),
                       icon: _exporting
                           ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.file_download_outlined),
+                          : ref.watch(entitlementProvider).isPremium
+                          ? const Icon(Icons.file_download_outlined)
+                          // Free: the Premium mark on the icon itself, not only in the tooltip.
+                          : Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                const Icon(Icons.file_download_outlined),
+                                Positioned(
+                                  right: -7,
+                                  bottom: -5,
+                                  child: Container(
+                                    key: const ValueKey('words-export-premium'),
+                                    padding: const EdgeInsets.all(1.5),
+                                    decoration: BoxDecoration(color: p.bg, shape: BoxShape.circle),
+                                    child: Icon(Icons.workspace_premium_rounded, size: 13, color: p.isDark ? StColors.gold : const Color(0xFFB7791F)),
+                                  ),
+                                ),
+                              ],
+                            ),
                       tooltip: ref.watch(entitlementProvider).isPremium ? 'Export to PDF' : 'Export to PDF (Premium)',
                     ),
                 ],
@@ -84,50 +102,72 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                   onAction: () => context.go('/home'),
                 ),
               )
-            else ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: _SummaryCard(due: count(WordBucket.review), saved: words.length),
-              ),
-              if (overLimit.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: _OverLimitNote(count: overLimit.length),
-                ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Row(
-                  children: [
-                    _Chip(label: 'All ${words.length}', selected: _filter == null, onTap: () => setState(() => _filter = null)),
-                    for (final (b, label) in [(WordBucket.review, 'Review'), (WordBucket.learning, 'Learning'), (WordBucket.mastered, 'Mastered')])
-                      _Chip(label: '$label ${count(b)}', selected: _filter == b, onTap: () => setState(() => _filter = b)),
-                  ],
-                ),
-              ),
+            else
+              // Wave 3 (QA): the summary scrolls away with the list, so on a phone the
+              // list gets the screen; the filter chips stay pinned on top.
               Expanded(
-                child: shown.isEmpty
-                    ? Center(
+                child: CustomScrollView(
+                  key: const ValueKey('words-scroll'),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: _SummaryCard(due: count(WordBucket.review), saved: words.length),
+                      ),
+                    ),
+                    if (overLimit.isNotEmpty)
+                      SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.all(32),
-                          child: Text(
-                            switch (_filter) {
-                              WordBucket.review => 'Nothing to review right now. Nice work!',
-                              WordBucket.mastered => 'Words you know well for weeks show up here.',
-                              _ => 'No words here yet.',
-                            },
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                          child: _OverLimitNote(count: overLimit.length),
+                        ),
+                      ),
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _ChipsHeader(
+                        color: p.bg,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                          child: Row(
+                            children: [
+                              _Chip(label: 'All ${words.length}', selected: _filter == null, onTap: () => setState(() => _filter = null)),
+                              for (final (b, label) in [(WordBucket.review, 'Review'), (WordBucket.learning, 'Learning'), (WordBucket.mastered, 'Mastered')])
+                                _Chip(label: '$label ${count(b)}', selected: _filter == b, onTap: () => setState(() => _filter = b)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (shown.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Text(
+                              switch (_filter) {
+                                WordBucket.review => 'Nothing to review right now. Nice work!',
+                                WordBucket.mastered => 'Words you know well for weeks show up here.',
+                                _ => 'No words here yet.',
+                              },
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
+                            ),
                           ),
                         ),
                       )
-                    : ListView.builder(
+                    else
+                      SliverPadding(
                         padding: const EdgeInsets.fromLTRB(2, 0, 2, 24),
-                        itemCount: shown.length,
-                        itemBuilder: (context, i) => _WordRow(word: shown[i], now: now, deviceOnly: overLimit.contains(shown[i].key)),
+                        sliver: SliverList.builder(
+                          itemCount: shown.length,
+                          itemBuilder: (context, i) => _WordRow(word: shown[i], now: now, deviceOnly: overLimit.contains(shown[i].key)),
+                        ),
                       ),
+                  ],
+                ),
               ),
-            ],
           ],
         ),
       ),
@@ -152,6 +192,31 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
       if (mounted) setState(() => _exporting = false);
     }
   }
+}
+
+/// The filter chips, pinned at the top of the scrolling list.
+class _ChipsHeader extends SliverPersistentHeaderDelegate {
+  _ChipsHeader({required this.color, required this.child});
+  final Color color;
+  final Widget child;
+
+  static const height = 56.0;
+
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => SizedBox.expand(
+    child: ColoredBox(
+      color: color,
+      child: Align(alignment: Alignment.topLeft, child: child),
+    ),
+  );
+
+  @override
+  bool shouldRebuild(_ChipsHeader old) => old.child != child || old.color != color;
 }
 
 class _SummaryCard extends ConsumerWidget {

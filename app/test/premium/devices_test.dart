@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/core/entitlements.dart';
 import 'package:solo_tube/features/premium/devices_screen.dart';
 import 'package:solo_tube/models/premium.dart';
@@ -151,5 +152,47 @@ void main() {
     expect(find.text('Free works on all your devices'), findsOneWidget);
     expect(find.byKey(const ValueKey('device-limit-cta')), findsNothing);
     expect(find.byKey(const ValueKey('device-limit-free')), findsNothing);
+  });
+
+  for (final light in [false, true]) {
+    testWidgets('a guest is offered to sign in, Premium second (${light ? 'light' : 'dark'})', (tester) async {
+      await pumpApp(tester, location: '/settings/devices', now: now, light: light);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('devices-sign-in')), findsOneWidget);
+      expect(find.textContaining('You’re using Solo Tube as a guest'), findsOneWidget);
+      expect(find.text('See Premium'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('devices-sign-in')));
+      await tester.pumpAndSettle();
+      expect(find.text('route:signin'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a signed-in Free account sees no sign-in button', (tester) async {
+    await pumpApp(
+      tester,
+      location: '/settings/devices',
+      now: now,
+      auth: FakeAuth(state: const AuthState(AuthKind.account, uid: 'u1')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('devices-free')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-sign-in')), findsNothing);
+    expect(find.text('See Premium'), findsOneWidget);
+  });
+
+  testWidgets('the device limit screen offers a guest sign-in too', (tester) async {
+    await pumpApp(tester, location: '/devices/limit', now: now);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('devices-sign-in')), findsOneWidget);
+  });
+
+  testWidgets('Back from a deep-linked /settings/devices goes to Settings', (tester) async {
+    await pumpApp(tester, location: '/settings/devices', now: now);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DevicesScreen), findsNothing);
+    expect(find.text('Settings'), findsWidgets);
   });
 }

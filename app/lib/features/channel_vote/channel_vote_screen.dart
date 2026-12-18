@@ -317,8 +317,13 @@ class _CandidateCard extends StatelessWidget {
                     child: Stack(
                       children: [
                         Positioned.fill(child: ColoredBox(color: p.raised)),
+                        // heightFactor: 1 — a non-positioned child of a Stack gets loose
+                        // constraints, so without it the fill would be 0 px tall.
                         FractionallySizedBox(
+                          key: ValueKey('vote-bar-${c.id}'),
                           widthFactor: share,
+                          heightFactor: 1,
+                          alignment: Alignment.centerLeft,
                           child: ColoredBox(color: c.voted ? StColors.green : (p.isDark ? p.track : p.faint)),
                         ),
                       ],

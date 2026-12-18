@@ -113,6 +113,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const SizedBox(height: 10), // same inset as every page header
               SizedBox(
                 height: 44,
                 child: Stack(
@@ -626,15 +627,23 @@ class _WatchMomentButton extends ConsumerWidget {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(color: p.primaryFill, borderRadius: BorderRadius.circular(6)),
-                child: Text(
-                  'PRO',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: p.primaryInk),
+              // The design's short feature badge (wave-2 Flashcard); the plan itself is
+              // always called Premium, which is what screen readers hear.
+              if (!premium) const SizedBox(width: 8),
+              if (!premium)
+                Semantics(
+                  label: 'Premium feature',
+                  excludeSemantics: true,
+                  child: Container(
+                    key: const ValueKey('watch-moment-pro'),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: p.primaryFill, borderRadius: BorderRadius.circular(6)),
+                    child: Text(
+                      'PRO',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: p.primaryInk),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         ),

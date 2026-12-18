@@ -213,6 +213,21 @@ void main() {
       });
     }
 
+    testWidgets('each bar fills in proportion to its votes (6 px tall, share of the track)', (tester) async {
+      await pumpScreen(tester, voteScreen);
+      for (final (id, votes) in [(1, 512), (2, 398), (3, 214)]) {
+        final bar = find.byKey(ValueKey('vote-bar-$id'));
+        final fill = tester.getSize(find.descendant(of: bar, matching: find.byType(ColoredBox)));
+        final track = tester.getSize(find.ancestor(of: bar, matching: find.byType(Stack)).first);
+        expect(fill.height, 6, reason: 'fill must be as tall as the track');
+        expect(fill.width, closeTo(track.width * votes / 1124, 0.5));
+        expect(
+          tester.getTopLeft(find.descendant(of: bar, matching: find.byType(ColoredBox))).dx,
+          tester.getTopLeft(find.ancestor(of: bar, matching: find.byType(Stack)).first).dx,
+        );
+      }
+    });
+
     testWidgets('a vote counts at once, then takes the server numbers; a second tap takes it back', (tester) async {
       final repo = CommunityRepo()..voteGate = Completer();
       final p = await pumpScreen(tester, voteScreen, repo: repo);

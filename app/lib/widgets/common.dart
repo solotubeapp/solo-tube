@@ -160,12 +160,16 @@ class LevelBadge extends StatelessWidget {
   final double? userLevel;
   final bool small;
 
+  /// Dark enough that the green label reads at ≥ 4.5:1 over any thumbnail, even a
+  /// white one (0.7 gave 4.2:1 on the light theme's placeholder).
+  static const backdrop = Color(0xCC000000);
+
   @override
   Widget build(BuildContext context) {
     final text = userLevel == null ? cefrOf(videoLevel) : '${cefrOf(videoLevel)} · ${fitLabel(videoLevel, userLevel!)}';
     return Container(
       padding: EdgeInsets.symmetric(horizontal: small ? 6 : 8, vertical: small ? 2 : 3),
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(small ? 5 : 6)),
+      decoration: BoxDecoration(color: backdrop, borderRadius: BorderRadius.circular(small ? 5 : 6)),
       child: Text(
         text,
         style: TextStyle(fontSize: small ? 11 : 12, fontWeight: FontWeight.w800, color: StColors.green),

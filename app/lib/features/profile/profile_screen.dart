@@ -371,8 +371,11 @@ class MinutesWatchedCard extends ConsumerWidget {
                               curve: Curves.easeOut,
                               width: 18,
                               height: maxSec == 0 ? barMin : (barMin + (barMax - barMin) * d.seconds / maxSec),
+                              key: ValueKey('watch-bar-${d.date.weekday}'),
                               decoration: BoxDecoration(
-                                color: d.isToday
+                                // Green only for time actually watched today: a 0-minute
+                                // day is an empty stub, today included.
+                                color: d.isToday && d.seconds > 0
                                     ? StColors.green
                                     : (p.isDark ? (d.seconds > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (d.seconds > 0 ? p.faint : p.track)),
                                 borderRadius: BorderRadius.circular(5),

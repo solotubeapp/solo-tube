@@ -87,11 +87,17 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
 
   ShareUrl? get _url => ref.read(shareUrlProvider(widget.data.target)).value;
 
+  /// The Share / Save image / Copy link row: messages float above it, never over it.
+  final _actions = GlobalKey();
+
   void _toast(String text) {
     if (!mounted) return;
+    final box = _actions.currentContext?.findRenderObject() as RenderBox?;
+    final screen = MediaQuery.sizeOf(context).height;
+    final above = box == null || !box.hasSize ? 16.0 : screen - box.localToGlobal(Offset.zero).dy + 8;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(SnackBar(content: Text(text), margin: EdgeInsets.fromLTRB(16, 0, 16, above)));
   }
 
   Future<bool> _copyLink() async {
@@ -185,11 +191,10 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 8, 0),
+              padding: const EdgeInsets.fromLTRB(6, 10, 8, 0), // same inset as every page header
               child: Row(
                 children: [
                   IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded, size: 24), tooltip: 'Close'),
-                  const SizedBox(width: 4),
                   const Expanded(
                     child: Text('Share', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   ),
@@ -237,6 +242,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
             ),
             const SizedBox(height: 14),
             Padding(
+              key: _actions,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Row(
                 children: [

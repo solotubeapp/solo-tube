@@ -61,6 +61,25 @@ void main() {
     expect(day.bottom, lessThanOrEqualTo(button.top), reason: 'the action comes after the calendar, not over it');
   });
 
+  for (final size in const [Size(393, 659), Size(375, 667), Size(320, 568)]) {
+    for (final light in [false, true]) {
+      testWidgets('the main action is in view without scrolling (${size.width.toInt()}x${size.height.toInt()}, ${light ? 'light' : 'dark'})', (tester) async {
+        for (final streak in [true, false]) {
+          await pumpApp(tester, location: '/streak', now: now, prefs: streak ? prefs : const {}, light: light);
+          tester.view.physicalSize = size * 3;
+          tester.view.devicePixelRatio = 3;
+          await tester.pumpAndSettle();
+          final label = streak ? 'Share my streak' : 'Watch a video';
+          final button = tester.getRect(find.byKey(const ValueKey('streak-action')));
+          expect(find.text(label), findsOneWidget);
+          expect(button.bottom, lessThanOrEqualTo(size.height), reason: '$label is pinned at the bottom');
+          expect(button.top, greaterThan(size.height - 100));
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
+  }
+
   testWidgets('no streak: no share button, a way to start one', (tester) async {
     await pumpApp(tester, location: '/streak', now: now);
     expect(tester.widget<Text>(find.byKey(const ValueKey('streak-count'))).data, '0');
