@@ -14,6 +14,9 @@
 //	stctl import-pronunciation -tips FILE [-manifest FILE -base-url URL] [-lang vi] [-dry-run]
 //	stctl explain-batch -video ID | -all [-lang vi] [-batch 6] [-concurrency 4] [-force]
 //	stctl explain-static -subs DIR -out DIR [-catalog FILE] [-lang vi]   (no database needed)
+//	stctl theme status|off|on|effects on|off|force PACK|auto|playlist PACK ...  (seasonal.go)
+//	stctl theme export-static -out FILE                                      (no database needed)
+//	stctl channel-vote board|pending|approve ID|reject ID|winner              (seasonal.go)
 package main
 
 import (
@@ -54,6 +57,12 @@ func main() {
 		}
 		return
 	}
+	if os.Args[1] == "theme" && len(os.Args) > 2 && os.Args[2] == "export-static" {
+		if err := themeExportStatic(os.Args[3:]); err != nil {
+			fail(err)
+		}
+		return
+	}
 	d, err := app.Open(ctx, "stctl", os.Args[1] == "migrate")
 	if err != nil {
 		fail(err)
@@ -90,6 +99,10 @@ func main() {
 		err = importPronunciation(ctx, d, args)
 	case "explain-batch":
 		err = explainBatch(ctx, d, args)
+	case "theme": // wave 3
+		err = themeCmd(ctx, d, args)
+	case "channel-vote": // wave 3
+		err = channelVoteCmd(ctx, d, args)
 	default:
 		usage()
 	}
@@ -99,7 +112,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | maintenance | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi]")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | maintenance | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi] | theme status|off|on|effects on|off|force PACK [-for D]|auto|playlist PACK list|add|remove|clear|export-static -out FILE | channel-vote board|pending|approve ID|reject ID -reason R|winner [-week D] [-id N]")
 	os.Exit(2)
 }
 

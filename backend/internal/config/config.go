@@ -59,6 +59,13 @@ type Config struct {
 	// PushEnabled sends pushes through FCM (needs service-account credentials).
 	PushEnabled bool
 
+	// Seasonal themes (wave 3). SeasonalThemes=false is a hard kill switch (no pack is
+	// ever served); the admin switches in the database (stctl theme ...) act within it.
+	// ThemeMaxAge is the Cache-Control max-age of GET /v1/config/theme: how long a
+	// switch takes, at most, to reach apps through CDNs and HTTP caches.
+	SeasonalThemes bool
+	ThemeMaxAge    time.Duration
+
 	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
 	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
 	// per-IP rate limits cannot be dodged by setting a header.
@@ -96,6 +103,8 @@ func Load() (Config, error) {
 		WebSubSecret:      os.Getenv("WEBSUB_SECRET"),
 		WebSubHub:         get("WEBSUB_HUB", "https://pubsubhubbub.appspot.com/subscribe"),
 		PushEnabled:       getBool("PUSH_ENABLED", false),
+		SeasonalThemes:    getBool("SEASONAL_THEMES", true),
+		ThemeMaxAge:       getDuration("THEME_MAX_AGE", 5*time.Minute),
 	}
 	for _, cidr := range getList("TRUSTED_PROXY_CIDRS", nil) {
 		_, n, err := net.ParseCIDR(cidr)
