@@ -58,11 +58,7 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                     child: Text('My words', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
                   ),
                   if (words.isNotEmpty)
-                    IconButton(
-                      onPressed: () => _export(context),
-                      icon: const Icon(Icons.file_download_outlined),
-                      tooltip: 'Export to PDF (Premium)',
-                    ),
+                    IconButton(onPressed: () => _export(context), icon: const Icon(Icons.file_download_outlined), tooltip: 'Export to PDF (Premium)'),
                 ],
               ),
             ),
@@ -172,10 +168,7 @@ class _SummaryCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text('Saved', style: TextStyle(fontSize: 13, color: p.muted)),
-                  Text(
-                    '$saved ${saved == 1 ? 'word' : 'words'}',
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                  ),
+                  Text('$saved ${saved == 1 ? 'word' : 'words'}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                 ],
               ),
             ],
@@ -184,19 +177,11 @@ class _SummaryCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _PillButton(
-                  label: 'Review flashcards',
-                  primary: true,
-                  onTap: () => context.push('/flashcards'),
-                ),
+                child: _PillButton(label: 'Review flashcards', primary: true, onTap: () => context.push('/flashcards')),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _PillButton(
-                  label: 'Dictation',
-                  icon: Icons.headphones_rounded,
-                  onTap: () => context.push('/dictation'),
-                ),
+                child: _PillButton(label: 'Dictation', icon: Icons.headphones_rounded, onTap: () => context.push('/dictation')),
               ),
             ],
           ),
@@ -269,11 +254,7 @@ class _Chip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               child: Text(
                 label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  color: selected ? p.primaryInk : p.text,
-                ),
+                style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.primaryInk : p.text),
               ),
             ),
           ),

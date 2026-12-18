@@ -257,7 +257,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                   .read(savedWordsProvider.notifier)
                   .toggle(SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()));
               if (result == SaveResult.limitReached) {
-                if (mounted) await showWordLimitSheet(context, ref); // wave 2: Free list is full
+                if (mounted) await showWordLimitSheet(context); // wave 2: Free list is full
                 return;
               }
               ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});

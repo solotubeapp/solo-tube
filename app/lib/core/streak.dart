@@ -65,7 +65,7 @@ class StreakNotifier extends Notifier<StreakState> {
   Set<String> _pending = {};
   String? _owner;
   bool _ownerGuest = true;
-  bool _syncing = false, _again = false;
+  Future<void>? _running, _queued;
 
   @override
   StreakState build() {
@@ -115,47 +115,53 @@ class StreakNotifier extends Notifier<StreakState> {
   }
 
   /// Sends the pending days and adopts the server's view (union of days).
-  Future<void> sync() async {
-    final repo = ref.read(repositoryProvider);
-    if (!repo.syncsLearnerState) return;
-    if (_syncing) {
-      _again = true;
-      return;
+  Future<void> sync() {
+    if (!ref.read(repositoryProvider).syncsLearnerState) return Future.value();
+    final running = _running;
+    if (running != null) {
+      // A pass is in flight and may have missed the latest change: one more pass
+      // after it, shared by every caller that asks meanwhile.
+      return _queued ??= running.then((_) {
+        _queued = null;
+        return ref.mounted ? sync() : null;
+      });
     }
-    _syncing = true;
+    return _running = _sync().whenComplete(() => _running = null);
+  }
+
+  Future<void> _sync() async {
+    final repo = ref.read(repositoryProvider);
     try {
-      do {
-        _again = false;
-        final auth = ref.read(authServiceProvider).current;
-        if (auth.uid == null) return;
-        if (_owner != auth.uid) {
-          // Another account on this device: a guest's days move with them (the server
-          // merges them too); a signed-out account's days stay with that account.
-          if (_owner != null && !_ownerGuest) {
-            _totals = {};
-            _pending = {};
-            state = const StreakState(days: {});
-          } else {
-            _pending.addAll(_totals.entries.where((e) => e.value.active).map((e) => e.key));
-          }
-          _owner = auth.uid;
-          _ownerGuest = !auth.signedIn;
-          await _persist();
+      final auth = ref.read(authServiceProvider).current;
+      if (auth.uid == null) return;
+      if (_owner != auth.uid) {
+        // Another account on this device: a guest's days move with them (the server
+        // merges them too); a signed-out account's days stay with that account.
+        if (_owner != null && !_ownerGuest) {
+          _totals = {};
+          _pending = {};
+          state = const StreakState(days: {});
+        } else {
+          _pending.addAll(_totals.entries.where((e) => e.value.active).map((e) => e.key));
         }
+        _owner = auth.uid;
         _ownerGuest = !auth.signedIn;
-        final now = _now();
-        final earliest = dayKey(now.subtract(const Duration(days: 60)));
-        final sending = {for (final d in _pending) if (d.compareTo(earliest) >= 0 && _totals[d] != null) d: _totals[d]!};
-        final snap = await repo.postActivity(now.timeZoneOffset.inMinutes, sending);
-        if (!ref.mounted) return;
-        _pending.removeAll(_pending.where((d) => sending.containsKey(d) || d.compareTo(earliest) < 0).toList());
-        state = StreakState(days: {...state.days, ...snap.days}, serverBest: snap.best > state.serverBest ? snap.best : state.serverBest);
         await _persist();
-      } while (_again);
+      }
+      _ownerGuest = !auth.signedIn;
+      final now = _now();
+      final earliest = dayKey(now.subtract(const Duration(days: 60)));
+      final sending = {
+        for (final d in _pending)
+          if (d.compareTo(earliest) >= 0 && _totals[d] != null) d: _totals[d]!,
+      };
+      final snap = await repo.postActivity(now.timeZoneOffset.inMinutes, sending);
+      if (!ref.mounted) return;
+      _pending.removeAll(_pending.where((d) => sending.containsKey(d) || d.compareTo(earliest) < 0).toList());
+      state = StreakState(days: {...state.days, ...snap.days}, serverBest: snap.best > state.serverBest ? snap.best : state.serverBest);
+      await _persist();
     } catch (_) {
       // Offline: pending days are kept and sent next time.
-    } finally {
-      _syncing = false;
     }
   }
 }

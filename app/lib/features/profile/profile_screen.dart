@@ -40,10 +40,14 @@ class ProfileScreen extends ConsumerWidget {
               border: Border.all(color: p.border),
             ),
             clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(height: 1, color: p.border, indent: 16), children[i]],
-              ],
+            // Transparent Material so the tiles' ink shows on the card colour.
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(height: 1, color: p.border, indent: 16), children[i]],
+                ],
+              ),
             ),
           ),
         ],
@@ -133,10 +137,7 @@ class ProfileScreen extends ConsumerWidget {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      ref.watch(flashcardFrontProvider) == FlashcardFront.native ? 'Tiếng Việt' : 'English',
-                      style: TextStyle(fontSize: 14, color: p.muted),
-                    ),
+                    Text(ref.watch(flashcardFrontProvider) == FlashcardFront.native ? 'Tiếng Việt' : 'English', style: TextStyle(fontSize: 14, color: p.muted)),
                     Icon(Icons.chevron_right_rounded, color: p.muted),
                   ],
                 ),
@@ -244,25 +245,28 @@ class ProfileScreen extends ConsumerWidget {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           padding: EdgeInsets.fromLTRB(8, 16, 8, 16 + MediaQuery.paddingOf(ctx).bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Text('Flashcard front side', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              ),
-              for (final (v, title, sub) in [
-                (FlashcardFront.english, 'English word', 'See the word, recall the meaning'),
-                (FlashcardFront.native, 'Tiếng Việt meaning', 'See the meaning, recall the English word'),
-              ])
-                ListTile(
-                  title: Text(title),
-                  subtitle: Text(sub, style: TextStyle(color: p.muted)),
-                  trailing: v == cur ? const Icon(Icons.check_rounded, color: StColors.green) : null,
-                  onTap: () => Navigator.pop(ctx, v),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Text('Flashcard front side', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 ),
-            ],
+                for (final (v, title, sub) in [
+                  (FlashcardFront.english, 'English word', 'See the word, recall the meaning'),
+                  (FlashcardFront.native, 'Tiếng Việt meaning', 'See the meaning, recall the English word'),
+                ])
+                  ListTile(
+                    title: Text(title),
+                    subtitle: Text(sub, style: TextStyle(color: p.muted)),
+                    trailing: v == cur ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                    onTap: () => Navigator.pop(ctx, v),
+                  ),
+              ],
+            ),
           ),
         );
       },

@@ -183,8 +183,7 @@ class StaticRepository implements SoloRepository {
   Future<void> postReviews(List<Map<String, Object?>> reviews) async {}
 
   @override
-  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days) async =>
-      const StreakSnapshot(current: 0, best: 0, days: []);
+  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days) async => const StreakSnapshot(current: 0, best: 0, days: []);
 
   @override
   Future<void> updateSettings(Map<String, Object?> patch) async {}

@@ -205,15 +205,7 @@ class FeedPage {
 /// A word the learner saved, with the sentence it came from and (wave 2) its FSRS
 /// flashcard state.
 class SavedWord {
-  const SavedWord({
-    required this.word,
-    required this.entry,
-    required this.sentence,
-    required this.videoId,
-    required this.at,
-    required this.savedAt,
-    this.card,
-  });
+  const SavedWord({required this.word, required this.entry, required this.sentence, required this.videoId, required this.at, required this.savedAt, this.card});
   final String word;
   final DictEntry entry;
   final String sentence, videoId;

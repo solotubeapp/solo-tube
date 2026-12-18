@@ -57,10 +57,7 @@ class WordDetailSheet extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        lemma,
-                        style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5),
-                      ),
+                      Text(lemma, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
                       if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: TextStyle(fontSize: 15, color: p.muted))],
                     ],
                   ),
@@ -90,17 +87,9 @@ class WordDetailSheet extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text(
                     e.meaning,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      height: 1.35,
-                      color: dark ? StColors.gold : const Color(0xFF8A6A00),
-                    ),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.35, color: dark ? StColors.gold : const Color(0xFF8A6A00)),
                   ),
-                  if (e.definition.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(e.definition, style: TextStyle(fontSize: 14, height: 1.5, color: p.text2)),
-                  ],
+                  if (e.definition.isNotEmpty) ...[const SizedBox(height: 8), Text(e.definition, style: TextStyle(fontSize: 14, height: 1.5, color: p.text2))],
                 ],
               ),
             ),

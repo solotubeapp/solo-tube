@@ -122,7 +122,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                       top: 0,
                       bottom: 0,
                       child: IconButton(
-                        onPressed: () => context.pop(),
+                        onPressed: () => _leave(context),
                         icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                         tooltip: 'Back to My words',
                       ),
@@ -175,13 +175,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                                   child: _CardFace(word: upNext, showBack: false, front: front, hint: false, dim: true),
                                 ),
                               ),
-                            _SwipeCard(
-                              key: _card,
-                              cardKey: ValueKey('${current.key}#$_shown'),
-                              word: current,
-                              front: front,
-                              onSwiped: _answer,
-                            ),
+                            _SwipeCard(key: _card, cardKey: ValueKey('${current.key}#$_shown'), word: current, front: front, onSwiped: _answer),
                           ],
                         ),
                       ),
@@ -218,6 +212,9 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
     );
   }
 }
+
+/// Back to My words (also when the screen was opened directly by URL).
+void _leave(BuildContext context) => context.canPop() ? context.pop() : context.go('/words');
 
 String _lemma(SavedWord w) => w.entry.lemma.isNotEmpty ? w.entry.lemma : w.word;
 
@@ -335,14 +332,7 @@ class _SwipeCardState extends State<_SwipeCard> with TickerProviderStateMixin {
                       transform: Matrix4.identity()
                         ..setEntry(3, 2, 0.0012)
                         ..rotateY(math.pi * t + (back ? math.pi : 0)),
-                      child: _CardFace(
-                        key: widget.cardKey,
-                        word: widget.word,
-                        showBack: back,
-                        front: widget.front,
-                        hint: !back,
-                        swipe: progress,
-                      ),
+                      child: _CardFace(key: widget.cardKey, word: widget.word, showBack: back, front: widget.front, hint: !back, swipe: progress),
                     );
                   },
                 ),
@@ -372,7 +362,15 @@ class _CardFace extends StatelessWidget {
       decoration: BoxDecoration(
         color: dim ? Color.alphaBlend(Colors.black.withValues(alpha: 0.18), p.surface) : p.surface,
         borderRadius: BorderRadius.circular(22),
-        boxShadow: dim ? null : [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12), blurRadius: 24, offset: const Offset(0, 8))],
+        boxShadow: dim
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
       ),
       clipBehavior: Clip.antiAlias,
       child: dim
@@ -416,11 +414,7 @@ class _CardFace extends StatelessWidget {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                    child: Center(
-                      child: SingleChildScrollView(
-                        child: showBack ? _back(context, englishSide) : _front(context, englishSide),
-                      ),
-                    ),
+                    child: Center(child: SingleChildScrollView(child: showBack ? _back(context, englishSide) : _front(context, englishSide))),
                   ),
                 ),
                 Container(
@@ -564,6 +558,7 @@ class _EdgeCounters extends StatelessWidget {
       label: '$label: $n',
       excludeSemantics: true,
       child: AnimatedContainer(
+        key: ValueKey('count-$label'),
         duration: const Duration(milliseconds: 200),
         width: 46,
         height: 32,
@@ -727,19 +722,13 @@ class _Summary extends ConsumerWidget {
             style: TextStyle(fontSize: 15, height: 1.5, color: p.muted),
           ),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              tile('Got it', session.gotIt, StColors.green),
-              const SizedBox(width: 10),
-              tile('Study again', session.studyAgain, p.text),
-            ],
-          ),
+          Row(children: [tile('Got it', session.gotIt, StColors.green), const SizedBox(width: 10), tile('Study again', session.studyAgain, p.text)]),
           const Spacer(),
           if (dueLeft > 0) ...[
             SecondaryButton(label: 'Review $dueLeft more', onPressed: () => context.pushReplacement('/flashcards')),
             const SizedBox(height: 10),
           ],
-          PrimaryButton(label: 'Done', onPressed: () => context.pop()),
+          PrimaryButton(label: 'Done', onPressed: () => _leave(context)),
         ],
       ),
     );

@@ -72,6 +72,7 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
                         const SizedBox(height: 6),
                         Text(
                           '${s.current}',
+                          key: const ValueKey('streak-count'),
                           style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 6),
@@ -206,11 +207,7 @@ class MonthCalendar extends StatelessWidget {
             ),
             child: Text(
               '$d',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: on ? activeFg : (future ? p.muted.withValues(alpha: 0.6) : p.muted),
-              ),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? activeFg : (future ? p.muted.withValues(alpha: 0.6) : p.muted)),
             ),
           ),
         ),
@@ -286,13 +283,7 @@ class ProfileStatsRow extends ConsumerWidget {
           onTap: () => context.push('/streak'),
         ),
         const SizedBox(width: 8),
-        tile(
-          icon: Icons.library_books_outlined,
-          color: StColors.green,
-          value: '$saved',
-          label: 'Words saved',
-          onTap: () => context.go('/words'),
-        ),
+        tile(icon: Icons.library_books_outlined, color: StColors.green, value: '$saved', label: 'Words saved', onTap: () => context.go('/words')),
       ],
     );
   }

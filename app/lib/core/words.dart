@@ -34,7 +34,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
   String? _owner;
   bool _ownerGuest = true;
   bool _serverUnlimited = false;
-  bool _syncing = false, _again = false;
+  Future<void>? _running, _queued;
   int _sessions = 0;
 
   @override
@@ -164,7 +164,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
 
   void endSession() {
     if (_sessions > 0) _sessions--;
-    if (_sessions == 0) unawaited(sync());
+    if (_sessions == 0 && ref.mounted) unawaited(sync());
   }
 
   // ---------------------------------------------------------------- outbox
@@ -186,13 +186,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
   Future<void> _persist() async {
     final local = ref.read(localStoreProvider);
     await local.setSavedWords(state);
-    await local.setWordsSync({
-      'outbox': _outbox,
-      'cursor': _cursor,
-      'owner': _owner,
-      'owner_guest': _ownerGuest,
-      'unlimited': _serverUnlimited,
-    });
+    await local.setWordsSync({'outbox': _outbox, 'cursor': _cursor, 'owner': _owner, 'owner_guest': _ownerGuest, 'unlimited': _serverUnlimited});
   }
 
   /// Number of changes waiting to be sent (for tests and diagnostics).
@@ -202,32 +196,34 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
 
   /// Pushes queued changes, then pulls changes from other devices. Safe to call any
   /// time: overlapping calls coalesce, and failures leave the outbox for next time.
-  Future<void> sync() async {
-    final repo = ref.read(repositoryProvider);
-    if (!repo.syncsLearnerState) return;
-    if (_syncing) {
-      _again = true;
-      return;
+  Future<void> sync() {
+    if (!ref.read(repositoryProvider).syncsLearnerState) return Future.value();
+    final running = _running;
+    if (running != null) {
+      // A pass is in flight and may have missed the latest change: one more pass
+      // after it, shared by every caller that asks meanwhile.
+      return _queued ??= running.then((_) {
+        _queued = null;
+        return ref.mounted ? sync() : null;
+      });
     }
-    _syncing = true;
+    return _running = _sync().whenComplete(() => _running = null);
+  }
+
+  Future<void> _sync() async {
     try {
-      do {
-        _again = false;
-        final auth = ref.read(authServiceProvider).current;
-        if (auth.uid == null) return;
-        if (_owner != auth.uid) {
-          _switchOwner(auth.uid!);
-          await _persist();
-        }
-        _ownerGuest = !auth.signedIn;
-        await _push();
-        if (!ref.mounted) return;
-        await _pull();
-      } while (_again && ref.mounted);
+      final auth = ref.read(authServiceProvider).current;
+      if (auth.uid == null) return;
+      if (_owner != auth.uid) {
+        _switchOwner(auth.uid!);
+        await _persist();
+      }
+      _ownerGuest = !auth.signedIn;
+      await _push();
+      if (!ref.mounted) return;
+      await _pull();
     } catch (_) {
       // Offline or server error: everything stays queued.
-    } finally {
-      _syncing = false;
     }
   }
 
@@ -239,7 +235,10 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
       _outbox = [];
       state = [];
     } else if (previous != null) {
-      final queued = {for (final o in _outbox) if (o['op'] == 'put') o['key']};
+      final queued = {
+        for (final o in _outbox)
+          if (o['op'] == 'put') o['key'],
+      };
       for (final w in state) {
         if (!queued.contains(w.key)) _outbox.add(_putOp(w));
       }
@@ -277,14 +276,7 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
             ].take(200).toList();
             await repo.postReviews([
               for (final r in batch)
-                {
-                  'id': r['id'],
-                  'lemma': r['key'],
-                  'rating': r['rating'],
-                  'reviewed_at': r['reviewed_at'],
-                  'duration_ms': r['duration_ms'],
-                  'card': r['card'],
-                },
+                {'id': r['id'], 'lemma': r['key'], 'rating': r['rating'], 'reviewed_at': r['reviewed_at'], 'duration_ms': r['duration_ms'], 'card': r['card']},
             ]);
             for (final r in batch) {
               _outbox.remove(r);
@@ -294,9 +286,10 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
             _outbox.remove(op);
         }
       } on WordLimitException {
-        // The server's list is full (another device filled it): the word stays on
-        // this device only.
+        // The account's list filled up on another device while this one was offline:
+        // the server keeps its list, so this word can't be kept.
         _outbox.remove(op);
+        state = state.where((w) => w.key != op['key']).toList();
       } catch (e) {
         if (!_permanent(e)) rethrow;
         _outbox.remove(op); // the server will never accept it; don't block the queue

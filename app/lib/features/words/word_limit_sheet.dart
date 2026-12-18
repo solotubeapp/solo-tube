@@ -8,7 +8,7 @@ import '../../core/words.dart';
 import '../../theme/colors.dart';
 
 /// "Your word list is full": shown when a Free learner saves word number 51.
-Future<void> showWordLimitSheet(BuildContext context, WidgetRef ref) {
+Future<void> showWordLimitSheet(BuildContext context) {
   HapticFeedback.mediumImpact();
   return showModalBottomSheet<void>(
     context: context,
@@ -97,9 +97,7 @@ class WordLimitSheet extends ConsumerWidget {
               icon: Icons.check_rounded,
               iconColor: StColors.green,
               title: 'Remove mastered words',
-              subtitle: mastered == 0
-                  ? 'No mastered words yet'
-                  : '$mastered mastered word${mastered == 1 ? '' : 's'} can be cleared',
+              subtitle: mastered == 0 ? 'No mastered words yet' : '$mastered mastered word${mastered == 1 ? '' : 's'} can be cleared',
               onTap: mastered == 0
                   ? null
                   : () async {

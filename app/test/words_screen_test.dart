@@ -1,0 +1,138 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:solo_tube/core/words.dart';
+import 'package:solo_tube/features/words/word_limit_sheet.dart';
+import 'package:solo_tube/models/fsrs.dart';
+import 'package:solo_tube/models/models.dart';
+
+import 'support/fakes.dart';
+import 'support/harness.dart';
+
+final now = DateTime(2026, 12, 18, 10);
+
+List<SavedWord> sample() => [
+  word('commute', meaning: 'quãng đường đi làm hằng ngày', card: reviewCard(now, inDays: -0.5)),
+  word('affordable', meaning: 'giá cả phải chăng', pos: 'adjective', card: reviewCard(now, inDays: -0.1)),
+  word('swear by', meaning: 'rất tin dùng (cái gì)', pos: 'phrasal verb', card: reviewCard(now, inDays: 3)),
+  word('punctual', meaning: 'đúng giờ', pos: 'adjective', card: reviewCard(now, inDays: 40, stability: 45)),
+];
+
+void main() {
+  testWidgets('empty state invites to find a video', (tester) async {
+    await pumpApp(tester, now: now);
+    expect(find.text('My words'), findsOneWidget);
+    expect(find.text('No saved words yet'), findsOneWidget);
+    await tester.tap(find.text('Find a video'));
+    await tester.pumpAndSettle();
+    expect(find.text('route:home'), findsOneWidget);
+  });
+
+  testWidgets('summary, filter chips with counts, rows with due labels, badge', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    expect(find.text('Ready to review'), findsOneWidget);
+    expect(find.text('4 words'), findsOneWidget); // saved
+    expect(find.text('All 4'), findsOneWidget);
+    expect(find.text('Review 2'), findsOneWidget);
+    expect(find.text('Learning 1'), findsOneWidget);
+    expect(find.text('Mastered 1'), findsOneWidget);
+    expect(find.text('Due today'), findsNWidgets(2));
+    expect(find.text('In 3 days'), findsOneWidget);
+    expect(find.text('Mastered'), findsOneWidget);
+    expect(find.text('giá cả phải chăng'), findsOneWidget);
+    expect(find.textContaining('phr. v.', findRichText: true), findsOneWidget);
+    // Bottom nav badge: two words due.
+    expect(find.text('2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Words, 2 words due'), findsOneWidget);
+
+    await tester.tap(find.text('Mastered 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('đúng giờ'), findsOneWidget);
+    expect(find.text('giá cả phải chăng'), findsNothing);
+
+    await tester.tap(find.text('Learning 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('rất tin dùng (cái gì)'), findsOneWidget);
+    expect(find.text('đúng giờ'), findsNothing);
+  });
+
+  testWidgets('speaker plays the word', (tester) async {
+    final h = await pumpApp(tester, now: now, words: sample());
+    await tester.tap(find.byTooltip('Play pronunciation of commute'));
+    expect(h.pronouncer.spoken, ['commute']);
+  });
+
+  testWidgets('swipe to delete with undo', (tester) async {
+    final h = await pumpApp(tester, now: now, words: sample());
+    await tester.drag(find.text('giá cả phải chăng'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('giá cả phải chăng'), findsNothing);
+    expect(h.words.map((w) => w.key), isNot(contains('affordable')));
+    expect(find.text('Removed “affordable”'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('giá cả phải chăng'), findsOneWidget);
+    expect(h.words.firstWhere((w) => w.key == 'affordable').flashcard.stability, 5); // card kept
+  });
+
+  testWidgets('a row opens the word sheet; Watch this moment jumps to the video', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    await tester.tap(find.text('commute n.', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('TIẾNG VIỆT'), findsOneWidget);
+    expect(find.text('/commute/ · noun'), findsOneWidget);
+    expect(find.textContaining('I like to commute', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Watch this moment'));
+    await tester.pumpAndSettle();
+    expect(find.text('route:watch vid00000001 t=12.0'), findsOneWidget);
+  });
+
+  testWidgets('Review flashcards and Dictation open their screens', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    await tester.tap(find.text('Dictation'));
+    await tester.pumpAndSettle();
+    expect(find.text('route:dictation'), findsOneWidget);
+    Navigator.of(tester.element(find.text('route:dictation'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review flashcards'));
+    await tester.pumpAndSettle();
+    expect(find.text('Flashcards'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
+  });
+
+  testWidgets('export is a Premium feature', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    await tester.tap(find.byTooltip('Export to PDF (Premium)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Export to PDF is part of Premium'), findsOneWidget);
+  });
+
+  testWidgets('light mode renders', (tester) async {
+    await pumpApp(tester, now: now, words: sample(), light: true);
+    expect(find.text('Review 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('full Free list: the limit sheet offers Premium and clears mastered words', (tester) async {
+    final full = [
+      for (var i = 0; i < 49; i++) word('w$i', card: reviewCard(now, inDays: 2)),
+      word('punctual', card: reviewCard(now, inDays: 40, stability: 45)),
+    ];
+    final h = await pumpApp(tester, now: now, words: full);
+    final result = await h.container.read(savedWordsProvider.notifier).save(word('extra'));
+    expect(result, SaveResult.limitReached);
+    showWordLimitSheet(tester.element(find.text('My words')));
+    await tester.pumpAndSettle();
+    expect(find.text('Your word list is full'), findsOneWidget);
+    expect(find.text('50 / 50'), findsOneWidget);
+    expect(find.text('1 mastered word can be cleared'), findsOneWidget);
+    await tester.tap(find.text('Remove mastered words'));
+    await tester.pumpAndSettle();
+    expect(find.text('Removed 1 mastered word'), findsOneWidget);
+    expect(h.words, hasLength(49));
+    expect(await h.container.read(savedWordsProvider.notifier).save(word('extra')), SaveResult.saved);
+  });
+
+  test('FSRS card of a sample word is not new', () {
+    expect(sample().first.flashcard.state, CardState.review);
+  });
+}
