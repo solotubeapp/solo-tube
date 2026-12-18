@@ -163,8 +163,12 @@ class _ClipVideo extends StatelessWidget {
 }
 
 /// Covers YouTube's own chrome: the poster until the clip first plays (and on
-/// error), black bands over the title and "More videos" strips while paused, and the
-/// play / tap-to-play button.
+/// error), black bands over the title and "More videos" strips while paused and for
+/// a few seconds after every start, resume and loop (YouTube flashes its title bar
+/// and logo then, even with controls off), the top band for the first seconds of the
+/// first play (paid-promotion label), and the play / tap-to-play button. Taps never
+/// reach YouTube (the iframe's input is locked on the web). A WebKit iPhone gate
+/// checks this before every deploy (deploy/web-preview/e2e/yt-features.mjs).
 class _Mask extends StatelessWidget {
   const _Mask({required this.clip, required this.playback});
   final Clip clip;
@@ -175,30 +179,37 @@ class _Mask extends StatelessWidget {
     final pb = playback;
     final poster = pb == null || !pb.started || pb.failed;
     final paused = pb != null && pb.started && !pb.playing && !pb.failed;
-    if (pb != null && pb.playing) return const SizedBox.shrink();
+    final playing = pb != null && pb.playing;
+    final topBand = paused || (playing && (pb.recentlySeeked || pb.firstStartTop));
+    final bottomBand = paused || (playing && pb.recentlySeeked);
+    if (playing && !topBand) return const SizedBox.shrink();
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (poster) ThumbImage(videoId: clip.videoId, url: clip.video.thumbnailUrl),
-          if (paused)
+          if (topBand || bottomBand)
             LayoutBuilder(
               builder: (context, c) => Stack(
                 children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height: c.maxHeight * 0.24,
-                    child: const ColoredBox(color: Colors.black),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: c.maxHeight * 0.28,
-                    child: const ColoredBox(color: Colors.black),
-                  ),
+                  if (topBand)
+                    Positioned(
+                      key: const ValueKey('clip-mask-top'),
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: c.maxHeight * 0.24,
+                      child: const ColoredBox(color: Colors.black),
+                    ),
+                  if (bottomBand)
+                    Positioned(
+                      key: const ValueKey('clip-mask-bottom'),
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: c.maxHeight * 0.28,
+                      child: const ColoredBox(color: Colors.black),
+                    ),
                 ],
               ),
             ),

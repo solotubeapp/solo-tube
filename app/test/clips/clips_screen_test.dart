@@ -207,4 +207,29 @@ void main() {
     expect(a.playing, isTrue);
     expect(find.text('Tap to play with sound'), findsNothing);
   });
+
+  testWidgets("YouTube's chrome is masked after a start and after each loop, then the video is clear", (tester) async {
+    final h = await pumpClips(tester, threeClips());
+    final a = h.recorder.of('a');
+    final top = find.byKey(const ValueKey('clip-mask-top')), bottom = find.byKey(const ValueKey('clip-mask-bottom'));
+    expect(a.playing, isTrue);
+    expect(top, findsOneWidget, reason: 'title bar after the start');
+    expect(bottom, findsOneWidget, reason: 'logo / More videos after the start');
+    await tester.pump(ClipPlayback.seekMask);
+    expect(bottom, findsNothing);
+    expect(top, findsOneWidget, reason: 'paid-promotion label on the first start');
+    await tester.pump(ClipPlayback.firstStartMask);
+    expect(top, findsNothing);
+    expect(bottom, findsNothing);
+
+    // The clip ends and loops back to its start: masked again for a moment.
+    a.tick(52);
+    await tester.pump();
+    expect(a.calls.where((c) => c.startsWith('seek')), ['seek:10.0']);
+    expect(top, findsOneWidget);
+    expect(bottom, findsOneWidget);
+    await tester.pump(ClipPlayback.seekMask);
+    expect(top, findsNothing);
+    expect(bottom, findsNothing);
+  });
 }

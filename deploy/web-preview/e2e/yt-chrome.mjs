@@ -11,9 +11,9 @@
 //
 // Usage: node yt-chrome.mjs [baseUrl]   (default http://localhost:8080)
 // Writes screenshots to ./out. Exit code 1 on any leak or if a video never plays.
-import { webkit, devices } from 'playwright';
-import { PNG } from 'pngjs';
+import { webkit } from 'playwright';
 import fs from 'node:fs';
+import { sleep, iphoneContext, isYoutubeEmbed, chromeChecker, checkAt } from './gate-lib.mjs';
 
 const BASE = process.argv[2] || 'http://localhost:8080';
 // MKBHD (title bar + "More videos" on iPhone), Ali Abdaal (paid-promotion label).
@@ -23,65 +23,16 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // Checkpoints whose screenshot is always printed to the log.
 const KEY_SHOTS = /^(before-play|start-1200ms|start-api-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
 const notes = [];
 
-// Runs inside the YouTube embed frame: YouTube UI elements it is showing now.
-function shownYoutubeUi() {
-  const vw = innerWidth, vh = innerHeight, out = [];
-  const skip = /ytp-(gradient|spinner|tooltip|contextmenu|popup|settings-menu|storyboard|bezel|iv-|ad-|player-content|chrome-controls|svg-shadow)/;
-  for (const el of document.querySelectorAll('[class*="ytp-"], a, button')) {
-    const cls = typeof el.className === 'string' ? el.className : (el.className && el.className.baseVal) || '';
-    if (skip.test(cls)) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 8 || r.height < 8) continue;
-    if (r.width * r.height > 0.5 * vw * vh) continue; // containers, the video itself
-    if (r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) continue;
-    let e = el, op = 1, shown = true;
-    while (e && e.nodeType === 1) {
-      const cs = getComputedStyle(e);
-      if (cs.display === 'none' || cs.visibility === 'hidden') { shown = false; break; }
-      op *= parseFloat(cs.opacity || '1');
-      e = e.parentElement;
-    }
-    if (!shown || op < 0.1) continue;
-    const text = (el.innerText || '').trim();
-    const gfx = el.matches('svg,img') || el.querySelector('svg,img') || getComputedStyle(el).backgroundImage !== 'none';
-    if (!text && !gfx) continue;
-    out.push({ cls: cls.slice(0, 90), text: text.slice(0, 40),
-      x: Math.max(0, r.left), y: Math.max(0, r.top),
-      w: Math.min(vw, r.right) - Math.max(0, r.left), h: Math.min(vh, r.bottom) - Math.max(0, r.top) });
-  }
-  return out;
-}
-
-function diffInBox(a, b, box, scale) {
-  const x0 = Math.floor((box.x + 2) * scale), y0 = Math.floor((box.y + 2) * scale);
-  const x1 = Math.ceil((box.x + box.w - 2) * scale), y1 = Math.ceil((box.y + box.h - 2) * scale);
-  let sum = 0, n = 0, changed = 0;
-  for (let y = Math.max(0, y0); y < Math.min(a.height, y1); y++) {
-    for (let x = Math.max(0, x0); x < Math.min(a.width, x1); x++) {
-      const i = (y * a.width + x) * 4;
-      const d = (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2])) / 3;
-      sum += d; n++; if (d > 24) changed++;
-    }
-  }
-  return n ? { mean: sum / n, changedFrac: changed / n } : { mean: 0, changedFrac: 0 };
-}
-
 async function run(browser, videoId) {
-  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
-  await ctx.addInitScript(() => {
-    localStorage.setItem('flutter.onboarded', 'true');
-    localStorage.setItem('flutter.native_lang', '"vi"');
-    localStorage.setItem('flutter.topics', '["1","2","3"]');
-  });
+  const ctx = await iphoneContext(browser);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => notes.push(`${videoId}: page error ${e.message}`));
   await page.goto(`${BASE}/#/watch/${videoId}`);
 
-  const ytFrame = async () => page.frames().find((f) => /youtube(-nocookie)?\.com\/embed\//.test(f.url()));
+  const ytFrame = async () => page.frames().find(isYoutubeEmbed);
   let yt;
   for (let i = 0; i < 60 && !(yt = await ytFrame()); i++) await sleep(500);
   if (!yt) { failures.push(`${videoId}: YouTube player never loaded`); await page.screenshot({ path: `${OUT}/${videoId}-noplayer.png` }); await ctx.close(); return; }
@@ -92,7 +43,7 @@ async function run(browser, videoId) {
   // The app's srcdoc page that hosts the YouTube iframe, and its YT.Player.
   const host = async () => {
     for (const f of page.frames()) {
-      if (await f.evaluate((id) => !!document.getElementById('youtube_' + id), videoId).catch(() => false)) return f;
+      if (await f.evaluate((id) => !!document.getElementById('youtube_' + id.replaceAll('-', '_')), videoId).catch(() => false)) return f;
     }
     return null;
   };
@@ -104,41 +55,12 @@ async function run(browser, videoId) {
   const box = async () => (await (await yt.frameElement()).boundingBox());
   const setIframeHidden = (hidden) => page.evaluate(([id, hidden]) => {
     for (const f of document.querySelectorAll('iframe')) {
-      try { if (f.contentDocument && f.contentDocument.getElementById('youtube_' + id)) f.style.visibility = hidden ? 'hidden' : ''; } catch (_) {}
+      try { if (f.contentDocument && f.contentDocument.getElementById('youtube_' + id.replaceAll('-', '_'))) f.style.visibility = hidden ? 'hidden' : ''; } catch (_) {}
     }
   }, [videoId, hidden]);
 
-  let shot = 0;
-  async function check(label) {
-    const ui = await yt.evaluate(shownYoutubeUi).catch((e) => { notes.push(`${videoId} ${label}: frame eval failed ${e}`); return []; });
-    const fb = await box();
-    const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
-    const aBuf = await page.screenshot({ path: `${OUT}/${name}.png` });
-    const logShot = async () => {
-      // Small JPEG in the log: CI artifacts are not always reachable for review.
-      const j = await page.screenshot({ type: 'jpeg', quality: 45, scale: 'css' });
-      console.log(`E2E_SHOT ${name} ${j.toString('base64')}`);
-    };
-    if (KEY_SHOTS.test(label)) await logShot();
-    if (!ui.length || !fb) return;
-    await setIframeHidden(true);
-    const bBuf = await page.screenshot();
-    await setIframeHidden(false);
-    const a = PNG.sync.read(aBuf), b = PNG.sync.read(bBuf);
-    const scale = a.width / page.viewportSize().width;
-    const leaks = [];
-    for (const el of ui) {
-      const pb = { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h };
-      const d = diffInBox(a, b, pb, scale);
-      if (d.changedFrac > 0.15 && d.mean > 6) leaks.push(`${el.cls || el.text} (${Math.round(d.changedFrac * 100)}% visible)`);
-    }
-    if (leaks.length) {
-      failures.push(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 6).join('; ')}`);
-      fs.writeFileSync(`${OUT}/${name}-LEAK.png`, aBuf);
-      if (!KEY_SHOTS.test(label)) await logShot();
-    }
-  }
-  const at = async (label, ...delays) => { let t = 0; for (const d of delays) { await sleep(d - t); t = d; await check(`${label}-${d}ms`); } };
+  const check = chromeChecker({ page, yt, hideIframe: setIframeHidden, prefix: videoId, out: OUT, keyShots: KEY_SHOTS, failures, notes });
+  const at = checkAt(check);
 
   await check('before-play');
   // Start like a user: tap the play button in the middle of the video.

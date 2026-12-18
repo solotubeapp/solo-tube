@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import '../../core/platform/youtube_embed.dart';
 import '../../models/clip.dart';
-import '../../theme/colors.dart';
 import 'clip_logic.dart';
 
 typedef ClipEventSink = void Function(Clip clip, ClipEvent event, double positionSec);
@@ -47,6 +47,26 @@ abstract class ClipPlayback extends ChangeNotifier {
   /// How long a play request may take before the tap-to-play overlay shows.
   @visibleForTesting
   static Duration autoplayGrace = const Duration(milliseconds: 2500);
+
+  /// How long YouTube's title bar, logo and "More videos" card may show after a
+  /// start, resume or seek (even with controls off): the clip masks them meanwhile.
+  static const seekMask = Duration(milliseconds: 3500);
+
+  /// How long the top strip stays masked after the clip first plays (some videos
+  /// show an "includes paid promotion" label there).
+  static const firstStartMask = Duration(seconds: 11);
+
+  /// After looping, how long to wait for the player to land at the start before
+  /// another loop may be asked for (position ticks from before the seek don't count).
+  static const loopRetry = Duration(milliseconds: 2500);
+
+  Timer? _seekMaskTimer, _firstStartTimer, _loopGuard;
+
+  /// YouTube may be showing its chrome after a start or seek: mask both strips.
+  bool get recentlySeeked => _seekMaskTimer?.isActive ?? false;
+
+  /// The first seconds of the first play: mask the top strip.
+  bool get firstStartTop => _firstStartTimer?.isActive ?? false;
 
   // Player hooks --------------------------------------------------------------
   @protected
@@ -132,7 +152,11 @@ abstract class ClipPlayback extends ChangeNotifier {
     for (final e in engagement.onTick(t, playing: playing)) {
       _emit(e);
     }
-    if (playing && engagement.reachedEnd(t)) unawaited(_loop());
+    if (playing && engagement.reachedEnd(t)) {
+      if (!(_loopGuard?.isActive ?? false)) unawaited(_loop());
+    } else if (t < clip.endSec - 1) {
+      _loopGuard?.cancel(); // the loop landed
+    }
   }
 
   /// Playing / not playing from the player.
@@ -141,6 +165,7 @@ abstract class ClipPlayback extends ChangeNotifier {
     if (_disposed || p == playing) return;
     playing = p;
     if (p) {
+      _markSeek(firstStart: !started);
       started = true;
       needsTap = false;
       _tapTimer?.cancel();
@@ -168,8 +193,10 @@ abstract class ClipPlayback extends ChangeNotifier {
   bool _looping = false;
 
   Future<void> _loop() async {
-    if (_looping) return;
+    if (_looping || _disposed) return;
     _looping = true;
+    _loopGuard?.cancel();
+    _loopGuard = Timer(loopRetry, () {});
     try {
       await _seek(clip.startSec);
       if (_wantPlay) await playerPlay();
@@ -179,9 +206,22 @@ abstract class ClipPlayback extends ChangeNotifier {
   }
 
   Future<void> _seek(double t) async {
+    if (_disposed) return;
     engagement.onSeek();
     position.value = t;
-    if (!_disposed) await playerSeek(t);
+    _markSeek();
+    await playerSeek(t);
+  }
+
+  void _markSeek({bool firstStart = false}) {
+    if (_disposed) return;
+    _seekMaskTimer?.cancel();
+    _seekMaskTimer = Timer(seekMask, notifyListeners);
+    if (firstStart) {
+      _firstStartTimer?.cancel();
+      _firstStartTimer = Timer(firstStartMask, notifyListeners);
+    }
+    notifyListeners();
   }
 
   void _emit(ClipEvent e) => onEvent(clip, e, position.value - clip.startSec);
@@ -198,85 +238,63 @@ abstract class ClipPlayback extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _tapTimer?.cancel();
+    _seekMaskTimer?.cancel();
+    _firstStartTimer?.cancel();
+    _loopGuard?.cancel();
     position.dispose();
     super.dispose();
   }
 }
 
 /// A clip played through the embedded YouTube player (16:9, our own subtitles; the
-/// player's controls, captions and title overlays stay hidden).
+/// player's controls, captions and title overlays stay hidden). Seeks, caption hiding
+/// and input locking go through [YoutubeEmbed], which makes them work on the web too.
 class YoutubeClipPlayback extends ClipPlayback {
-  YoutubeClipPlayback(super.clip, {required super.onEvent, double rate = 1.0}) {
+  YoutubeClipPlayback(super.clip, {required super.onEvent, double rate = 1.0, YoutubeEmbed? embed})
+    : embed = embed ?? IframeYoutubeEmbed(key: 'clip-${clip.id}') {
     this.rate = rate;
-    controller = YoutubePlayerController(
-      params: const YoutubePlayerParams(
-        showControls: false,
-        showFullscreenButton: false,
-        enableCaption: false,
-        showVideoAnnotations: false,
-        strictRelatedVideos: true,
-        playsInline: true,
-        enableKeyboard: false,
-        pointerEvents: PointerEvents.none, // our gesture layer sits on top
-        interfaceLanguage: 'en',
-      ),
-      key: 'clip-${clip.id}',
-    );
-    _valueSub = controller.stream.listen(_onValue);
-    _stateSub = controller.videoStateStream.listen((s) => onTick(s.position.inMilliseconds / 1000));
+    _valueSub = this.embed.values.listen(_onValue);
+    _posSub = this.embed.positions.listen(onTick);
     // Cued once at the clip start: the first frame is ready when it becomes current,
     // and play starts right there.
-    unawaited(controller.cueVideoById(videoId: clip.videoId, startSeconds: clip.startSec));
+    unawaited(this.embed.cue(clip.videoId, startSeconds: clip.startSec));
   }
 
-  late final YoutubePlayerController controller;
+  final YoutubeEmbed embed;
   StreamSubscription<YoutubePlayerValue>? _valueSub;
-  StreamSubscription<YoutubeVideoState>? _stateSub;
+  StreamSubscription<double>? _posSub;
   PlayerState _state = PlayerState.unknown;
 
   void _onValue(YoutubePlayerValue v) {
     if (v.error != YoutubeError.none) onError();
     if (v.playerState == _state) return;
     _state = v.playerState;
-    if (_state == PlayerState.playing) _hideYoutubeCaptions();
+    // Our bilingual lines replace YouTube's captions.
+    if (_state == PlayerState.playing) embed.hideCaptions();
     if (_state == PlayerState.ended) onEnded();
     onPlaying(_state == PlayerState.playing);
   }
 
-  /// Our bilingual lines replace YouTube's captions: some videos turn the creator's
-  /// captions on despite cc_load_policy=0, so the module is unloaded when playback
-  /// starts (and again shortly after, when YouTube loads it late).
-  void _hideYoutubeCaptions() {
-    void run() {
-      if (disposed) return;
-      controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
-    }
-
-    run();
-    Timer(const Duration(milliseconds: 1500), run);
-  }
+  @override
+  Future<void> playerPlay() => embed.play();
 
   @override
-  Future<void> playerPlay() => controller.playVideo();
+  Future<void> playerPause() => embed.pause();
 
   @override
-  Future<void> playerPause() => controller.pauseVideo();
+  Future<void> playerSeek(double seconds) => embed.seekTo(seconds);
 
   @override
-  Future<void> playerSeek(double seconds) => controller.seekTo(seconds: seconds, allowSeekAhead: true);
+  Future<void> playerRate(double r) => embed.setRate(r);
 
   @override
-  Future<void> playerRate(double r) => controller.setPlaybackRate(r);
-
-  @override
-  Widget buildVideo(BuildContext context) =>
-      YoutubePlayer(controller: controller, aspectRatio: 16 / 9, backgroundColor: StColors.black, enableFullScreenOnVerticalDrag: false);
+  Widget buildVideo(BuildContext context) => embed.view();
 
   @override
   void dispose() {
     _valueSub?.cancel();
-    _stateSub?.cancel();
-    unawaited(controller.close());
+    _posSub?.cancel();
+    unawaited(embed.close());
     super.dispose();
   }
 }

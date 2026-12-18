@@ -2,7 +2,7 @@
   "name": "solotube-web-e2e",
   "private": true,
   "type": "module",
-  "description": "Deploy gate for the web preview: YouTube's own UI must never be visible over the player (WebKit, iPhone).",
-  "scripts": {"test": "node yt-chrome.mjs"},
+  "description": "Deploy gate for the web preview (WebKit, iPhone): YouTube's own UI never visible over the player or clips; clips loop, dictation plays each sentence from its start.",
+  "scripts": {"test": "node yt-chrome.mjs && node yt-features.mjs", "test:fake": "E2E_FAKE_YOUTUBE=1 node yt-features.mjs"},
   "dependencies": {"playwright": "1.66.1", "pngjs": "7.0.0"}
 }

@@ -55,6 +55,15 @@ jobs:
           (cd ../public && python3 -m http.server 8080 >/dev/null 2>&1 &)
           sleep 2
           node yt-chrome.mjs http://localhost:8080
+      # Clips loop at their end and Replay works, the next clip plays, dictation
+      # plays / replays each sentence from its start; no YouTube UI over the clips.
+      - name: Clips and Dictation play right (WebKit, iPhone)
+        if: success() || failure()
+        working-directory: deploy/web-preview/e2e
+        run: |
+          (cd ../public && python3 -m http.server 8080 >/dev/null 2>&1 &)
+          sleep 2
+          node yt-features.mjs http://localhost:8080
       - name: Keep gate screenshots
         if: always()
         uses: actions/upload-artifact@v4

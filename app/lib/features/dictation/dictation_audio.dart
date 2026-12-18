@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
-import '../../theme/colors.dart';
+import '../../core/platform/youtube_embed.dart';
 import 'dictation_items.dart';
 
 /// Plays one sentence of a video: the audio of a dictation sentence is that stretch
@@ -37,26 +37,17 @@ const dictationSlowRate = 0.75;
 final segmentAudioFactoryProvider = Provider<SegmentAudio Function()>((ref) => YoutubeSegmentAudio.new);
 
 class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
-  YoutubeSegmentAudio() {
-    controller = YoutubePlayerController(
-      params: const YoutubePlayerParams(
-        showControls: false,
-        showFullscreenButton: false,
-        enableCaption: false,
-        showVideoAnnotations: false,
-        strictRelatedVideos: true,
-        playsInline: true,
-        enableKeyboard: false,
-        pointerEvents: PointerEvents.none, // the dictation card sits on top
-        interfaceLanguage: 'en',
-      ),
-    );
-    _stateSub = controller.videoStateStream.listen(_onTick);
-    _valueSub = controller.stream.listen(_onValue);
+  /// [embed] defaults to a hidden-chrome iframe player; seeks go through it so they
+  /// work on the web too.
+  YoutubeSegmentAudio({YoutubeEmbed? embed}) : embed = embed ?? IframeYoutubeEmbed(key: 'dictation-${_players++}') {
+    _posSub = this.embed.positions.listen(_onTick);
+    _valueSub = this.embed.values.listen(_onValue);
   }
 
-  late final YoutubePlayerController controller;
-  StreamSubscription<YoutubeVideoState>? _stateSub;
+  static int _players = 0; // a unique key per player (it names the player's frame)
+
+  final YoutubeEmbed embed;
+  StreamSubscription<double>? _posSub;
   StreamSubscription<YoutubePlayerValue>? _valueSub;
 
   DictationItem? _item;
@@ -87,11 +78,11 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
     _item = item;
     _wantPlaying = false;
     _inWindow = false;
-    if (_playing) await controller.pauseVideo();
+    if (_playing) await embed.pause();
     if (_cuedVideo != item.videoId) {
       _cuedVideo = item.videoId;
       _failed = false;
-      await controller.cueVideoById(videoId: item.videoId, startSeconds: _from);
+      await embed.cue(item.videoId, startSeconds: _from);
     }
     _notify();
   }
@@ -106,12 +97,15 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
     _notify();
     if (_cuedVideo != item.videoId) {
       _cuedVideo = item.videoId;
-      await controller.loadVideoById(videoId: item.videoId, startSeconds: _from);
+      await embed.load(item.videoId, startSeconds: _from);
     } else {
-      await controller.seekTo(seconds: _from, allowSeekAhead: true);
-      await controller.playVideo();
+      // Replay, or the next sentence of the same video: back to its start.
+      await embed.seekTo(_from);
+      if (_disposed || !_wantPlaying) return;
+      await embed.play();
     }
-    await controller.setPlaybackRate(_slow ? dictationSlowRate : 1.0);
+    if (_disposed) return;
+    await embed.setRate(_slow ? dictationSlowRate : 1.0);
   }
 
   @override
@@ -121,23 +115,22 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
       _playing = false;
       _notify();
     }
-    await controller.pauseVideo();
+    if (!_disposed) await embed.pause();
   }
 
   @override
   Future<void> setSlow(bool slow) async {
     _slow = slow;
     _notify();
-    await controller.setPlaybackRate(slow ? dictationSlowRate : 1.0);
+    if (!_disposed) await embed.setRate(slow ? dictationSlowRate : 1.0);
   }
 
-  void _onTick(YoutubeVideoState s) {
-    if (!_wantPlaying) return;
-    final t = s.position.inMilliseconds / 1000;
+  void _onTick(double t) {
+    if (!_wantPlaying || _disposed) return;
     if (t >= _from - 0.3 && t <= _to) _inWindow = true;
     if (_inWindow && t >= _to) {
       _wantPlaying = false;
-      controller.pauseVideo();
+      unawaited(embed.pause());
       _playing = false;
       _notify();
     }
@@ -153,7 +146,7 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (nowPlaying && _wantPlaying) {
       // YouTube resets the speed when a video loads.
-      controller.setPlaybackRate(_slow ? dictationSlowRate : 1.0);
+      unawaited(embed.setRate(_slow ? dictationSlowRate : 1.0));
     }
     if (v.playerState == _lastState) return;
     _lastState = v.playerState;
@@ -171,14 +164,14 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
   }
 
   @override
-  Widget view() => YoutubePlayer(controller: controller, aspectRatio: 16 / 9, backgroundColor: StColors.black, enableFullScreenOnVerticalDrag: false);
+  Widget view() => embed.view();
 
   @override
   void dispose() {
     _disposed = true;
-    _stateSub?.cancel();
+    _posSub?.cancel();
     _valueSub?.cancel();
-    unawaited(controller.close());
+    unawaited(embed.close());
     super.dispose();
   }
 }
