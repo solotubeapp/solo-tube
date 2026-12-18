@@ -17,7 +17,7 @@ permissions:
   id-token: write
 concurrency: {group: web-preview, cancel-in-progress: true}
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,13 +33,25 @@ jobs:
           rm -rf deploy/web-preview/public
           cp -r app/build/web deploy/web-preview/public
           cp -r deploy/web-preview/data deploy/web-preview/public/data
-      # Deploy gate (Quoc, 2026-12-18): YouTube's own UI must never show over the
-      # player. WebKit with an iPhone profile; nothing is deployed if it fails.
-      - name: Gate - no YouTube UI over the player (WebKit iPhone)
+      - uses: actions/upload-artifact@v4
+        with: {name: site, path: deploy/web-preview/public, retention-days: 3}
+
+  # Deploy gate (Quoc, 2026-12-18): YouTube's own UI must never show over the
+  # player. Real WebKit on macOS with an iPhone profile (YouTube serves iPhones its
+  # mobile player, which Linux WebKit cannot play). Nothing deploys if it fails.
+  gate:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - name: No YouTube UI over the player (WebKit, iPhone)
         working-directory: deploy/web-preview/e2e
         run: |
           npm install --no-audit --no-fund
-          npx playwright install --with-deps webkit
+          npx playwright install webkit
           (cd ../public && python3 -m http.server 8080 >/dev/null 2>&1 &)
           sleep 2
           node yt-chrome.mjs http://localhost:8080
@@ -47,6 +59,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with: {name: yt-chrome-gate, path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
+
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo

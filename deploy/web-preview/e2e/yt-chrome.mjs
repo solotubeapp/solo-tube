@@ -21,6 +21,8 @@ const VIDEOS = (process.env.E2E_VIDEOS || 'm4sSThxGQL4,FbSNfj2S6Pw').split(',');
 const OUT = 'out';
 fs.mkdirSync(OUT, { recursive: true });
 
+// Checkpoints whose screenshot is always printed to the log.
+const KEY_SHOTS = /^(before-play|start-1200ms|start-api-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
 const notes = [];
@@ -84,6 +86,7 @@ async function run(browser, videoId) {
   for (let i = 0; i < 60 && !(yt = await ytFrame()); i++) await sleep(500);
   if (!yt) { failures.push(`${videoId}: YouTube player never loaded`); await page.screenshot({ path: `${OUT}/${videoId}-noplayer.png` }); await ctx.close(); return; }
   await yt.waitForLoadState('domcontentloaded').catch(() => {});
+  console.log(`${videoId}: YouTube frame ${yt.url().split('?')[0]}`);
   await sleep(3000);
 
   // The app's srcdoc page that hosts the YouTube iframe, and its YT.Player.
@@ -111,6 +114,12 @@ async function run(browser, videoId) {
     const fb = await box();
     const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
     const aBuf = await page.screenshot({ path: `${OUT}/${name}.png` });
+    const logShot = async () => {
+      // Small JPEG in the log: CI artifacts are not always reachable for review.
+      const j = await page.screenshot({ type: 'jpeg', quality: 45, scale: 'css' });
+      console.log(`E2E_SHOT ${name} ${j.toString('base64')}`);
+    };
+    if (KEY_SHOTS.test(label)) await logShot();
     if (!ui.length || !fb) return;
     await setIframeHidden(true);
     const bBuf = await page.screenshot();
@@ -126,6 +135,7 @@ async function run(browser, videoId) {
     if (leaks.length) {
       failures.push(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 6).join('; ')}`);
       fs.writeFileSync(`${OUT}/${name}-LEAK.png`, aBuf);
+      if (!KEY_SHOTS.test(label)) await logShot();
     }
   }
   const at = async (label, ...delays) => { let t = 0; for (const d of delays) { await sleep(d - t); t = d; await check(`${label}-${d}ms`); } };
