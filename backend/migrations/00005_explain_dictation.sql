@@ -58,7 +58,19 @@ CREATE TABLE dictation_log (
     PRIMARY KEY (user_id, day, item_key)
 );
 
+-- The UTC offset (minutes east) dictation days are counted in, per learner. The
+-- server derives "today" from it, so a learner has one local day at any moment (no
+-- claiming tomorrow's sentences early); it can change at most once every 20 hours
+-- (store/dictation.go), which is enough for travel and closes the loophole of
+-- switching time zones back and forth.
+CREATE TABLE dictation_tz (
+    user_id    uuid        PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    offset_min smallint    NOT NULL CHECK (offset_min BETWEEN -720 AND 840),
+    changed_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- +goose Down
+DROP TABLE dictation_tz;
 DROP TABLE dictation_log;
 DROP TABLE explain_usage;
 DROP TABLE explain_sessions;

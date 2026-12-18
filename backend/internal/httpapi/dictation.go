@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
@@ -25,15 +26,26 @@ type dictationDay struct {
 	Premium bool   `json:"premium"`
 }
 
-// dictationDayParam parses a local calendar day; it must be within a day of the
-// server's UTC date (time zones span UTC-12 to UTC+14).
-func dictationDayParam(v string) (time.Time, bool) {
+// dictationOffset parses the device's UTC offset in minutes east of UTC. The server
+// counts days in the learner's stored offset (store.RecordDictation), which adopts
+// this one at most every store.DictationTZChangeEvery.
+func dictationOffset(w http.ResponseWriter, raw string) (int, bool) {
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < store.MinUTCOffset || v > store.MaxUTCOffset {
+		writeErr(w, http.StatusBadRequest, "bad_tz", "tz_offset must be the UTC offset in minutes (-720 to 840)")
+		return 0, false
+	}
+	return v, true
+}
+
+// dictationReportedDay parses the optional local day a completion was made on.
+func dictationReportedDay(w http.ResponseWriter, v string) (time.Time, bool) {
+	if v == "" {
+		return time.Time{}, true
+	}
 	d, err := time.Parse(time.DateOnly, v)
 	if err != nil {
-		return time.Time{}, false
-	}
-	today := time.Now().UTC().Truncate(24 * time.Hour)
-	if d.Before(today.AddDate(0, 0, -1)) || d.After(today.AddDate(0, 0, 1)) {
+		writeErr(w, http.StatusBadRequest, "bad_day", "day must be the local date (YYYY-MM-DD)")
 		return time.Time{}, false
 	}
 	return d, true
@@ -48,9 +60,8 @@ func (s *Server) dictationLimit(r *http.Request) (limit int, premium bool, err e
 }
 
 func (s *Server) getDictationToday(w http.ResponseWriter, r *http.Request) {
-	day, ok := dictationDayParam(r.URL.Query().Get("day"))
+	off, ok := dictationOffset(w, r.URL.Query().Get("tz_offset"))
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad_day", "day must be the local date (YYYY-MM-DD)")
 		return
 	}
 	limit, premium, err := s.dictationLimit(r)
@@ -58,7 +69,7 @@ func (s *Server) getDictationToday(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	used, err := s.Store.DictationUsed(r.Context(), caller(r).ID, day)
+	day, used, err := s.Store.DictationToday(r.Context(), caller(r).ID, time.Now(), off)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -67,19 +78,30 @@ func (s *Server) getDictationToday(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dictationDay{Day: day.Format(time.DateOnly), Used: used, Limit: limit, Premium: premium})
 }
 
+// postDictationDone records a finished sentence. The day it counts on is decided by
+// the server (store.RecordDictation); `day` only lets a completion sent late (the
+// device was offline) count on yesterday.
 func (s *Server) postDictationDone(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Day     string `json:"day"`
-		Key     string `json:"key"` // <video id>:<cue id>
-		Correct int    `json:"correct"`
-		Total   int    `json:"total"`
+		Day      string `json:"day"`
+		TZOffset *int   `json:"tz_offset"`
+		Key      string `json:"key"` // <video id>:<cue id>
+		Correct  int    `json:"correct"`
+		Total    int    `json:"total"`
 	}
 	if !decode(w, r, 2<<10, &b) {
 		return
 	}
-	day, ok := dictationDayParam(b.Day)
+	raw := ""
+	if b.TZOffset != nil {
+		raw = strconv.Itoa(*b.TZOffset)
+	}
+	off, ok := dictationOffset(w, raw)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad_day", "day must be the local date (YYYY-MM-DD)")
+		return
+	}
+	reported, ok := dictationReportedDay(w, b.Day)
+	if !ok {
 		return
 	}
 	if !reDictationKey.MatchString(b.Key) || b.Total < 0 || b.Total > 200 || b.Correct < 0 || b.Correct > b.Total {
@@ -91,7 +113,11 @@ func (s *Server) postDictationDone(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	used, err := s.Store.RecordDictation(r.Context(), caller(r).ID, day, b.Key, b.Correct, b.Total, limit)
+	day, used, err := s.Store.RecordDictation(r.Context(), caller(r).ID, time.Now(), off, reported, b.Key, b.Correct, b.Total, limit)
+	if errors.Is(err, store.ErrDictationDay) {
+		writeErr(w, http.StatusBadRequest, "bad_day", "day must be today or yesterday")
+		return
+	}
 	out := dictationDay{Day: day.Format(time.DateOnly), Used: used, Limit: limit, Premium: premium}
 	if errors.Is(err, store.ErrDictationLimit) {
 		writeJSON(w, http.StatusForbidden, map[string]any{

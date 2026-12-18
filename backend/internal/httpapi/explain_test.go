@@ -474,12 +474,12 @@ func TestDictation(t *testing.T) {
 		Error   struct{ Code string }
 	}
 	var d day
-	if code := e.do("GET", "/v1/dictation/today?day="+today, alice, nil, &d); code != 200 || d.Used != 0 || d.Limit != 5 {
+	if code := e.do("GET", "/v1/dictation/today?tz_offset=0&day="+today, alice, nil, &d); code != 200 || d.Used != 0 || d.Limit != 5 || d.Day != today {
 		t.Fatalf("today: %d %+v", code, d)
 	}
 	done := func(key string) (int, day) {
 		var r day
-		return e.do("POST", "/v1/dictation/done", alice, map[string]any{"day": today, "key": key, "correct": 8, "total": 10}, &r), r
+		return e.do("POST", "/v1/dictation/done", alice, map[string]any{"day": today, "tz_offset": 0, "key": key, "correct": 8, "total": 10}, &r), r
 	}
 	for i := 1; i <= 5; i++ {
 		if code, r := done(fmt.Sprintf("vid00000001:%d", i)); code != 200 || r.Used != i {
@@ -492,24 +492,35 @@ func TestDictation(t *testing.T) {
 	if code, r := done("vid00000001:6"); code != 403 || r.Error.Code != "dictation_limit" {
 		t.Fatalf("sixth: %d %+v", code, r)
 	}
+	// Claiming tomorrow's sentences counts on today, which is full.
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	if code := e.do("POST", "/v1/dictation/done", alice, map[string]any{"day": tomorrow, "tz_offset": 0, "key": "vid00000001:7", "correct": 1, "total": 1}, nil); code != 403 {
+		t.Fatalf("tomorrow: %d", code)
+	}
+	// Another time zone right away does not open another day either.
+	if code := e.do("POST", "/v1/dictation/done", alice, map[string]any{"tz_offset": 840, "key": "vid00000001:8", "correct": 1, "total": 1}, nil); code != 403 {
+		t.Fatalf("time zone switch: %d", code)
+	}
 	for name, body := range map[string]map[string]any{
-		"bad key":   {"day": today, "key": "nope", "correct": 1, "total": 1},
-		"old day":   {"day": "2020-01-01", "key": "vid00000001:1", "correct": 1, "total": 1},
-		"bad score": {"day": today, "key": "vid00000001:1", "correct": 5, "total": 1},
+		"bad key":   {"day": today, "tz_offset": 0, "key": "nope", "correct": 1, "total": 1},
+		"old day":   {"day": "2020-01-01", "tz_offset": 0, "key": "vid00000001:1", "correct": 1, "total": 1},
+		"bad score": {"day": today, "tz_offset": 0, "key": "vid00000001:1", "correct": 5, "total": 1},
+		"no tz":     {"day": today, "key": "vid00000001:1", "correct": 1, "total": 1},
+		"bad tz":    {"day": today, "tz_offset": 900, "key": "vid00000001:1", "correct": 1, "total": 1},
 	} {
 		if code := e.do("POST", "/v1/dictation/done", alice, body, nil); code != 400 {
 			t.Errorf("%s: %d", name, code)
 		}
 	}
-	if code := e.do("GET", "/v1/dictation/today?day=bad", alice, nil, nil); code != 400 {
-		t.Errorf("bad day: %d", code)
+	if code := e.do("GET", "/v1/dictation/today?day="+today, alice, nil, nil); code != 400 {
+		t.Errorf("no tz: %d", code)
 	}
 	// Premium: unlimited.
 	const pam = "dev:pam"
 	setPremium(t, e, pam)
 	for i := 1; i <= 7; i++ {
 		var r day
-		if code := e.do("POST", "/v1/dictation/done", pam, map[string]any{"day": today, "key": fmt.Sprintf("vid00000002:%d", i), "correct": 1, "total": 1}, &r); code != 200 || !r.Premium || r.Limit != 0 {
+		if code := e.do("POST", "/v1/dictation/done", pam, map[string]any{"day": today, "tz_offset": 0, "key": fmt.Sprintf("vid00000002:%d", i), "correct": 1, "total": 1}, &r); code != 200 || !r.Premium || r.Limit != 0 {
 			t.Fatalf("premium %d: %d %+v", i, code, r)
 		}
 	}
@@ -533,17 +544,78 @@ func TestDictationMerge(t *testing.T) {
 	must(t, err)
 	acct, err := e.st.UpsertUser(ctx, store.Identity{FirebaseUID: "a1", Provider: "google.com"})
 	must(t, err)
-	day := time.Now().UTC().Truncate(24 * time.Hour)
+	now := time.Now()
+	day := store.LocalDate(now, 420)
 	for i := range 3 {
-		_, err := e.st.RecordDictation(ctx, guest, day, fmt.Sprintf("vid00000001:%d", i), 1, 1, 5)
+		_, _, err := e.st.RecordDictation(ctx, guest, now, 420, time.Time{}, fmt.Sprintf("vid00000001:%d", i), 1, 1, 5)
 		must(t, err)
 	}
-	_, err = e.st.RecordDictation(ctx, acct, day, "vid00000001:0", 1, 1, 5)
+	_, _, err = e.st.RecordDictation(ctx, acct, now, 420, time.Time{}, "vid00000001:0", 1, 1, 5)
 	must(t, err)
 	must(t, e.st.MergeUsers(ctx, guest, acct))
 	n, err := e.st.DictationUsed(ctx, acct, day)
 	must(t, err)
 	if n != 3 {
 		t.Fatalf("after merge used = %d, want 3", n)
+	}
+}
+
+// One local day takes new sentences at any moment: the day comes from the learner's
+// stored UTC offset, which changes at most every 20 hours; a late (offline) completion
+// may still count on yesterday; a day after today counts as today.
+func TestDictationDayFromStoredOffset(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	u, err := e.st.UpsertUser(ctx, store.Identity{FirebaseUID: "tz1", Provider: "google.com"})
+	must(t, err)
+	d := func(s string) time.Time { t, _ := time.Parse(time.DateOnly, s); return t }
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC) // 03:00 on the 19th in Hanoi (UTC+7)
+	rec := func(at time.Time, off int, reported, key string) (string, int, error) {
+		var rd time.Time
+		if reported != "" {
+			rd = d(reported)
+		}
+		day, used, err := e.st.RecordDictation(ctx, u, at, off, rd, key, 1, 1, 5)
+		return day.Format(time.DateOnly), used, err
+	}
+	if day, used, err := rec(now, 420, "", "vid00000001:1"); err != nil || day != "2026-12-19" || used != 1 {
+		t.Fatalf("first: %s %d %v", day, used, err)
+	}
+	// An hour later the device says UTC-10 (the 18th there): the stored offset stands.
+	if day, _, err := rec(now.Add(time.Hour), -600, "", "vid00000001:2"); err != nil || day != "2026-12-19" {
+		t.Fatalf("offset switch adopted at once: %s %v", day, err)
+	}
+	if day, _, _ := e.st.DictationToday(ctx, u, now.Add(time.Hour), -600); day.Format(time.DateOnly) != "2026-12-19" {
+		t.Fatalf("today after a quick offset switch: %s", day)
+	}
+	// Tomorrow counts as today.
+	if day, used, err := rec(now.Add(time.Hour), 840, "2026-12-20", "vid00000001:3"); err != nil || day != "2026-12-19" || used != 3 {
+		t.Fatalf("tomorrow: %s %d %v", day, used, err)
+	}
+	// Yesterday (sent late) counts on yesterday; older days are refused.
+	if day, used, err := rec(now.Add(time.Hour), 420, "2026-12-18", "vid00000001:4"); err != nil || day != "2026-12-18" || used != 1 {
+		t.Fatalf("yesterday: %s %d %v", day, used, err)
+	}
+	if _, _, err := rec(now.Add(time.Hour), 420, "2026-12-17", "vid00000001:5"); !errors.Is(err, store.ErrDictationDay) {
+		t.Fatalf("two days ago: %v", err)
+	}
+	// Today fills up at the Free limit whatever day is claimed.
+	for i := 6; i <= 7; i++ {
+		must(t, func() error {
+			_, _, err := rec(now.Add(2*time.Hour), 420, "", fmt.Sprintf("vid00000001:%d", i))
+			return err
+		}())
+	}
+	if _, used, err := rec(now.Add(2*time.Hour), 420, "2026-12-20", "vid00000001:8"); !errors.Is(err, store.ErrDictationLimit) || used != 5 {
+		t.Fatalf("over the limit via tomorrow: %d %v", used, err)
+	}
+	// After 20 hours a new offset (travel) is adopted: still the (full) 19th at UTC-10.
+	later := now.Add(21 * time.Hour) // 17:00 UTC on the 19th = 07:00 on the 19th at UTC-10
+	if day, used, err := rec(later, -600, "", "vid00000002:1"); !errors.Is(err, store.ErrDictationLimit) || day != "2026-12-19" || used != 5 {
+		t.Fatalf("travel: %s %d %v", day, used, err)
+	}
+	// 12 hours later it is the 20th in Hanoi but still the 19th at the adopted UTC-10.
+	if day, _, _ := e.st.DictationToday(ctx, u, later.Add(12*time.Hour), 420); day.Format(time.DateOnly) != "2026-12-19" {
+		t.Fatalf("today in the new offset: %s", day)
 	}
 }
