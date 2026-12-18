@@ -135,3 +135,35 @@ func TestCutNoSplitInsideAdjectiveList(t *testing.T) {
 		t.Fatalf("got %+v", cues)
 	}
 }
+
+// Fast speech: a 69-character cue said in under 3 s still splits at the comma, as
+// long as each part lasts at least minPartDuration (one line for ~1 s reads better
+// than two lines for 2 s).
+func TestCutSplitsFastSpeechAtComma(t *testing.T) {
+	var words []Word
+	text := "Those things do help, but what I've realized over the last few months."
+	tm := 0.0
+	for _, w := range strings.Fields(text) {
+		words = append(words, Word{W: strings.Trim(w, ".,"), S: tm, E: tm + 0.19})
+		tm += 0.22
+	}
+	cues := Cut([]Segment{{Text: text, S: 0, E: tm}}, words)
+	if len(cues) < 2 || cues[0].Text != "Those things do help," {
+		t.Fatalf("got %+v", cues)
+	}
+	for _, c := range cues {
+		if len(c.Text) > oneLineChars {
+			t.Errorf("cue longer than one line: %q", c.Text)
+		}
+	}
+}
+
+// A break never comes right before "of" when a better one exists ("part | of").
+func TestCutAvoidsBreakBeforeOf(t *testing.T) {
+	segs, words := synth("Sumer occupied the southern part of modern Iraq in the region called Mesopotamia.")
+	for _, c := range Cut(segs, words) {
+		if strings.HasPrefix(c.Text, "of ") {
+			t.Fatalf("cue starts with of: %q", c.Text)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/events.dart';
+import '../../core/platform/browser_fullscreen.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
 
@@ -317,6 +318,33 @@ class PlayerSession extends ChangeNotifier {
 
   Future<void> seekBy(double delta) => seekTo(position + delta);
 
+  /// Web only: the iframe player has no fullscreen of its own there, so the player
+  /// screen lays the video out full-screen itself and asks the browser for real
+  /// fullscreen where the Fullscreen API exists (not on iPhone).
+  bool pseudoFullscreen = false;
+
+  void enterFullscreen() {
+    if (kIsWeb) {
+      if (pseudoFullscreen || _disposed) return;
+      pseudoFullscreen = true;
+      requestBrowserFullscreen();
+      notifyListeners();
+    } else {
+      controller.enterFullScreen();
+    }
+  }
+
+  void exitFullscreen() {
+    if (kIsWeb) {
+      if (!pseudoFullscreen || _disposed) return;
+      pseudoFullscreen = false;
+      exitBrowserFullscreen();
+      notifyListeners();
+    } else {
+      controller.exitFullScreen();
+    }
+  }
+
   Future<void> previousSentence() async {
     if (cues.isEmpty) return seekBy(-5);
     // Restart the current sentence if we are more than 1.5 s into it.
@@ -393,6 +421,7 @@ class PlayerSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (pseudoFullscreen) exitBrowserFullscreen();
     _saveTimer?.cancel();
     unawaited(saveProgress());
     _sub?.cancel();

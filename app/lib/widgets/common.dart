@@ -192,16 +192,7 @@ class VideoThumb extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(
-              imageUrl: video.thumbnailUrl,
-              fit: BoxFit.cover,
-              fadeInDuration: const Duration(milliseconds: 150),
-              placeholder: (_, _) => ColoredBox(color: p.surface),
-              errorWidget: (_, _, _) => ColoredBox(
-                color: p.surface,
-                child: Icon(Icons.image_not_supported_outlined, color: p.muted),
-              ),
-            ),
+            ThumbImage(videoId: video.id, url: video.thumbnailUrl, background: p.surface, errorIconColor: p.muted),
             Positioned(
               left: small ? 6 : 10,
               top: small ? 6 : 10,
@@ -307,6 +298,63 @@ class MessageView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A video thumbnail at the sharpest size YouTube has (the API's maxres/standard URL
+/// from the catalog), decoded at the size it is drawn so big files cost no extra
+/// memory. Falls back to hqdefault, which every video has, if the URL fails.
+class ThumbImage extends StatefulWidget {
+  const ThumbImage({super.key, required this.videoId, required this.url, this.background = Colors.black, this.errorIconColor});
+  final String videoId, url;
+  final Color background;
+  final Color? errorIconColor;
+
+  static String fallbackUrl(String videoId) => 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+
+  @override
+  State<ThumbImage> createState() => _ThumbImageState();
+}
+
+class _ThumbImageState extends State<ThumbImage> {
+  bool _fallback = false;
+
+  @override
+  void didUpdateWidget(ThumbImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url || old.videoId != widget.videoId) _fallback = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = widget.url.isEmpty ? ThumbImage.fallbackUrl(widget.videoId) : widget.url;
+    final url = _fallback ? ThumbImage.fallbackUrl(widget.videoId) : primary;
+    final canFallBack = !_fallback && url != ThumbImage.fallbackUrl(widget.videoId);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        final w = c.maxWidth.isFinite ? (c.maxWidth * dpr).round() : null;
+        return CachedNetworkImage(
+          key: ValueKey(url),
+          imageUrl: url,
+          fit: BoxFit.cover,
+          memCacheWidth: w,
+          fadeInDuration: const Duration(milliseconds: 150),
+          placeholder: (_, _) => ColoredBox(color: widget.background),
+          errorWidget: (_, _, _) {
+            if (canFallBack) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) setState(() => _fallback = true);
+              });
+            }
+            return ColoredBox(
+              color: widget.background,
+              child: canFallBack || widget.errorIconColor == null ? null : Icon(Icons.image_not_supported_outlined, color: widget.errorIconColor),
+            );
+          },
+        );
+      },
     );
   }
 }

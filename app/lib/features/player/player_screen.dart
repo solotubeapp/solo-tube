@@ -216,119 +216,137 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final cue = s.cue;
     final d = s.detail;
     final level = ref.watch(profileProvider.select((p) => p.level));
-    return Column(
-      children: [
-        Stack(
-          children: [
-            player,
-            Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
-          ],
-        ),
-        // Subtitle band below the video (portrait): EN on top, native below.
-        Container(
-          constraints: const BoxConstraints(minHeight: 100), // fits 2 EN + 2 native lines: no layout jump
-          width: double.infinity,
-          color: StColors.black,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          alignment: Alignment.center,
-          child: s.playerError != null
-              ? const Text(
-                  "YouTube can't play this video right now. Try another one.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: StColors.muted, fontSize: 13),
-                )
-              : s.subtitlesMissing
-              ? const Text('Subtitles for this video are being prepared.', style: TextStyle(color: StColors.muted, fontSize: 13))
-              : cue == null
-              ? const SizedBox.shrink()
-              : BilingualLine(
-                  en: cue.en,
-                  tr: cue.tr,
-                  showEn: prefs.showEn,
-                  showTr: prefs.showNative,
-                  onWord: _openWord,
-                  highlight: _lookupWord,
-                  scale: prefs.subSize,
-                ),
-        ),
-        _ProgressBar(session: s),
-        Expanded(
-          child: ColoredBox(
-            color: context.pal.bg,
-            child: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                  sliver: SliverToBoxAdapter(
-                    child: d == null
-                        ? const SizedBox(height: 80)
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(d.card.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35)),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  ChannelAvatar(channel: d.card.channel, size: 32),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(d.card.channel.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                                        ValueListenableBuilder<double>(
-                                          valueListenable: s.positionListenable,
-                                          builder: (context, pos, _) => Text(
-                                            '${formatDuration(pos)} / ${formatDuration(s.duration > 0 ? s.duration : d.card.durationSec)} · ${cefrOf(d.card.level)} · ${fitLabel(d.card.level, level)} for you',
-                                            style: TextStyle(fontSize: 12, color: context.pal.muted),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  _FollowButton(following: _following, onTap: _toggleFollow),
-                                ],
-                              ),
-                            ],
-                          ),
-                  ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-                  sliver: SliverToBoxAdapter(
-                    child: _ControlsRow(session: s, prefs: prefs, onSpeed: _pickSpeed),
-                  ),
-                ),
-                if (_transcriptOpen)
-                  SliverFillRemaining(
-                    hasScrollBody: true,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: TranscriptPanel(session: s, prefs: prefs, onClose: () => setState(() => _transcriptOpen = false), onWord: _openWord),
-                    ),
-                  )
-                else ...[
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: _TranscriptBar(
-                        count: s.cues.length,
-                        nativeLang: ref.watch(profileProvider).nativeLang,
-                        onTap: () => setState(() => _transcriptOpen = true),
-                      ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(16, 14, 16, 24 + MediaQuery.paddingOf(context).bottom),
-                    sliver: SliverToBoxAdapter(child: _UpNext(related: _related)),
-                  ),
-                ],
+    // Web fullscreen is laid out here (see PlayerSession.pseudoFullscreen). The player
+    // keeps the same place in the tree either way, so the iframe is never reloaded.
+    final fs = s.pseudoFullscreen;
+    return PopScope(
+      canPop: !fs,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) s.exitFullscreen();
+      },
+      child: Column(
+        children: [
+          SizedBox(
+            height: fs ? MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top : null,
+            child: Stack(
+              children: [
+                Center(child: player),
+                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
               ],
             ),
           ),
-        ),
-      ],
+          if (!fs) ..._below(context, prefs, cue, d, level),
+        ],
+      ),
     );
+  }
+
+  List<Widget> _below(BuildContext context, PlayerPrefs prefs, Cue? cue, VideoDetail? d, double level) {
+    return [
+      // Subtitle band below the video (portrait): EN on top, native below.
+      Container(
+        constraints: const BoxConstraints(minHeight: 100), // fits 2 EN + 2 native lines: no layout jump
+        width: double.infinity,
+        color: StColors.black,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        alignment: Alignment.center,
+        child: s.playerError != null
+            ? const Text(
+                "YouTube can't play this video right now. Try another one.",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: StColors.muted, fontSize: 13),
+              )
+            : s.subtitlesMissing
+            ? const Text('Subtitles for this video are being prepared.', style: TextStyle(color: StColors.muted, fontSize: 13))
+            : cue == null
+            ? const SizedBox.shrink()
+            : BilingualLine(
+                en: cue.en,
+                tr: cue.tr,
+                showEn: prefs.showEn,
+                showTr: prefs.showNative,
+                onWord: _openWord,
+                highlight: _lookupWord,
+                scale: prefs.subSize,
+              ),
+      ),
+      _ProgressBar(session: s),
+      Expanded(
+        child: ColoredBox(
+          color: context.pal.bg,
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: d == null
+                      ? const SizedBox(height: 80)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(d.card.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35)),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                ChannelAvatar(channel: d.card.channel, size: 32),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(d.card.channel.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                      ValueListenableBuilder<double>(
+                                        valueListenable: s.positionListenable,
+                                        builder: (context, pos, _) => Text(
+                                          '${formatDuration(pos)} / ${formatDuration(s.duration > 0 ? s.duration : d.card.durationSec)} · ${cefrOf(d.card.level)} · ${fitLabel(d.card.level, level)} for you',
+                                          style: TextStyle(fontSize: 12, color: context.pal.muted),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                _FollowButton(following: _following, onTap: _toggleFollow),
+                              ],
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: _ControlsRow(session: s, prefs: prefs, onSpeed: _pickSpeed),
+                ),
+              ),
+              if (_transcriptOpen)
+                SliverFillRemaining(
+                  hasScrollBody: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: TranscriptPanel(session: s, prefs: prefs, onClose: () => setState(() => _transcriptOpen = false), onWord: _openWord),
+                  ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: _TranscriptBar(
+                      count: s.cues.length,
+                      nativeLang: ref.watch(profileProvider).nativeLang,
+                      onTap: () => setState(() => _transcriptOpen = true),
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(16, 14, 16, 24 + MediaQuery.paddingOf(context).bottom),
+                  sliver: SliverToBoxAdapter(child: _UpNext(related: _related)),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ];
   }
 }
 
@@ -430,6 +448,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
           listenable: s,
           builder: (context, _) {
             final showControls = _controls || !s.playing;
+            final fullscreen = widget.fullscreen || s.pseudoFullscreen;
             return PointerInterceptor(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -445,9 +464,9 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
                       duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(ignoring: !showControls, child: widget.fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
+                      child: IgnorePointer(ignoring: !showControls, child: fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
                     ),
-                    if (widget.fullscreen && s.cue != null)
+                    if (fullscreen && s.cue != null)
                       Positioned(
                         left: 100,
                         right: 100,
@@ -490,7 +509,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
       Positioned(
         right: 8,
         top: 8,
-        child: _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: () => s.controller.enterFullScreen()),
+        child: _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
       Center(child: _PlayPause(session: s, size: 56)),
     ],
@@ -508,7 +527,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             top: 14,
             child: Row(
               children: [
-                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: () => s.controller.exitFullScreen()),
+                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1016,7 +1035,7 @@ class _YoutubeChromeMask extends StatelessWidget {
       return IgnorePointer(
         child: ColoredBox(
           color: Colors.black,
-          child: thumb.isEmpty ? null : Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+          child: ThumbImage(videoId: s.videoId, url: thumb),
         ),
       );
     }

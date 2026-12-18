@@ -1,12 +1,12 @@
 // Package segment cuts a word-timed transcript into subtitle cues.
 //
-// Rules (from the plan, "Cắt câu"): sentence first; a cue is at most 2 lines x 42
-// characters (84) and 1-5 seconds, and a cue longer than one line (TargetChars) is
-// split again wherever a natural break exists, because two long lines of EN plus
-// their translation are too much to read at once (Quoc, 2026-12-18); splits happen at the most natural point
-// (punctuation, pauses, before conjunctions) and never right after an article,
-// preposition or other word that binds to what follows. EN and translated tracks
-// share cue ids, so this cut is done once per video.
+// Rules (plan "Cắt câu", updated by Quoc 2026-12-18): sentence first; one line per
+// language (EN ~35-44 characters), cut at punctuation, before and/but/because/which
+// or at a pause, never inside a phrase or right after a word that binds to what
+// follows ("the | city", "part | of"); 1-7 seconds per cue; two lines only when a
+// fast speaker leaves no readable shorter cut. Each sentence is cut by dynamic
+// programming over all break points (cueCost + breakCost). EN and translated
+// tracks share cue ids, so this cut is done once per video.
 package segment
 
 import (
@@ -24,11 +24,15 @@ const (
 	TargetChars = 40
 	// minPartChars keeps a soft split from leaving a tiny fragment.
 	minPartChars = 12
-	// forceSplitChars: a cue this long is split even without a natural break, at
-	// the best grammatical point (never after an article, preposition, ...).
-	forceSplitChars = 44
-	MaxDuration     = 7.0
-	MinDuration     = 1.0
+	// oneLineChars is about what fits one line on a phone at the default size.
+	oneLineChars = 44
+	MaxDuration  = 7.0
+	MinDuration  = 1.0
+	// minPartDuration is how short a piece of a split cue may be. A fast speaker says
+	// a one-line cue in about 1 s; showing one line for 0.8-1 s reads better than two
+	// lines for 2 s (Quoc, 2026-12-18). Display time is still padded towards
+	// MinDuration when the next cue leaves room.
+	minPartDuration = 0.8
 	MaxCPS          = 17.0 // reading speed checked by QA, not enforced while cutting
 )
 
@@ -80,7 +84,9 @@ var (
 		"his", "her", "our", "their", "its", "this", "these", "those", "is", "are",
 		"was", "were", "be", "and", "or", "but", "i", "you", "we", "they", "it's",
 		"i'm", "very", "more", "most", "not", "just", "from", "by", "into", "like")
-	abbr = set("mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "u.s.", "e.g.", "i.e.", "etc.", "no.")
+	article  = set("a", "an", "the")
+	particle = set("out", "up", "off", "down", "away", "back")
+	abbr     = set("mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "u.s.", "e.g.", "i.e.", "etc.", "no.")
 
 	reNorm      = regexp.MustCompile(`[^a-z0-9']`)
 	reSentEnd   = regexp.MustCompile(`[.?!]["')\]]*$`)
@@ -243,103 +249,131 @@ func sentences(toks []token) [][]token {
 	return out
 }
 
-func splitScore(ts []token, i int) float64 {
-	left, right := text(ts[:i]), text(ts[i:])
+// breakCost is the cost of starting a new cue at ts[i]: low at punctuation, pauses
+// and clause starts, high inside a phrase, prohibitive right after a word that binds
+// to what follows ("the | southern part", "rose out of | the").
+func breakCost(ts []token, i int) float64 {
 	prev, next := ts[i-1].t, ts[i].t
-	sc := -math.Abs(float64(len(left)-len(right))) / 10.0
+	np := Norm(next)
+	c := 6.0 // every extra cue costs something: don't split for nothing
+	natural := false
 	if reSoftPunct.MatchString(prev) || strings.HasSuffix(prev, "--") || strings.HasSuffix(prev, "—") {
-		sc += 6
+		c -= 8
+		natural = true
+		if i >= 2 && article[Norm(ts[i-2].t)] {
+			c += 12 // a comma inside a list of adjectives: "a hot, | dry landscape"
+		}
 	}
-	if conj[Norm(next)] {
-		sc += 3
+	if conj[np] {
+		c -= 3
+		natural = true
 	}
-	if prep[Norm(next)] {
-		sc += 2 // "...the southern part | of modern Iraq"
+	if prep[np] {
+		c -= 1.5 // "...the southern part | of modern Iraq" style breaks before a phrase
 	}
-	if r := []rune(next); len(r) > 0 && r[0] >= 'A' && r[0] <= 'Z' && !reSoftPunct.MatchString(prev) && !strings.HasSuffix(prev, ".") {
-		sc -= 3 // likely inside a name: "modern | Iraq", "New | York"
+	if goodStart[np] {
+		c--
 	}
-	gap := ts[i].start - ts[i-1].end
-	sc += math.Min(math.Max(gap, 0), 1.0) * 6
+	if gap := ts[i].start - ts[i-1].end; gap > 0 {
+		c -= math.Min(gap, 1.0) * 6
+		if gap >= 0.35 {
+			natural = true
+		}
+	}
+	if r := []rune(next); len(r) > 0 && r[0] >= 'A' && r[0] <= 'Z' && !reSoftPunct.MatchString(prev) && !strings.HasSuffix(prev, ".") && np != "i" {
+		c += 4 // likely inside a name: "modern | Iraq", "New | York"
+	}
+	if np == "of" || particle[Norm(prev)] {
+		c += 4 // "the southern part | of", "rose out | of": both bind tightly
+	}
+	if !natural && !goodStart[np] {
+		c += 6 // mid-phrase
+	}
 	if badEnd[Norm(prev)] {
-		sc -= 6
+		c += 40
 	}
-	if i < 2 || len(ts)-i < 2 {
-		sc -= 8
+	return c
+}
+
+// cueCost scores one candidate cue. whole is true when the cue is the entire
+// sentence, which may be as short as it likes.
+func cueCost(n, chars int, dur float64, whole bool) float64 {
+	c := 0.0
+	switch {
+	case chars > MaxChars:
+		c += 1000 + float64(chars)
+	case chars > TargetChars:
+		c += float64(chars-TargetChars) * 0.6
+		if chars > oneLineChars {
+			c += 6 // wraps to a second line on a phone
+		}
 	}
-	return sc
+	if !whole {
+		// Each part keeps at least 3 words, so a comma inside a list of adjectives
+		// ("a hot, | dry landscape,") doesn't become a break.
+		if n < 3 {
+			c += 12
+		}
+		if chars < minPartChars {
+			c += 12
+		}
+		if dur < minPartDuration {
+			c += 15
+		}
+	}
+	if dur > MaxDuration {
+		c += 30 + (dur-MaxDuration)*10
+	}
+	return c
+}
+
+// split cuts one sentence into cues by dynamic programming over all break points:
+// the cheapest mix of short (one-line) cues and natural breaks wins. A sentence that
+// already fits one line and the time limit is left whole.
+func split(ts []token) [][]token {
+	n := len(ts)
+	if n < 2 {
+		return [][]token{ts}
+	}
+	// chars(a, b) = len(text(ts[a:b])) via prefix sums.
+	pre := make([]int, n+1)
+	for i, t := range ts {
+		pre[i+1] = pre[i] + len(t.t)
+	}
+	chars := func(a, b int) int { return pre[b] - pre[a] + (b - a - 1) }
+	dur := func(a, b int) float64 { return ts[b-1].end - ts[a].start }
+	if chars(0, n) <= TargetChars && dur(0, n) <= MaxDuration {
+		return [][]token{ts}
+	}
+	best := make([]float64, n+1)
+	from := make([]int, n+1)
+	for j := 1; j <= n; j++ {
+		best[j] = math.Inf(1)
+		for i := j - 1; i >= 0; i-- {
+			if chars(i, j) > 2*MaxChars && i < j-1 {
+				break // far past any acceptable cue; longer spans only cost more
+			}
+			c := best[i] + cueCost(j-i, chars(i, j), dur(i, j), i == 0 && j == n)
+			if i > 0 {
+				c += breakCost(ts, i)
+			}
+			if c < best[j] {
+				best[j], from[j] = c, i
+			}
+		}
+	}
+	var out [][]token
+	for j := n; j > 0; j = from[j] {
+		out = append(out, ts[from[j]:j])
+	}
+	for l, r := 0, len(out)-1; l < r; l, r = l+1, r-1 {
+		out[l], out[r] = out[r], out[l]
+	}
+	return out
 }
 
 func fits(ts []token) bool {
 	return len(text(ts)) <= MaxChars && ts[len(ts)-1].end-ts[0].start <= MaxDuration
-}
-
-// naturalBreak reports whether splitting before ts[i] falls on a real pause in the
-// speech or language: punctuation, a clause-starting conjunction or a silence.
-func naturalBreak(ts []token, i int) bool {
-	prev, next := ts[i-1].t, ts[i].t
-	if badEnd[Norm(prev)] {
-		return false
-	}
-	return reSoftPunct.MatchString(prev) || strings.HasSuffix(prev, "--") || strings.HasSuffix(prev, "—") ||
-		conj[Norm(next)] || ts[i].start-ts[i-1].end >= 0.35
-}
-
-// softSplit returns where to split a cue that fits the hard limits but is longer
-// than one line, or 0 when no natural break leaves two readable parts.
-func softSplit(ts []token) int {
-	if len(text(ts)) <= TargetChars {
-		return 0
-	}
-	best, bestScore := 0, math.Inf(-1)
-	for i := 1; i < len(ts); i++ {
-		left, right := ts[:i], ts[i:]
-		// Each part keeps at least 3 words, so a comma inside a list of adjectives
-		// ("a hot, | dry landscape,") doesn't become a break.
-		if len(left) < 3 || len(right) < 3 {
-			continue
-		}
-		if !naturalBreak(ts, i) || len(text(left)) < minPartChars || len(text(right)) < minPartChars ||
-			left[len(left)-1].end-left[0].start < MinDuration || right[len(right)-1].end-right[0].start < MinDuration {
-			continue
-		}
-		if s := splitScore(ts, i); s > bestScore {
-			best, bestScore = i, s
-		}
-	}
-	if best > 0 || len(text(ts)) < forceSplitChars {
-		return best
-	}
-	for i := 1; i < len(ts); i++ {
-		left, right := ts[:i], ts[i:]
-		if len(left) < 3 || len(right) < 3 || badEnd[Norm(ts[i-1].t)] || !goodStart[Norm(ts[i].t)] || len(text(left)) < minPartChars || len(text(right)) < minPartChars ||
-			left[len(left)-1].end-left[0].start < MinDuration || right[len(right)-1].end-right[0].start < MinDuration {
-			continue
-		}
-		if s := splitScore(ts, i); s > bestScore {
-			best, bestScore = i, s
-		}
-	}
-	return best
-}
-
-func split(ts []token) [][]token {
-	if len(ts) < 2 {
-		return [][]token{ts}
-	}
-	if fits(ts) {
-		if i := softSplit(ts); i > 0 {
-			return append(split(ts[:i]), split(ts[i:])...)
-		}
-		return [][]token{ts}
-	}
-	best, bestScore := 1, math.Inf(-1)
-	for i := 1; i < len(ts); i++ {
-		if s := splitScore(ts, i); s > bestScore {
-			best, bestScore = i, s
-		}
-	}
-	return append(split(ts[:best]), split(ts[best:])...)
 }
 
 func mergeShort(cues [][]token) [][]token {
@@ -348,7 +382,7 @@ func mergeShort(cues [][]token) [][]token {
 		if n := len(out); n > 0 {
 			p := out[n-1]
 			dur := p[len(p)-1].end - p[0].start
-			short := dur < MinDuration || len(text(p)) < minPartChars
+			short := dur < minPartDuration || len(text(p)) < minPartChars
 			// After a full stop we normally keep sentences apart, unless the previous cue is
 			// too short to read at all ("Yes." "No."): then two sentences share one cue.
 			tooShort := dur < MinDuration && c[0].start-p[len(p)-1].end < 1.0

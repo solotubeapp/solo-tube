@@ -96,8 +96,12 @@ type thumbs struct {
 	Maxres   struct{ URL string } `json:"maxres"`
 }
 
+// best is the sharpest thumbnail YouTube lists for the video: maxres (1280x720)
+// when it exists, else standard (640x480) or high (480x360). Cards are drawn up to
+// ~1200 px wide on 3x phones, so high alone looks soft; the app decodes at display
+// size, so a large file costs bandwidth once (cached) but no extra memory.
 func (t thumbs) best() string {
-	for _, u := range []string{t.High.URL, t.Medium.URL, t.Standard.URL, t.Maxres.URL, t.Default.URL} {
+	for _, u := range []string{t.Maxres.URL, t.Standard.URL, t.High.URL, t.Medium.URL, t.Default.URL} {
 		if u != "" {
 			return u
 		}
