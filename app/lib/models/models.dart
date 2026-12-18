@@ -132,9 +132,14 @@ class DictEntry {
     required this.tip,
     this.audioUs = '',
     this.audioUk = '',
+    // Wave 2 · pronunciation audio: slow takes of the US/UK recordings.
+    this.audioUsSlow = '',
+    this.audioUkSlow = '',
   });
 
   final String lemma, ipaUs, ipaUk, pos, meaning, definition, tip, audioUs, audioUk;
+  // Wave 2 · pronunciation audio.
+  final String audioUsSlow, audioUkSlow;
 
   factory DictEntry.fromJson(Map<String, dynamic> j) => DictEntry(
     lemma: j['lemma'] as String? ?? '',
@@ -146,6 +151,10 @@ class DictEntry {
     tip: j['tip'] as String? ?? '',
     audioUs: j['audio_us'] as String? ?? '',
     audioUk: j['audio_uk'] as String? ?? '',
+    // Wave 2 · pronunciation audio: older payloads carry no slow keys; the
+    // recordings follow the naming convention us.mp3 -> us-slow.mp3.
+    audioUsSlow: j['audio_us_slow'] as String? ?? slowAudioUrl(j['audio_us'] as String? ?? ''),
+    audioUkSlow: j['audio_uk_slow'] as String? ?? slowAudioUrl(j['audio_uk'] as String? ?? ''),
   );
 
   Map<String, dynamic> toJson() => {
@@ -158,7 +167,24 @@ class DictEntry {
     'tip': tip,
     'audio_us': audioUs,
     'audio_uk': audioUk,
+    // Wave 2 · pronunciation audio.
+    if (audioUsSlow.isNotEmpty) 'audio_us_slow': audioUsSlow,
+    if (audioUkSlow.isNotEmpty) 'audio_uk_slow': audioUkSlow,
   };
+}
+
+// Wave 2 · pronunciation audio --------------------------------------------------
+
+/// The slow take of a word recording, by the naming convention shared with the
+/// backend (`.../us.mp3` -> `.../us-slow.mp3`; query and fragment kept). Empty
+/// for anything that isn't an .mp3 recording.
+String slowAudioUrl(String url) {
+  if (url.isEmpty) return '';
+  final cut = url.indexOf(RegExp(r'[?#]'));
+  final path = cut < 0 ? url : url.substring(0, cut);
+  final rest = cut < 0 ? '' : url.substring(cut);
+  if (!path.endsWith('.mp3') || path.endsWith('-slow.mp3')) return '';
+  return '${path.substring(0, path.length - 4)}-slow.mp3$rest';
 }
 
 class UserProfile {

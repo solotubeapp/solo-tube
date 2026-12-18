@@ -31,6 +31,7 @@ class WordSheet extends ConsumerStatefulWidget {
 class _WordSheetState extends ConsumerState<WordSheet> {
   Voice _voice = Voice.us;
   late final Pronouncer _pronouncer;
+  DictEntry? _preloaded;
 
   @override
   void initState() {
@@ -107,7 +108,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   static bool _retryable(Object err) => err is! NotFoundException && _status(err) != 400 && _status(err) != 429;
 
   Widget _header(DictEntry? e, {bool loading = false}) {
-    final ipa = e == null ? '' : (_voice == Voice.uk && e.ipaUk.isNotEmpty ? e.ipaUk : e.ipaUs);
+    final ipa = e == null ? '' : (_pronouncer.accent == Voice.uk && e.ipaUk.isNotEmpty ? e.ipaUk : e.ipaUs);
     final sub = [if (ipa.isNotEmpty) ipa, if (e != null && e.pos.isNotEmpty) e.pos].join(' · ');
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,27 +142,16 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   }
 
   Widget _content(DictEntry e) {
+    if (!identical(_preloaded, e)) {
+      _preloaded = e;
+      _pronouncer.preload(e);
+    }
     final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(e),
-        if (e.tip.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(Icons.lightbulb_outline_rounded, size: 16, color: StColors.muted),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(e.tip, style: const TextStyle(fontSize: 13, height: 1.4, color: StColors.muted)),
-              ),
-            ],
-          ),
-        ],
+        if (e.tip.isNotEmpty) ...[const SizedBox(height: 8), PronunciationTip(e.tip)],
         const SizedBox(height: 12),
         Row(
           children: [
@@ -175,10 +165,10 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                 selected: _voice == v,
                 onTap: () {
                   setState(() => _voice = v);
-                  ref.read(pronouncerProvider).speak(e.lemma.isNotEmpty ? e.lemma : widget.word, v);
+                  _pronouncer.play(e.lemma.isNotEmpty ? e : _withLemma(e), v);
                 },
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
             ],
           ],
         ),
@@ -273,6 +263,20 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     );
   }
 
+  DictEntry _withLemma(DictEntry e) => DictEntry(
+    lemma: widget.word,
+    ipaUs: e.ipaUs,
+    ipaUk: e.ipaUk,
+    pos: e.pos,
+    meaning: e.meaning,
+    definition: e.definition,
+    tip: e.tip,
+    audioUs: e.audioUs,
+    audioUk: e.audioUk,
+    audioUsSlow: e.audioUsSlow,
+    audioUkSlow: e.audioUkSlow,
+  );
+
   Widget _sentence() {
     final s = widget.sentence;
     final i = s.toLowerCase().indexOf(widget.word.toLowerCase());
@@ -306,6 +310,7 @@ class _VoiceChip extends StatelessWidget {
     label: 'Play $label pronunciation',
     child: Material(
       color: selected ? StColors.raised2 : StColors.surface,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: selected ? StColors.text : StColors.border),
@@ -313,12 +318,13 @@ class _VoiceChip extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.volume_up_rounded, size: 16, color: selected ? StColors.green : StColors.text2),
+              Icon(Icons.volume_down_rounded, size: 16, color: selected ? StColors.green : StColors.text2),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -330,4 +336,55 @@ class _VoiceChip extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// The pronunciation tip under the IPA (Translate.png): a small bulb and the
+/// tip, with the stressed syllable written in capitals shown bold
+/// ("Nhấn âm 2: com-MUTE").
+class PronunciationTip extends StatelessWidget {
+  const PronunciationTip(this.tip, {super.key});
+  final String tip;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 2),
+        child: Icon(Icons.lightbulb_outline_rounded, size: 14, color: StColors.muted),
+      ),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text.rich(
+          TextSpan(
+            children: [
+              for (final (text, stressed) in splitStress(tip))
+                TextSpan(
+                  text: text,
+                  style: stressed ? const TextStyle(fontWeight: FontWeight.w700, color: StColors.text2) : null,
+                ),
+            ],
+          ),
+          style: const TextStyle(fontSize: 13, height: 1.4, color: StColors.muted),
+        ),
+      ),
+    ],
+  );
+}
+
+final _stressRun = RegExp(r"[A-Z]{2,}|(?<![\p{L}'])[A-Z](?=-)", unicode: true);
+
+/// Splits a tip into runs, marking the stressed syllables: runs of two or more
+/// capital Latin letters ("MUTE" in "com-MUTE"), or a single capital that is a
+/// whole syllable ("A" in "A-li").
+List<(String, bool)> splitStress(String tip) {
+  final out = <(String, bool)>[];
+  var at = 0;
+  for (final m in _stressRun.allMatches(tip)) {
+    if (m.start > at) out.add((tip.substring(at, m.start), false));
+    out.add((m[0]!, true));
+    at = m.end;
+  }
+  if (at < tip.length) out.add((tip.substring(at), false));
+  return out;
 }
