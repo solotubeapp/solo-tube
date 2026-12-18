@@ -73,6 +73,11 @@ func (s *Server) Router() http.Handler {
 			// Seasonal themes (wave 3, seasonal.go).
 			r.Get("/config/theme", s.getThemeConfig)
 			r.Get("/config/theme/{pack}/playlist", s.getThemePlaylist)
+			// Public catalog for the web site's SEO pages and sitemap (wave 4, seo.go).
+			r.Get("/public/videos/{id}", s.getPublicVideo)
+			r.Get("/public/channels/{id}", s.getPublicChannel)
+			r.Get("/public/topics/{slug}", s.getPublicTopic)
+			r.Get("/public/sitemap", s.getPublicSitemap)
 		})
 		// Email one-time code (no Firebase token yet).
 		r.Group(func(r chi.Router) {
