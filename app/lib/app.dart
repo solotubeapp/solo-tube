@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 // Search, channels & new-video notifications (wave 2)
@@ -27,26 +28,21 @@ import 'features/streak/streak_screen.dart';
 import 'features/words/words_screen.dart';
 import 'theme/app_theme.dart';
 
-const _public = ['/welcome', '/onboarding', '/signin'];
-
 final routerProvider = Provider<GoRouter>((ref) {
   final onboarded = ValueNotifier<bool>(ref.read(profileProvider).onboarded);
   ref.listen(profileProvider.select((p) => p.onboarded), (_, v) => onboarded.value = v);
   ref.onDispose(onboarded.dispose);
+  final gate = ref.read(onboardingGateProvider);
 
   return GoRouter(
     initialLocation: '/home',
     refreshListenable: onboarded,
     // An unknown link (old share link, typo) lands on Home instead of an error page.
     onException: (_, _, router) => router.go('/home'),
-    redirect: (context, state) {
-      final loc = state.matchedLocation;
-      final isPublic = _public.any(loc.startsWith);
-      if (!onboarded.value && !isPublic) return '/welcome';
-      if (onboarded.value && (loc == '/welcome' || loc.startsWith('/onboarding'))) return '/home';
-      return null;
-    },
+    redirect: (context, state) => gate.redirect(location: state.matchedLocation, uri: state.uri.toString(), onboarded: onboarded.value),
     routes: [
+      // The site root (path URLs on the web) is Home.
+      GoRoute(path: '/', redirect: (_, _) => '/home'),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen()),
       GoRoute(path: '/onboarding/language', builder: (_, _) => const LanguageScreen()),
       GoRoute(path: '/onboarding/level', builder: (_, _) => const LevelScreen()),
@@ -58,7 +54,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/settings/topics', builder: (_, _) => const TopicsScreen(editing: true)),
       // Dictation (wave 2): all sentences, or ?video=<id> for one video's.
-      GoRoute(path: '/dictation', builder: (_, s) => DictationScreen(videoId: s.uri.queryParameters['video'])),
+      GoRoute(
+        path: '/dictation',
+        builder: (_, s) => DictationScreen(videoId: s.uri.queryParameters['video']),
+      ),
       GoRoute(
         path: '/watch/:id',
         builder: (_, s) => PlayerScreen(
@@ -71,7 +70,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/flashcards', builder: (_, _) => const FlashcardScreen()),
       GoRoute(path: '/streak', builder: (_, _) => const StreakScreen()),
       // Search, channels & new-video notifications (wave 2)
-      GoRoute(path: '/search', builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? '')),
+      GoRoute(
+        path: '/search',
+        builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? ''),
+      ),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
       GoRoute(
         path: '/notifications/permission',

@@ -44,7 +44,15 @@ class ScreensRepo extends FakeRepo {
   Future<void> setChannelMuted(String channelId, bool muted) async => this.muted[channelId] = muted;
 }
 
-Future<(ProviderContainer, GoRouter)> pump(WidgetTester t, String location, ScreensRepo repo, {LocalStore? local, PushMessaging? push}) async {
+/// Opens [location] over Home, or as the first page ([link]: a shared link or a reload).
+Future<(ProviderContainer, GoRouter)> pump(
+  WidgetTester t,
+  String location,
+  ScreensRepo repo, {
+  LocalStore? local,
+  PushMessaging? push,
+  bool link = false,
+}) async {
   final store = local ?? await memoryStore();
   final c = ProviderContainer(
     overrides: [
@@ -58,13 +66,28 @@ Future<(ProviderContainer, GoRouter)> pump(WidgetTester t, String location, Scre
   final router = GoRouter(
     initialLocation: '/home',
     routes: [
-      GoRoute(path: '/home', builder: (_, _) => const Scaffold(body: Text('HOME'))),
-      GoRoute(path: '/search', builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? '')),
+      GoRoute(
+        path: '/home',
+        builder: (_, _) => const Scaffold(body: Text('HOME')),
+      ),
+      GoRoute(
+        path: '/search',
+        builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? ''),
+      ),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
-      GoRoute(path: '/notifications/permission', builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel'])),
+      GoRoute(
+        path: '/notifications/permission',
+        builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
+      ),
       GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
-      GoRoute(path: '/channel/:id', builder: (_, s) => ChannelScreen(channelId: s.pathParameters['id']!)),
-      GoRoute(path: '/watch/:id', builder: (_, s) => Scaffold(body: Text('WATCH ${s.pathParameters['id']}'))),
+      GoRoute(
+        path: '/channel/:id',
+        builder: (_, s) => ChannelScreen(channelId: s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/watch/:id',
+        builder: (_, s) => Scaffold(body: Text('WATCH ${s.pathParameters['id']}')),
+      ),
     ],
   );
   addTearDown(router.dispose);
@@ -74,7 +97,7 @@ Future<(ProviderContainer, GoRouter)> pump(WidgetTester t, String location, Scre
       child: MaterialApp.router(theme: buildTheme(Brightness.dark), routerConfig: router),
     ),
   );
-  router.push(location);
+  link ? router.go(location) : router.push(location);
   await t.pumpAndSettle();
   return (c, router);
 }
@@ -100,7 +123,9 @@ void main() {
               channels: const [ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', videoCount: 12, levelMin: 4, levelMax: 6)],
             )
           : const SearchResult();
-    final local = await memoryStore({'recent_searches': ['street food']});
+    final local = await memoryStore({
+      'recent_searches': ['street food'],
+    });
     await pump(t, '/search', repo, local: local);
 
     expect(find.text('Recent searches'), findsOneWidget);
@@ -119,6 +144,39 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('No videos found'), findsOneWidget);
     expect(find.text('Suggest a channel'), findsOneWidget);
+  });
+
+  testWidgets('search opened from a link: Back goes Home', (t) async {
+    await pump(t, '/search?q=walk', ScreensRepo(), link: true);
+    expect(find.byType(SearchScreen), findsOneWidget);
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('search: the hint matches Home; the Channels filter talks about channels; subtitle matches say so', (t) async {
+    final repo = ScreensRepo()
+      ..onSearch = (q, f, topic, cur) => f == SearchFilter.channels
+          ? const SearchResult()
+          : SearchResult(
+              videos: [
+                card('aaaaaaaaaaa', title: 'Life in Singapore'),
+                card('bbbbbbbbbbb', title: 'How to study'),
+              ],
+              spokenMatches: const {'bbbbbbbbbbb'},
+            );
+    await pump(t, '/search', repo);
+    expect(find.text('Search videos, channels or words'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'singapore');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    expect(find.text('Said in the video: “singapore”'), findsOneWidget, reason: 'only under the video found through its subtitles');
+    expect(t.getTopLeft(find.text('Said in the video: “singapore”')).dy, greaterThan(t.getTopLeft(find.text('How to study')).dy));
+    await t.tap(find.text('Channels'));
+    await t.pumpAndSettle();
+    expect(find.text('No channels found'), findsOneWidget);
+    expect(find.text('No videos found'), findsNothing);
   });
 
   testWidgets('search: following a channel from the results', (t) async {
@@ -160,7 +218,10 @@ void main() {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: MaterialApp(theme: buildTheme(Brightness.dark), home: const Scaffold(body: NotificationBell())),
+        child: MaterialApp(
+          theme: buildTheme(Brightness.dark),
+          home: const Scaffold(body: NotificationBell()),
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -200,6 +261,30 @@ void main() {
     expect(find.text('Alerts muted for City Diaries'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
+  });
+
+  testWidgets('channels you follow: long names and old videos wrap, then end in an ellipsis', (t) async {
+    final repo = ScreensRepo()
+      ..followed = [
+        ChannelSummary(
+          id: cityId,
+          title: 'CNBC International and Business Startup Stories Weekly',
+          thumbnailUrl: '',
+          videoCount: 3,
+          levelMin: 4,
+          levelMax: 6,
+          following: true,
+          topicId: 1,
+          latestVideoAt: DateTime.now().subtract(const Duration(days: 7 * 365)),
+        ),
+      ];
+    await pump(t, '/following', repo);
+    final meta = find.textContaining('Business & Startup');
+    final text = t.widget<Text>(meta);
+    expect(text.overflow, TextOverflow.ellipsis);
+    expect(text.data, endsWith('years ago'));
+    final name = t.widget<Text>(find.textContaining('CNBC International'));
+    expect((name.maxLines, name.overflow), (2, TextOverflow.ellipsis));
   });
 
   testWidgets('channels you follow: empty', (t) async {

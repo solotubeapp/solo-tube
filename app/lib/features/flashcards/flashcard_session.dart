@@ -36,8 +36,13 @@ class FlashcardSession {
   bool get finished => _queue.isEmpty;
   bool get canUndo => _history.isNotEmpty;
 
-  /// 1-based position for "4 of 12": cards finished so far + the one shown.
-  int get position => math.min(_done.length + 1, math.max(total, 1));
+  /// 1-based position for "4 of 12": cards answered so far + the one shown. Every
+  /// answer moves it on, "Study again" included.
+  int get position => _history.length + 1;
+
+  /// The "12" of "4 of 12": the cards of the session, plus one for every "Study
+  /// again" card that comes back.
+  int get steps => math.max(_history.length + _queue.length, 1);
 
   /// Distinct words answered "Got it" by the end.
   int get finishedCount => _done.length;

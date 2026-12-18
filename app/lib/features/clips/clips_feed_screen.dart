@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/events.dart';
+import '../../core/platform/web_url.dart';
 import '../../core/providers.dart';
+import '../../core/share_link.dart';
 import '../../models/clip.dart';
 import '../../models/models.dart';
 import '../../theme/app_theme.dart';
@@ -19,7 +21,7 @@ import 'clip_logic.dart';
 import 'clip_player.dart';
 import 'clip_view.dart';
 import 'clips_controller.dart';
-import 'share/web_share.dart';
+import '../../widgets/sheets.dart';
 
 const _clipsBg = Color(0xFF181818);
 
@@ -282,9 +284,8 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     });
     _applyPlayback();
     var replayed = false;
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
-      isScrollControlled: true,
       barrierColor: Colors.black.withValues(alpha: 0.55),
       builder: (_) => WordSheet(
         word: word,
@@ -311,35 +312,36 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
   Future<void> _pickSpeed(ClipPlayback pb) async {
     const rates = [0.5, 0.75, 1.0, 1.25];
     final current = ref.read(playerPrefsProvider).rate;
-    final r = await showModalBottomSheet<double>(
+    final r = await showAppSheet<double>(
       context: context,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: StColors.sheet,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(ctx).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Text(
-                'Playback speed',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
-              ),
-            ),
-            for (final r in rates)
-              ListTile(
-                title: Text(
-                  r == 1.0 ? 'Normal (1x)' : '${r}x',
-                  style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
+      // A Material (not a decorated box) so the rows' ink shows.
+      builder: (ctx) => Material(
+        color: StColors.sheet,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(ctx).bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  'Playback speed',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
                 ),
-                trailing: current == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
-                onTap: () => Navigator.pop(ctx, r),
               ),
-          ],
+              for (final r in rates)
+                ListTile(
+                  title: Text(
+                    r == 1.0 ? 'Normal (1x)' : '${r}x',
+                    style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
+                  ),
+                  trailing: current == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                  onTap: () => Navigator.pop(ctx, r),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -380,13 +382,11 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
 
   Future<void> _share(Clip clip) async {
     HapticFeedback.selectionClick();
-    final url = clipShareUrl(clip, pageUri());
+    final url = clipShareUrl(clip, appBaseUri());
     final text = '${clip.title.isNotEmpty ? clip.title : clip.video.title} · ${clip.channel.title}. Learn English with bilingual subtitles on Solo Tube.';
     _onClipEvent(clip, const ClipEvent('clip_share'), (_pool[clip.id]?.position.value ?? clip.startSec) - clip.startSec);
-    if (await webShare(title: 'Solo Tube', text: text, url: url)) return;
-    await Clipboard.setData(ClipboardData(text: '$text\n$url'));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+    final outcome = await shareLink(title: 'Solo Tube', text: text, url: url);
+    if (mounted) showShareOutcome(context, outcome);
   }
 
   void _watchFull(Clip clip) {
@@ -441,43 +441,46 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
 
     final actions = ClipActions(onWord: _openWord, onSpeed: _pickSpeed, onSave: _toggleSave, onShare: _share, onFollow: _toggleFollow, onWatchFull: _watchFull);
     final tail = s.hasMore || s.loading || s.error != null;
-    return Stack(
-      children: [
-        PageView.builder(
-          controller: _pages,
-          scrollDirection: Axis.vertical,
-          allowImplicitScrolling: true, // keeps the next page built: its player preloads
-          onPageChanged: _onPage,
-          itemCount: s.items.length + (tail ? 1 : 0),
-          itemBuilder: (context, i) {
-            if (i >= s.items.length) {
-              return s.error != null
-                  ? MessageView(icon: Icons.wifi_off_rounded, title: "Couldn't load more clips", action: 'Try again', onAction: _feed.loadMore)
-                  : const Center(child: CircularProgressIndicator(color: StColors.text, strokeWidth: 2.5));
-            }
-            final clip = s.items[i];
-            return ClipView(key: ValueKey(clip.id), clip: clip, playback: _pool[clip.id], actions: actions, highlight: i == _current ? _lookupWord : null);
-          },
-        ),
-        if (_hint && s.items.length > 1)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 132,
-            child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
+    return LayoutBuilder(
+      builder: (context, box) => Stack(
+        children: [
+          PageView.builder(
+            controller: _pages,
+            scrollDirection: Axis.vertical,
+            allowImplicitScrolling: true, // keeps the next page built: its player preloads
+            onPageChanged: _onPage,
+            itemCount: s.items.length + (tail ? 1 : 0),
+            itemBuilder: (context, i) {
+              if (i >= s.items.length) {
+                return s.error != null
+                    ? MessageView(icon: Icons.wifi_off_rounded, title: "Couldn't load more clips", action: 'Try again', onAction: _feed.loadMore)
+                    : const Center(child: CircularProgressIndicator(color: StColors.text, strokeWidth: 2.5));
+              }
+              final clip = s.items[i];
+              return ClipView(key: ValueKey(clip.id), clip: clip, playback: _pool[clip.id], actions: actions, highlight: i == _current ? _lookupWord : null);
+            },
           ),
-      ],
+          // Over the bottom of the video, clear of the subtitle and control rows.
+          if (_hint && s.items.length > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: box.maxWidth * 9 / 16 - _SwipeHint.height - 12,
+              child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
+            ),
+        ],
+      ),
     );
   }
 }
 
 /// The share link of a clip: the web app's player at the clip start when running in
-/// a browser, the YouTube video at that moment elsewhere.
-String clipShareUrl(Clip clip, Uri? page) {
+/// a browser ([base] is the app's address, its `<base href>`), the YouTube video at
+/// that moment elsewhere.
+String clipShareUrl(Clip clip, Uri? base, {bool web = kIsWeb}) {
   final t = clip.startSec.floor();
-  if (page != null && kIsWeb) {
-    final base = Uri(scheme: page.scheme, host: page.host, port: page.hasPort ? page.port : null, path: page.path);
-    return '$base#/watch/${clip.videoId}?t=$t';
+  if (base != null && web) {
+    return base.removeFragment().resolve('watch/${Uri.encodeComponent(clip.videoId)}?t=$t').toString();
   }
   return 'https://www.youtube.com/watch?v=${clip.videoId}&t=${t}s';
 }
@@ -486,6 +489,8 @@ String clipShareUrl(Clip clip, Uri? page) {
 class _SwipeHint extends StatefulWidget {
   const _SwipeHint({required this.onShown});
   final VoidCallback onShown;
+
+  static const height = 34.0;
 
   @override
   State<_SwipeHint> createState() => _SwipeHintState();
@@ -512,7 +517,8 @@ class _SwipeHintState extends State<_SwipeHint> with SingleTickerProviderStateMi
       animation: _a,
       builder: (context, child) => Transform.translate(offset: Offset(0, -6 * Curves.easeInOut.transform(_a.value)), child: child),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        height: _SwipeHint.height,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(999)),
         child: const Row(
           mainAxisSize: MainAxisSize.min,

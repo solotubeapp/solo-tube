@@ -9,6 +9,7 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../channels/channel_widgets.dart';
 import 'search_controller.dart';
+import '../../widgets/nav.dart';
 
 /// Search (design: Search, SearchEmpty). Typeahead while typing, results with filters,
 /// recent searches and topics to browse.
@@ -43,7 +44,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   SearchQueryController get _ctrl => ref.read(searchControllerProvider.notifier);
 
   void _setText(String v) {
-    _text.value = TextEditingValue(text: v, selection: TextSelection.collapsed(offset: v.length));
+    _text.value = TextEditingValue(
+      text: v,
+      selection: TextSelection.collapsed(offset: v.length),
+    );
   }
 
   Future<void> _submit(String q) async {
@@ -78,9 +82,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               },
             ),
             Expanded(
-              child: typing
-                  ? _Suggestions(input: s.input, suggestions: s.suggestions, onSearch: _submit)
-                  : _Body(state: s, onSearch: _submit),
+              child: typing ? _Suggestions(input: s.input, suggestions: s.suggestions, onSearch: _submit) : _Body(state: s, onSearch: _submit),
             ),
           ],
         ),
@@ -111,11 +113,7 @@ class _SearchHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(6, 10, 16, 0),
       child: Row(
         children: [
-          IconButton(
-            onPressed: () => context.pop(),
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-            tooltip: 'Back',
-          ),
+          IconButton(onPressed: () => popOrGo(context, '/home'), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20), tooltip: 'Back'),
           Expanded(
             child: Container(
               height: 44,
@@ -137,7 +135,7 @@ class _SearchHeader extends StatelessWidget {
                         isCollapsed: true,
                         border: InputBorder.none,
                         counterText: '',
-                        hintText: 'Search videos and channels',
+                        hintText: 'Search videos, channels or words',
                         hintStyle: TextStyle(color: p.muted, fontSize: 16),
                       ),
                       onChanged: onChanged,
@@ -222,7 +220,9 @@ class _Body extends ConsumerWidget {
       return Column(
         children: [
           if (showFilters) _Filters(state: s),
-          Expanded(child: _NoResults(onSuggest: () => showSuggestChannelSheet(context, ref))),
+          Expanded(
+            child: _NoResults(channels: s.filter == SearchFilter.channels, onSuggest: () => showSuggestChannelSheet(context, ref)),
+          ),
         ],
       );
     }
@@ -236,10 +236,17 @@ class _Body extends ConsumerWidget {
       );
     }
     final p = context.pal;
-    final recent = [for (final q in s.recent) if (q.toLowerCase() != s.query.toLowerCase()) q];
+    final recent = [
+      for (final q in s.recent)
+        if (q.toLowerCase() != s.query.toLowerCase()) q,
+    ];
     final children = <Widget>[
       if (showFilters) _Filters(state: s),
-      if (s.loading) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+      if (s.loading)
+        const Padding(
+          padding: EdgeInsets.all(40),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
       if (r != null) ...[
         if (r.matchedAnyWord)
           Padding(
@@ -249,20 +256,30 @@ class _Body extends ConsumerWidget {
         for (final c in r.channels)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: ChannelResultCard(channel: c, onFollowChanged: (v) => ctrl.patchChannel(c.id, following: v)),
+            child: ChannelResultCard(
+              channel: c,
+              onFollowChanged: (v) => ctrl.patchChannel(c.id, following: v),
+            ),
           ),
         for (final v in r.videos)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: VideoRow(video: v),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VideoRow(video: v),
+                if (r.spokenMatches.contains(v.id)) _SpokenHint(query: s.query),
+              ],
+            ),
           ),
-        if (s.loadingMore) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+        if (s.loadingMore)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
       ],
       // Short result lists are followed by other recent searches and topics (design: Search).
-      if (!s.loading && (r == null || r.videos.length < 6)) ...[
-        if (recent.isNotEmpty) _Recent(recent: recent, onSearch: onSearch),
-        _Topics(selected: s.topic),
-      ],
+      if (!s.loading && (r == null || r.videos.length < 6)) ...[if (recent.isNotEmpty) _Recent(recent: recent, onSearch: onSearch), _Topics(selected: s.topic)],
       const SizedBox(height: 32),
     ];
     return NotificationListener<ScrollNotification>(
@@ -494,10 +511,41 @@ class HomeSearchBar extends StatelessWidget {
   }
 }
 
+/// Under a video found only through its subtitles: why it is in the results.
+class _SpokenHint extends StatelessWidget {
+  const _SpokenHint({required this.query});
+  final String query;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.only(left: 162, top: 4),
+      child: Row(
+        children: [
+          Icon(Icons.closed_caption_outlined, size: 14, color: p.muted),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              'Said in the video: “${query.trim()}”',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: p.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Empty results (design: SearchEmpty): the action button sizes to its label.
 class _NoResults extends StatelessWidget {
-  const _NoResults({required this.onSuggest});
+  const _NoResults({required this.onSuggest, this.channels = false});
   final VoidCallback onSuggest;
+
+  /// The Channels filter is on: the message talks about channels.
+  final bool channels;
 
   @override
   Widget build(BuildContext context) {
@@ -515,14 +563,16 @@ class _NoResults extends StatelessWidget {
               child: Icon(Icons.search_rounded, color: p.muted, size: 32),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'No videos found',
+            Text(
+              channels ? 'No channels found' : 'No videos found',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
             Text(
-              'Try a different word, or check the spelling. You can also suggest a channel for us to add.',
+              channels
+                  ? 'Try a different name, or check the spelling. You can also suggest a channel for us to add.'
+                  : 'Try a different word, or check the spelling. You can also suggest a channel for us to add.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
             ),

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import 'auth/auth_service.dart';
 import 'auth/firebase_auth_service.dart';
 import 'auth/local_auth.dart';
 import 'core/config.dart';
+import 'core/platform/web_url.dart';
 import 'core/providers.dart';
 import 'core/streak.dart';
 import 'data/api_repository.dart';
@@ -25,6 +27,10 @@ import 'features/notifications/push_messaging.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
+  // Web: real paths (/words, /channel/xyz) instead of /#/words; hosting serves
+  // index.html for every path. Old hash links are rewritten before the router starts.
+  redirectLegacyHashUrl();
+  usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
   final local = await LocalStore.open();
   // Streak (wave 2): watch time is counted when the player's progress is saved.

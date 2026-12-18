@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:solo_tube/core/pos.dart';
 import 'package:solo_tube/core/words.dart';
+import 'package:solo_tube/features/words/word_detail_sheet.dart';
 import 'package:solo_tube/features/words/word_limit_sheet.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/widgets/common.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
@@ -128,6 +131,50 @@ void main() {
     await tester.tap(find.byTooltip('Export to PDF (Premium)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Export to PDF is part of Premium'), findsOneWidget);
+  });
+
+  testWidgets('sheets from the Words tab cover the tab bar and are opaque', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    final screen = tester.getSize(find.byType(MaterialApp));
+
+    // Word detail sheet: on the root navigator, down to the bottom edge (over the nav).
+    await tester.tap(find.text('commute n.', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(WordDetailSheet)).bottom, screen.height);
+    expect(tester.getRect(find.text('Watch this moment')).bottom, lessThan(screen.height - 16));
+    // The tab bar is under the barrier now: a tap there closes the sheet, it does not switch tabs.
+    await tester.tapAt(Offset(screen.width * 0.875, 20));
+    await tester.pumpAndSettle();
+    expect(find.byType(WordDetailSheet), findsNothing);
+
+    // Premium placeholder: a real sheet surface (not text over the screen) with the white pill.
+    await tester.tap(find.byTooltip('Export to PDF (Premium)'));
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(const ValueKey('premium-sheet'));
+    expect(tester.getRect(sheet).bottom, screen.height);
+    final box = tester.widget<Container>(find.descendant(of: sheet, matching: find.byType(Container)).first);
+    final color = (box.decoration! as BoxDecoration).color!;
+    expect(color.a, 1.0, reason: 'opaque background');
+    expect(find.descendant(of: sheet, matching: find.byType(PrimaryButton)), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+  });
+
+  test('part-of-speech labels are short everywhere, lists included', () {
+    expect(shortPos('noun'), 'n.');
+    expect(shortPos('Adjective'), 'adj.');
+    expect(shortPos('preposition, adverb'), 'prep., adv.');
+    expect(shortPos('noun, verb, adjective'), 'n., v., adj.');
+    expect(shortPos('noun/verb'), 'n., v.');
+    expect(shortPos('phrasal verb'), 'phr. v.');
+    expect(shortPos('suffix'), 'suffix');
+    expect(shortPos(''), '');
+  });
+
+  testWidgets('one word due: the tab says "1 word due"', (tester) async {
+    await pumpApp(tester, now: now, words: sample().take(1).toList());
+    expect(find.bySemanticsLabel('Words, 1 word due'), findsOneWidget);
   });
 
   testWidgets('light mode renders', (tester) async {

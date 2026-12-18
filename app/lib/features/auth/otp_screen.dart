@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/colors.dart';
@@ -8,6 +7,7 @@ import '../../auth/auth_service.dart';
 import '../../core/providers.dart';
 import '../../widgets/common.dart';
 import 'sign_in_screen.dart';
+import '../../widgets/nav.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
   const OtpScreen({super.key, required this.email});
@@ -69,7 +69,11 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
                   offset: const Offset(-10, 0),
-                  child: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20), tooltip: 'Back'),
+                  child: IconButton(
+                    onPressed: () => popOrGo(context, '/signin'),
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                    tooltip: 'Back',
+                  ),
                 ),
               ),
               const SizedBox(height: 16),

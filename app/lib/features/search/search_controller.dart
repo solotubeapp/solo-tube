@@ -174,6 +174,7 @@ class SearchQueryController extends Notifier<SearchState> {
           channels: [...r.channels, ...more.channels.where((c) => !r.channels.any((x) => x.id == c.id))],
           nextCursor: more.nextCursor,
           matchedAnyWord: r.matchedAnyWord,
+          spokenMatches: {...r.spokenMatches, ...more.spokenMatches},
         ),
       );
     } catch (_) {
@@ -191,6 +192,7 @@ class SearchQueryController extends Notifier<SearchState> {
         channels: [for (final c in r.channels) c.id == id ? c.copyWith(following: following) : c],
         nextCursor: r.nextCursor,
         matchedAnyWord: r.matchedAnyWord,
+        spokenMatches: r.spokenMatches,
       ),
     );
   }

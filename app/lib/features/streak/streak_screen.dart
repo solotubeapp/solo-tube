@@ -2,8 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
+import '../../core/share_link.dart';
 import '../../core/streak.dart';
 import '../../core/words.dart';
 import '../../theme/colors.dart';
@@ -60,65 +60,68 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(color: dark ? const Color(0xFF2A1F0E) : const Color(0xFFFFF4DC), borderRadius: BorderRadius.circular(22)),
-                    child: Column(
+              // The action sits at the bottom when everything fits, and after the
+              // calendar (never over it) on a short screen.
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                    sliver: SliverList.list(
                       children: [
-                        Icon(Icons.local_fire_department_outlined, size: 44, color: dark ? StColors.gold : const Color(0xFFB7791F)),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${s.current}',
-                          key: const ValueKey('streak-count'),
-                          style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w800),
+                        Container(
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(color: dark ? const Color(0xFF2A1F0E) : const Color(0xFFFFF4DC), borderRadius: BorderRadius.circular(22)),
+                          child: Column(
+                            children: [
+                              Icon(Icons.local_fire_department_outlined, size: 44, color: dark ? StColors.gold : const Color(0xFFB7791F)),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${s.current}',
+                                key: const ValueKey('streak-count'),
+                                style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text('day streak', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 10),
+                              Text(
+                                s.todayActive || s.current == 0
+                                    ? 'Watch a video or review your words each day to keep it going.'
+                                    : 'Watch a video or review your words today to keep it going.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, height: 1.45, color: dark ? const Color(0xFFE8C9A0) : const Color(0xFF8A6A00)),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 6),
-                        const Text('day streak', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 10),
-                        Text(
-                          s.todayActive || s.current == 0
-                              ? 'Watch a video or review your words each day to keep it going.'
-                              : 'Watch a video or review your words today to keep it going.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 13, height: 1.45, color: dark ? const Color(0xFFE8C9A0) : const Color(0xFF8A6A00)),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            _Tile(label: 'Best streak', value: '${s.best} ${s.best == 1 ? 'day' : 'days'}'),
+                            const SizedBox(width: 10),
+                            _Tile(label: 'This month', value: '$inMonth of ${now.day} days'),
+                          ],
                         ),
+                        const SizedBox(height: 16),
+                        MonthCalendar(now: now, active: st.days),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      _Tile(label: 'Best streak', value: '${s.best} ${s.best == 1 ? 'day' : 'days'}'),
-                      const SizedBox(width: 10),
-                      _Tile(label: 'This month', value: '$inMonth of ${now.day} days'),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  MonthCalendar(now: now, active: st.days),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Builder(
-                builder: (context) => SizedBox(
-                  height: 54,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _share(context, s.current),
-                    icon: const Icon(Icons.ios_share_rounded, size: 20),
-                    label: const Text('Share my streak'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: p.surface,
-                      foregroundColor: p.text,
-                      side: BorderSide(color: p.border),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: Builder(
+                          // Nothing to brag about at 0 days: the action starts a streak instead.
+                          builder: (context) => s.current > 0
+                              ? _BottomAction(icon: Icons.ios_share_rounded, label: 'Share my streak', onPressed: () => _share(context, s.current))
+                              : _BottomAction(icon: Icons.play_arrow_rounded, label: 'Watch a video', onPressed: () => context.go('/home')),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ],
@@ -130,19 +133,40 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
   Future<void> _share(BuildContext context, int days) async {
     HapticFeedback.lightImpact();
     final box = context.findRenderObject() as RenderBox?;
-    try {
-      await SharePlus.instance.share(
-        ShareParams(
-          text: streakShareText(days),
-          subject: 'My Solo Tube streak',
-          sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+    final outcome = await shareLink(
+      title: 'My Solo Tube streak',
+      text: streakShareText(days),
+      origin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+    );
+    if (context.mounted) showShareOutcome(context, outcome);
+  }
+}
+
+class _BottomAction extends StatelessWidget {
+  const _BottomAction({required this.icon, required this.label, required this.onPressed});
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return SizedBox(
+      height: 54,
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 20),
+        label: Text(label),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: p.surface,
+          foregroundColor: p.text,
+          side: BorderSide(color: p.border),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
         ),
-      );
-    } catch (_) {
-      // No share sheet (desktop browser): copy the text instead.
-      await Clipboard.setData(ClipboardData(text: streakShareText(days)));
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
-    }
+      ),
+    );
   }
 }
 
@@ -174,7 +198,8 @@ class _Tile extends StatelessWidget {
   }
 }
 
-/// This month's days in rows of seven; active days in gold, today outlined.
+/// This month's days in rows of seven, up to the row with today; active days in
+/// gold, today outlined.
 class MonthCalendar extends StatelessWidget {
   const MonthCalendar({super.key, required this.now, required this.active});
   final DateTime now;
@@ -224,7 +249,8 @@ class MonthCalendar extends StatelessWidget {
             padding: const EdgeInsets.only(left: 3, bottom: 12),
             child: Text(_months[now.month - 1], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           ),
-          for (var row = 0; row * 7 < daysInMonth; row++)
+          // Rows of seven up to the one with today (later rows are all future days).
+          for (var row = 0; row * 7 < daysInMonth && row * 7 < now.day; row++)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(

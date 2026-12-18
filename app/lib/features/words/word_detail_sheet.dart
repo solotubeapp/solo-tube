@@ -7,13 +7,12 @@ import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../translate/pronouncer.dart';
+import '../../widgets/sheets.dart';
 
 /// A saved word: meaning, IPA, the sentence it was saved from and the way back to
 /// that moment in the video.
-Future<void> showWordDetailSheet(BuildContext context, SavedWord word) => showModalBottomSheet<void>(
+Future<void> showWordDetailSheet(BuildContext context, SavedWord word) => showAppSheet<void>(
   context: context,
-  isScrollControlled: true,
-  backgroundColor: Colors.transparent,
   builder: (_) => WordDetailSheet(word: word),
 );
 

@@ -53,6 +53,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     final lang = ref.watch(profileProvider.select((p) => p.nativeLang));
     final entry = ref.watch(_lookupProvider((widget.word, lang)));
     final mq = MediaQuery.of(context);
+    final e = entry.value;
     return Container(
       constraints: BoxConstraints(maxHeight: mq.size.height * 0.62),
       decoration: const BoxDecoration(
@@ -60,38 +61,46 @@ class _WordSheetState extends ConsumerState<WordSheet> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         border: Border(top: BorderSide(color: StColors.border)),
       ),
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 10, 20, 24 + mq.padding.bottom),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 14),
+            child: Center(
               child: Container(
                 width: 40,
                 height: 5,
                 decoration: BoxDecoration(color: const Color(0xFF5A5A5A), borderRadius: BorderRadius.circular(3)),
               ),
             ),
-            const SizedBox(height: 14),
-            entry.when(
-              data: (e) => _content(e),
-              loading: () => _header(null, loading: true),
-              error: (err, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _header(null),
-                  const SizedBox(height: 16),
-                  Text(_errorText(err), style: const TextStyle(fontSize: 14, color: StColors.muted)),
-                  if (_retryable(err))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: SecondaryButton(label: 'Try again', onPressed: () => ref.invalidate(_lookupProvider((widget.word, lang)))),
-                    ),
-                ],
+          ),
+          // The details scroll; Save word and AI explain stay pinned below them, so
+          // they are on screen without scrolling even on a short phone browser.
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, e == null ? 24 + mq.padding.bottom : 14),
+              child: entry.when(
+                data: (e) => _content(e),
+                loading: () => _header(null, loading: true),
+                error: (err, _) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _header(null),
+                    const SizedBox(height: 16),
+                    Text(_errorText(err), style: const TextStyle(fontSize: 14, color: StColors.muted)),
+                    if (_retryable(err))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: SecondaryButton(label: 'Try again', onPressed: () => ref.invalidate(_lookupProvider((widget.word, lang)))),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+          if (e != null) Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + mq.padding.bottom), child: _actions(e)),
+        ],
       ),
     );
   }
@@ -148,7 +157,6 @@ class _WordSheetState extends ConsumerState<WordSheet> {
       _preloaded = e;
       _pronouncer.preload(e);
     }
-    final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -237,46 +245,51 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        // Save word + AI explain (wave 2) side by side.
-        Row(
-          children: [
-            Expanded(
-              child: SizedBox(
-                height: 52,
-                child: FilledButton.icon(
-                  onPressed: () async {
-                    HapticFeedback.mediumImpact();
-                    final wasSaved = saved;
-                    final result = await ref
-                        .read(savedWordsProvider.notifier)
-                        .toggle(
-                          SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()),
-                        );
-                    if (result == SaveResult.limitReached) {
-                      if (mounted) await showWordLimitSheet(context); // wave 2: Free list is full
-                      return;
-                    }
-                    ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
-                    if (!wasSaved && mounted) await showGuestPrompt(context, ref);
-                  },
-                  icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
-                  label: Text(saved ? 'Saved' : 'Save word'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: saved ? StColors.raised2 : StColors.text,
-                    foregroundColor: saved ? StColors.green : StColors.bg,
-                    side: const BorderSide(color: StColors.text),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-                  ),
-                ),
+      ],
+    );
+  }
+
+  /// Save word + AI explain (wave 2) side by side. Save word sizes to its label;
+  /// AI explain takes the rest, so its label and badge fit on a 360 pt phone.
+  Widget _actions(DictEntry e) {
+    final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
+    return Row(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 128),
+          child: SizedBox(
+            height: 52,
+            child: FilledButton.icon(
+              key: const ValueKey('save-word-button'),
+              onPressed: () async {
+                HapticFeedback.mediumImpact();
+                final wasSaved = saved;
+                final result = await ref
+                    .read(savedWordsProvider.notifier)
+                    .toggle(SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()));
+                if (result == SaveResult.limitReached) {
+                  if (mounted) await showWordLimitSheet(context); // wave 2: Free list is full
+                  return;
+                }
+                ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
+                if (!wasSaved && mounted) await showGuestPrompt(context, ref);
+              },
+              icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
+              label: Text(saved ? 'Saved' : 'Save word'),
+              style: FilledButton.styleFrom(
+                backgroundColor: saved ? StColors.raised2 : StColors.text,
+                foregroundColor: saved ? StColors.green : StColors.bg,
+                side: const BorderSide(color: StColors.text),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: AiExplainButton(videoId: widget.videoId, at: widget.at, sentence: widget.sentence, focus: widget.word),
-            ),
-          ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: AiExplainButton(videoId: widget.videoId, at: widget.at, sentence: widget.sentence, focus: widget.word),
         ),
       ],
     );

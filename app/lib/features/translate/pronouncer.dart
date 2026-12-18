@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../core/platform/web_url.dart';
 import '../../core/providers.dart';
 import '../../models/models.dart';
 
@@ -144,14 +145,14 @@ class Pronouncer {
 
 /// Resolves an entry's audio URL. Absolute http(s) URLs are used as they are;
 /// relative ones (the static snapshot's `data/audio/...`) resolve against
-/// [base], which defaults to the page URL on the web. Returns null when there
+/// [base], which defaults to the app's base address on the web. Returns null when there
 /// is no usable URL.
 Uri? resolveAudioUrl(String raw, {Uri? base}) {
   if (raw.isEmpty) return null;
   final u = Uri.tryParse(raw);
   if (u == null) return null;
   if (u.hasScheme) return u.isScheme('http') || u.isScheme('https') ? u : null;
-  final b = base ?? (kIsWeb ? Uri.base : null);
+  final b = base ?? (kIsWeb ? appBaseUri() : null); // the app's <base href>, not the page (/channel/x)
   if (b == null) return null;
   final r = b.resolveUri(u);
   return r.isScheme('http') || r.isScheme('https') ? r : null;

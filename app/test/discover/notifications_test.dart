@@ -157,6 +157,28 @@ void main() {
       expect(c.read(followControllerProvider).isFollowing('UCaaaaaaaaaaaaaaaaaaaaaa'), isTrue);
     });
 
+    test('follows from the player or a clip look the channel name up for the sample alert', () async {
+      final repo = _NamedRepo();
+      final c = discoverContainer(await memoryStore(), repo, push: FakePush());
+      addTearDown(c.dispose);
+      final opened = <String>[];
+      c.read(followControllerProvider.notifier).open = opened.add;
+      await repo.setFollow('UCaaaaaaaaaaaaaaaaaaaaaa', true);
+      await settle();
+      expect(opened, ['/notifications/permission?channel=Rail+Stories']);
+    });
+
+    test('a follow refreshes the bell badge', () async {
+      final (repo, _, _, c) = await setup(prefs: {'notif_permission_asked': true});
+      c.read(followControllerProvider);
+      await settle();
+      expect(c.read(unreadCountProvider), 0);
+      repo.unread = 2; // the followed channel's new videos
+      await c.read(followControllerProvider.notifier).setFollow('UCaaaaaaaaaaaaaaaaaaaaaa', true);
+      await settle();
+      expect(c.read(unreadCountProvider), 2);
+    });
+
     test('unfollowing never asks', () async {
       final (_, _, opened, c) = await setup();
       await c.read(followControllerProvider.notifier).setFollow('UCaaaaaaaaaaaaaaaaaaaaaa', false);
@@ -316,4 +338,9 @@ void main() {
 class _FailingRepo extends FakeRepo {
   @override
   Future<void> setFollow(String channelId, bool follow) async => throw Exception('offline');
+}
+
+class _NamedRepo extends FakeRepo {
+  @override
+  Future<ChannelSummary> channel(String id) async => ChannelSummary(id: id, title: 'Rail Stories', thumbnailUrl: '', videoCount: 3, levelMin: 4, levelMax: 6);
 }

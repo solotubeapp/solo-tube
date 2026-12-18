@@ -134,7 +134,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                           const Text('Flashcards', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                           if (_session.total > 0 && !finished)
                             Text(
-                              '${_session.position} of ${_session.total}${_session.practice ? ' · practice' : ''}',
+                              '${math.min(_session.position, _session.steps)} of ${_session.steps}${_session.practice ? ' · practice' : ''}',
                               style: TextStyle(fontSize: 12, color: p.muted),
                             ),
                         ],
@@ -532,15 +532,15 @@ class _PosChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    // A small pill that hugs its label (no alignment: it would fill the card width).
     return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      key: const ValueKey('pos-chip'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: p.border),
       ),
-      alignment: Alignment.center,
-      child: Text(pos, style: TextStyle(fontSize: 13, color: p.text2)),
+      child: Text(pos, style: TextStyle(fontSize: 13, height: 1.2, color: p.text2)),
     );
   }
 }

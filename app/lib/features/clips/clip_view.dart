@@ -75,6 +75,7 @@ class ClipView extends ConsumerWidget {
                             showTr: prefs.showNative,
                             savedWords: saved,
                             highlight: highlight,
+                            scale: prefs.subSize,
                             onWord: (w, cue) => actions.onWord(clip, w, cue),
                           );
                         },
@@ -377,24 +378,32 @@ class _ClipInfo extends ConsumerWidget {
           children: [
             ChannelAvatar(channel: clip.channel, size: 32),
             const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                clip.channel.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: StColors.text),
+            // The name takes all the room the level chip and Follow leave (a Flexible
+            // next to a Spacer would only get half of it).
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      clip.channel.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: StColors.text),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(6)),
+                    child: Text(
+                      cefrOf(clip.level),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(6)),
-              child: Text(
-                cefrOf(clip.level),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
-              ),
-            ),
-            const Spacer(),
             _FollowPill(following: following, onTap: () => actions.onFollow(clip)),
           ],
         ),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/colors.dart';
 import 'notifications_controller.dart';
+import '../../widgets/sheets.dart';
 
 /// The notification settings rows, used in Profile and in the sheet behind the
 /// Notifications screen's gear.
@@ -69,7 +70,7 @@ Future<void> pickActiveHours(BuildContext context, WidgetRef ref) async {
   }
 }
 
-Future<void> showNotificationSettingsSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showNotificationSettingsSheet(BuildContext context) => showAppSheet<void>(
   context: context,
   builder: (ctx) {
     final p = ctx.pal;
@@ -79,24 +80,28 @@ Future<void> showNotificationSettingsSheet(BuildContext context) => showModalBot
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.fromLTRB(4, 20, 4, 12 + MediaQuery.paddingOf(ctx).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Text('Notification settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          ),
-          const SizedBox(height: 8),
-          const NotificationSettingsTiles(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(
-              'We only tell you when a new video already has subtitles. At most 3 a day, never during quiet hours.',
-              style: TextStyle(fontSize: 13, height: 1.4, color: p.muted),
+      // The switch rows draw their ink on this Material, above the sheet color.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text('Notification settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            const NotificationSettingsTiles(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                'We only tell you when a new video already has subtitles. At most 3 a day, never during quiet hours.',
+                style: TextStyle(fontSize: 13, height: 1.4, color: p.muted),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   },

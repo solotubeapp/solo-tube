@@ -8,6 +8,7 @@ import '../../core/platform/browser_fullscreen.dart';
 import '../../core/platform/yt_direct.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
+import 'transcript.dart' show TranscriptSource;
 
 /// Index of the cue playing at [t] (binary search), or -1 before the first cue.
 /// Between two cues the previous one stays current so the subtitle band does not
@@ -90,15 +91,8 @@ class RuleAction {
 }
 
 /// State of one watch session, shared by the portrait and fullscreen layouts.
-class PlayerSession extends ChangeNotifier {
-  PlayerSession({
-    required this.videoId,
-    required this.repo,
-    required this.events,
-    required this.nativeLang,
-    double startAt = 0,
-    double rate = 1.0,
-  })
+class PlayerSession extends ChangeNotifier implements TranscriptSource {
+  PlayerSession({required this.videoId, required this.repo, required this.events, required this.nativeLang, double startAt = 0, double rate = 1.0})
     // ignore: prefer_initializing_formals
     : _rate = rate {
     controller = YoutubePlayerController(
@@ -140,6 +134,7 @@ class PlayerSession extends ChangeNotifier {
   Timer? _saveTimer;
 
   VideoDetail? detail;
+  @override
   List<Cue> cues = const [];
   Object? loadError;
   bool subtitlesMissing = false;
@@ -157,6 +152,7 @@ class PlayerSession extends ChangeNotifier {
   double _watchedSent = 0;
   double _lastTick = -1;
   double _savedAt = -1;
+  @override
   int index = -1;
   bool playing = false;
   bool ended = false;
@@ -265,9 +261,7 @@ class PlayerSession extends ChangeNotifier {
         ytDirectCall(videoId, 'unloadModule', ['captions']);
         ytDirectCall(videoId, 'unloadModule', ['cc']);
       } else {
-        controller.webViewController
-            .runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}')
-            .catchError((Object _) {});
+        controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
       }
     }
 
@@ -412,6 +406,7 @@ class PlayerSession extends ChangeNotifier {
     if (!playing) await controller.playVideo();
   }
 
+  @override
   Future<void> replaySentence(int i) async {
     if (i < 0 || i >= cues.length) return;
     await seekTo(cues[i].start);
