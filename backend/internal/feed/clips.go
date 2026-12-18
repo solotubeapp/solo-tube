@@ -200,13 +200,14 @@ func (s *Service) clipPage(ctx context.Context, user, req uuid.UUID, list []uuid
 	return p, nil
 }
 
-// ClipsFollowing serves one page of the Clips "Following" tab (keyset pagination).
+// ClipsFollowing serves one page of the Clips "Following" tab (keyset pagination:
+// newest video first, each video's clips in order).
 func (s *Service) ClipsFollowing(ctx context.Context, user uuid.UUID, cursor string, pageSize int) (ClipPage, error) {
-	ts, last, err := parseKeyset(cursor)
+	key, err := parseClipKey(cursor)
 	if err != nil {
 		return ClipPage{}, err
 	}
-	cards, err := s.Store.FollowingClips(ctx, user, ts, last, pageSize+1)
+	cards, err := s.Store.FollowingClips(ctx, user, key, pageSize+1)
 	if err != nil {
 		return ClipPage{}, err
 	}
@@ -214,9 +215,32 @@ func (s *Service) ClipsFollowing(ctx context.Context, user uuid.UUID, cursor str
 	if len(cards) > pageSize {
 		p.Items = cards[:pageSize]
 		l := p.Items[pageSize-1]
-		p.NextCursor = KeysetCursor(l.Video.PublishedAt, l.ID)
+		p.NextCursor = ClipKeyCursor(store.ClipKey{PublishedAt: l.Video.PublishedAt, VideoID: l.VideoID, StartSec: l.StartSec})
 	}
 	return p, nil
+}
+
+// ClipKeyCursor encodes a Following position as "<published µs>_<start>_<video id>"
+// (the video id goes last: it may itself contain "_").
+func ClipKeyCursor(k store.ClipKey) string {
+	return strconv.FormatInt(k.PublishedAt.UnixMicro(), 10) + "_" +
+		strconv.FormatFloat(float64(k.StartSec), 'g', -1, 32) + "_" + k.VideoID
+}
+
+func parseClipKey(cursor string) (store.ClipKey, error) {
+	if cursor == "" {
+		return store.ClipKey{}, nil
+	}
+	parts := strings.SplitN(cursor, "_", 3)
+	if len(parts) != 3 {
+		return store.ClipKey{}, ErrBadCursor
+	}
+	us, err := strconv.ParseInt(parts[0], 10, 64)
+	start, err2 := strconv.ParseFloat(parts[1], 32)
+	if err != nil || err2 != nil || us <= 0 || us > math.MaxInt64/2 || start < 0 || len(parts[2]) == 0 || len(parts[2]) > 20 {
+		return store.ClipKey{}, ErrBadCursor
+	}
+	return store.ClipKey{PublishedAt: time.UnixMicro(us), VideoID: parts[2], StartSec: float32(start)}, nil
 }
 
 // SavedClips serves one page of the learner's saved clips (keyset pagination).

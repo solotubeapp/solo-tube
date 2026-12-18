@@ -113,6 +113,15 @@ func TestKeysetCursor(t *testing.T) {
 			t.Errorf("parseKeyset(%q) = %v, want ErrBadCursor", bad, err)
 		}
 	}
+	k := store.ClipKey{PublishedAt: ts, VideoID: "a_b-c_d1234", StartSec: 12.34}
+	if got, err := parseClipKey(ClipKeyCursor(k)); err != nil || !got.PublishedAt.Equal(ts) || got.VideoID != k.VideoID || got.StartSec != k.StartSec {
+		t.Fatalf("clip key round trip: %+v %v", got, err)
+	}
+	for _, bad := range []string{"1_2", "x_1_vid", "1_x_vid", "1_-3_vid", "1_2_"} {
+		if _, err := parseClipKey(bad); err != ErrBadCursor {
+			t.Errorf("parseClipKey(%q) = %v, want ErrBadCursor", bad, err)
+		}
+	}
 	if _, _, err := parseListCursor("nope"); err != ErrBadCursor {
 		t.Error("bad list cursor accepted")
 	}

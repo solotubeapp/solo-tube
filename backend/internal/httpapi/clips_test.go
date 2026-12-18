@@ -238,10 +238,17 @@ func TestClipFeedAPI(t *testing.T) {
 	}
 	e.do("PUT", "/v1/channels/UCtest00000000000000000a/follow", alice, nil, nil)
 	fol := e.pages("/v1/clips/feed/following", alice, 2)
-	if len(uniqueIDs(t, fol)) != 15 || !fol[0].Following || fol[0].VideoID != "vid00000001" {
+	if len(uniqueIDs(t, fol)) != 15 || !fol[0].Following {
 		t.Fatalf("following: %d clips, first %+v", len(fol), fol[0])
 	}
-	if code := e.do("GET", "/v1/clips/feed/following?cursor=1_x", alice, nil, nil); code != 400 {
+	// Newest video first, each video's clips in playback order.
+	for i, it := range fol {
+		wantVideo := []string{"vid00000001", "vid00000002", "vid00000003"}[i/5]
+		if it.VideoID != wantVideo || it.StartSec != float64((i%5)*40) {
+			t.Fatalf("following order at %d: %s %v", i, it.VideoID, it.StartSec)
+		}
+	}
+	if code := e.do("GET", "/v1/clips/feed/following?cursor=1_x_", alice, nil, nil); code != 400 {
 		t.Fatalf("bad following cursor: %d", code)
 	}
 

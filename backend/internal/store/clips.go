@@ -200,12 +200,19 @@ func (s *Store) ClipCandidates(ctx context.Context, user uuid.UUID, level, band 
 	})
 }
 
-// FollowingClips lists clips from followed channels, newest video first (keyset
-// pagination on the video's published_at, then clip id). A zero beforeTS is the first page.
-func (s *Store) FollowingClips(ctx context.Context, user uuid.UUID, beforeTS time.Time, beforeID uuid.UUID, limit int) ([]ClipCard, error) {
-	if beforeTS.IsZero() {
-		beforeTS = time.Now().Add(24 * time.Hour)
-		beforeID = uuid.Max
+// ClipKey is a keyset position in the Following clip list: newest video first, and
+// within a video its clips in playback order.
+type ClipKey struct {
+	PublishedAt time.Time
+	VideoID     string
+	StartSec    float32
+}
+
+// FollowingClips lists clips from followed channels after the key (a zero key is the
+// first page): newest video first, each video's clips in playback order.
+func (s *Store) FollowingClips(ctx context.Context, user uuid.UUID, after ClipKey, limit int) ([]ClipCard, error) {
+	if after.PublishedAt.IsZero() {
+		after = ClipKey{PublishedAt: time.Now().Add(24 * time.Hour)}
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT `+clipColumns+`
@@ -214,9 +221,11 @@ func (s *Store) FollowingClips(ctx context.Context, user uuid.UUID, beforeTS tim
 		JOIN clips k ON k.video_id = v.id AND k.status = 'active'
 		JOIN channels c ON c.id = v.channel_id
 		LEFT JOIN watch_progress wp ON wp.user_id = $1 AND wp.video_id = v.id
-		WHERE f.user_id = $1 AND (v.published_at, k.id) < ($2, $3)
-		ORDER BY v.published_at DESC, k.id DESC
-		LIMIT $4`, user, beforeTS, beforeID, limit)
+		WHERE f.user_id = $1
+		  AND ((v.published_at, v.id) < ($2, $3)
+		       OR (v.published_at = $2 AND v.id = $3 AND k.start_sec > $4::real))
+		ORDER BY v.published_at DESC, v.id DESC, k.start_sec
+		LIMIT $5`, user, after.PublishedAt, after.VideoID, after.StartSec, limit)
 	if err != nil {
 		return nil, err
 	}
