@@ -1,0 +1,250 @@
+// Package dict serves the tap-to-translate dictionary.
+//
+// Entries are looked up by lemma and native language. Curated entries (imported in
+// batches) win over LLM-made ones. Words of every processed video are prefilled by the
+// pipeline, so a tap is a single indexed read; an unknown word is generated once with
+// the LLM, stored, and served from the database from then on.
+package dict
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"golang.org/x/sync/singleflight"
+
+	"github.com/solotubeapp/solo-tube/backend/internal/llm"
+	"github.com/solotubeapp/solo-tube/backend/internal/store"
+	"github.com/solotubeapp/solo-tube/backend/internal/translate"
+)
+
+// Source quality levels.
+const (
+	QualityLLM     = 10
+	QualityCurated = 50
+)
+
+// Service resolves words to entries.
+type Service struct {
+	Store *store.Store
+	LLM   llm.Client
+	Model string
+	sf    singleflight.Group
+
+	missMu sync.Mutex
+	misses map[string]time.Time // lang|form the model said is not a word; avoids repeat calls
+}
+
+const missTTL = 6 * time.Hour
+
+func (s *Service) isMiss(key string) bool {
+	s.missMu.Lock()
+	defer s.missMu.Unlock()
+	t, ok := s.misses[key]
+	return ok && time.Since(t) < missTTL
+}
+
+func (s *Service) addMiss(key string) {
+	s.missMu.Lock()
+	defer s.missMu.Unlock()
+	if s.misses == nil || len(s.misses) > 50_000 {
+		s.misses = make(map[string]time.Time)
+	}
+	s.misses[key] = time.Now()
+}
+
+// ErrNotAWord is returned for input that cannot be a dictionary word.
+var ErrNotAWord = errors.New("not a word")
+
+var reWord = regexp.MustCompile(`^[a-z][a-z'\-]{0,40}$`)
+
+// NormalizeForm lower-cases a tapped token and strips surrounding punctuation.
+func NormalizeForm(s string) string {
+	s = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(s, "’", "'")))
+	s = strings.TrimFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	s = strings.TrimSuffix(s, "'s")
+	return s
+}
+
+// Lookup returns the entry for a tapped word in the user's native language.
+func (s *Service) Lookup(ctx context.Context, raw, lang string) (store.DictEntry, error) {
+	form := NormalizeForm(raw)
+	if !reWord.MatchString(form) {
+		return store.DictEntry{}, ErrNotAWord
+	}
+	if e, ok, err := s.find(ctx, form, lang); err != nil || ok {
+		return e, err
+	}
+	key := lang + "|" + form
+	if s.isMiss(key) {
+		return store.DictEntry{}, store.ErrNotFound
+	}
+	// Generate once even if many users tap the same new word at the same moment.
+	v, err, _ := s.sf.Do(key, func() (any, error) {
+		if e, ok, err := s.find(ctx, form, lang); err != nil || ok {
+			return e, err
+		}
+		if err := s.Generate(ctx, []string{form}, lang); err != nil {
+			return store.DictEntry{}, err
+		}
+		e, ok, err := s.find(ctx, form, lang)
+		if err == nil && !ok {
+			s.addMiss(key)
+			return store.DictEntry{}, store.ErrNotFound
+		}
+		return e, err
+	})
+	if err != nil {
+		return store.DictEntry{}, err
+	}
+	return v.(store.DictEntry), nil
+}
+
+func (s *Service) find(ctx context.Context, form, lang string) (store.DictEntry, bool, error) {
+	lemma, err := s.Store.LemmaOf(ctx, form)
+	if err != nil {
+		return store.DictEntry{}, false, err
+	}
+	for _, l := range []string{lemma, form} {
+		if l == "" {
+			continue
+		}
+		e, err := s.Store.GetDictEntry(ctx, l, lang)
+		if err == nil {
+			return e, true, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return store.DictEntry{}, false, err
+		}
+	}
+	return store.DictEntry{}, false, nil
+}
+
+const genSystem = `You write entries for an English learner's dictionary. The learner's native language is {{LANG}}.
+For EACH input word form return one object:
+- "form": the input form, unchanged
+- "is_word": false if the input is not a real English word, name or common abbreviation (then leave the other fields empty)
+- "lemma": dictionary form (running -> run, went -> go, children -> child). Contractions stay as they are (isn't -> isn't). Names, days and months keep their capital letter.
+- "pos": the word's common parts of speech in English, most common first, comma separated (noun, verb, adjective, adverb, preposition, conjunction, pronoun, determiner, interjection, proper noun)
+- "ipa_us" and "ipa_uk": IPA of the LEMMA (not of the input form) between slashes, General American and Received Pronunciation, with stress marks
+- "meaning": the most common meanings in {{LANG}}, covering the parts of speech you listed, short glosses separated by "; " (max 70 characters)
+- "definition": one short sentence in {{LANG}} explaining the main meaning
+- "tip": one short pronunciation tip in {{LANG}} for a {{LANG}} speaker about the LEMMA: the usual mistake, a silent letter, the stressed syllable written in capitals (e.g. "Nhấn âm hai: di-SAP-pear"), or the US/UK difference (max 110 characters). It must agree with your IPA; count syllables carefully. Never invent a rule.
+Output ONLY a JSON array.`
+
+type genItem struct {
+	Form       string `json:"form"`
+	IsWord     bool   `json:"is_word"`
+	Lemma      string `json:"lemma"`
+	POS        string `json:"pos"`
+	IPAUS      string `json:"ipa_us"`
+	IPAUK      string `json:"ipa_uk"`
+	Meaning    string `json:"meaning"`
+	Definition string `json:"definition"`
+	Tip        string `json:"tip"`
+}
+
+var genSchema = map[string]any{
+	"type": "ARRAY",
+	"items": map[string]any{
+		"type": "OBJECT",
+		"properties": map[string]any{
+			"form": str, "is_word": map[string]any{"type": "BOOLEAN"}, "lemma": str, "pos": str, "ipa_us": str, "ipa_uk": str,
+			"meaning": str, "definition": str, "tip": str,
+		},
+		"required":         []string{"form", "is_word", "lemma", "pos", "ipa_us", "ipa_uk", "meaning", "definition", "tip"},
+		"propertyOrdering": []string{"form", "is_word", "lemma", "pos", "ipa_us", "ipa_uk", "meaning", "definition", "tip"},
+	},
+}
+
+var str = map[string]any{"type": "STRING"}
+
+// genBatch keeps batches small: accuracy of IPA and tips drops on long lists.
+const genBatch = 60
+
+// Generate creates provisional LLM entries for word forms (QualityLLM). Curated entries
+// written offline (QualityCurated) always win and are never overwritten by this.
+func (s *Service) Generate(ctx context.Context, forms []string, lang string) error {
+	system := strings.ReplaceAll(genSystem, "{{LANG}}", translate.LangName(lang))
+	var errs []error
+	for start := 0; start < len(forms); start += genBatch {
+		batch := forms[start:min(start+genBatch, len(forms))]
+		items, model, err := s.generateBatch(ctx, system, batch)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			errs = append(errs, err) // keep going: one bad batch must not block the rest
+			continue
+		}
+		want := make(map[string]bool, len(batch))
+		for _, f := range batch {
+			want[f] = true
+		}
+		for _, it := range items {
+			form := NormalizeForm(it.Form)
+			lemma := strings.TrimSpace(it.Lemma)
+			if !want[form] || !it.IsWord || lemma == "" || strings.TrimSpace(it.Meaning) == "" {
+				continue
+			}
+			// Keep the model's casing: it capitalises names, days and months ("Wednesday").
+			e := store.DictEntry{
+				Lemma: lemma, Lang: lang, POS: strings.TrimSpace(it.POS),
+				IPAUS: cleanIPA(it.IPAUS), IPAUK: cleanIPA(it.IPAUK),
+				Meaning: strings.TrimSpace(it.Meaning), Definition: strings.TrimSpace(it.Definition),
+				Tip: strings.TrimSpace(it.Tip), Source: "llm:" + model, Quality: QualityLLM,
+			}
+			if err := s.Store.SaveDictEntry(ctx, e, []string{form, strings.ToLower(lemma)}); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// generateBatch asks the model for one batch, retrying once on malformed JSON.
+func (s *Service) generateBatch(ctx context.Context, system string, batch []string) ([]genItem, string, error) {
+	var lastErr error
+	for try := 0; try < 2; try++ {
+		resp, err := s.LLM.Generate(ctx, llm.Request{Model: s.Model, System: system,
+			Prompt: "Words:\n" + strings.Join(batch, "\n"), JSON: true, Schema: genSchema, MaxTokens: 32768})
+		if err != nil {
+			return nil, "", fmt.Errorf("generate dictionary entries: %w", err)
+		}
+		var items []genItem
+		if lastErr = llm.DecodeJSON(resp.Text, &items); lastErr == nil {
+			return items, resp.Model, nil
+		}
+	}
+	return nil, "", fmt.Errorf("decode dictionary entries: %w", lastErr)
+}
+
+func cleanIPA(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = strings.Trim(s, "/[]")
+	return "/" + s + "/"
+}
+
+// FormsInText returns the distinct dictionary-eligible word forms in a text.
+func FormsInText(texts []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range texts {
+		for _, tok := range strings.Fields(t) {
+			f := NormalizeForm(tok)
+			if reWord.MatchString(f) && !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}

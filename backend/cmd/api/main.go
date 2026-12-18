@@ -1,0 +1,78 @@
+// Command api serves the public JSON API.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/solotubeapp/solo-tube/backend/internal/app"
+	"github.com/solotubeapp/solo-tube/backend/internal/auth"
+	"github.com/solotubeapp/solo-tube/backend/internal/feed"
+	"github.com/solotubeapp/solo-tube/backend/internal/httpapi"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	d, err := app.Open(ctx, "api", os.Getenv("MIGRATE_ON_START") != "false")
+	if err != nil {
+		app.NewLogger("api").Error("startup failed", "err", err)
+		os.Exit(1)
+	}
+	defer d.Close()
+	log := d.Log
+
+	// Custom tokens (email sign-in) need service-account credentials; verification does not.
+	withCreds := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") != ""
+	fb, err := auth.NewFirebase(ctx, d.Cfg.FirebaseProjectID, withCreds)
+	if err != nil {
+		log.Error("firebase", "err", err)
+		os.Exit(1)
+	}
+	var verifier auth.Verifier = fb
+	if d.Cfg.Env == "dev" && d.Cfg.AuthDevBypass {
+		log.Warn("AUTH_DEV_BYPASS on: accepting 'dev:<uid>' tokens (dev only)")
+		verifier = auth.DevVerifier{Next: fb}
+	}
+
+	srv := &httpapi.Server{
+		Cfg: d.Cfg, Store: d.Store, Redis: d.Redis, Verifier: verifier, Log: log,
+		Feed: &feed.Service{Store: d.Store, Redis: d.Redis}, Dict: d.Dict, Pipeline: d.Pipeline,
+	}
+	if withCreds {
+		var mailer auth.Mailer = auth.LogMailer{Log: log}
+		if d.Cfg.SMTPHost != "" {
+			mailer = auth.SMTPMailer{Host: d.Cfg.SMTPHost, Port: d.Cfg.SMTPPort, User: d.Cfg.SMTPUser, Password: d.Cfg.SMTPPassword, From: d.Cfg.MailFrom}
+		} else if d.Cfg.Env != "dev" {
+			mailer = nil
+		}
+		if mailer != nil {
+			secret := sha256.Sum256([]byte(os.Getenv("OTP_SECRET") + d.Cfg.FirebaseProjectID))
+			srv.OTP = &auth.OTP{Store: d.Store, Redis: d.Redis, Mailer: mailer, Minter: fb, Secret: secret[:]}
+		}
+	}
+
+	hs := &http.Server{
+		Addr: d.Cfg.HTTPAddr, Handler: srv.Router(),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second,
+		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
+	}
+	go func() {
+		log.Info("listening", "addr", d.Cfg.HTTPAddr, "env", d.Cfg.Env)
+		if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("http server", "err", err)
+			stop()
+		}
+	}()
+	<-ctx.Done()
+	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	_ = hs.Shutdown(shutdown)
+	log.Info("stopped")
+}

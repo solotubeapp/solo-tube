@@ -1,0 +1,361 @@
+// Package httpapi is the public JSON API used by the mobile app and the web.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/solotubeapp/solo-tube/backend/internal/auth"
+	"github.com/solotubeapp/solo-tube/backend/internal/config"
+	"github.com/solotubeapp/solo-tube/backend/internal/dict"
+	"github.com/solotubeapp/solo-tube/backend/internal/feed"
+	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
+	"github.com/solotubeapp/solo-tube/backend/internal/store"
+)
+
+// Server holds the API dependencies.
+type Server struct {
+	Cfg      config.Config
+	Store    *store.Store
+	Redis    *redis.Client
+	Verifier auth.Verifier
+	OTP      *auth.OTP // nil when email sign-in is not configured
+	Feed     *feed.Service
+	Dict     *dict.Service
+	Pipeline *pipeline.Pipeline // used by the edge endpoints to enqueue processing
+	Log      *slog.Logger
+
+	users userCache
+}
+
+// Router builds the HTTP handler.
+func (s *Server) Router() http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, middleware.RealIP, s.recoverer, s.logRequests, s.cors)
+	r.Use(middleware.Timeout(30 * time.Second))
+
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	r.Get("/readyz", s.ready)
+
+	r.Route("/v1", func(r chi.Router) {
+		// Public, CDN-cacheable reads (no user data in the response).
+		r.Group(func(r chi.Router) {
+			r.Use(s.rateLimitIP("pub", 600, time.Minute))
+			r.Get("/topics", s.listTopics)
+			r.Get("/videos/{id}/subtitles", s.getSubtitles)
+		})
+		// Email one-time code (no Firebase token yet).
+		r.Group(func(r chi.Router) {
+			r.Use(s.rateLimitIP("otp", 20, time.Hour))
+			r.Post("/auth/email/start", s.otpStart)
+			r.Post("/auth/email/verify", s.otpVerify)
+		})
+		// Everything else needs a Firebase ID token (anonymous users included).
+		r.Group(func(r chi.Router) {
+			r.Use(s.authenticate, s.rateLimitUser("api", 600, time.Minute))
+			r.Get("/me", s.getMe)
+			r.Patch("/me", s.patchMe)
+			r.Delete("/me", s.deleteMe)
+			r.Post("/me/merge", s.mergeGuest)
+			r.Get("/me/settings", s.getSettings)
+			r.Patch("/me/settings", s.patchSettings)
+			r.Get("/feed/{tab}", s.getFeed)
+			r.Get("/continue", s.getContinue)
+			r.Get("/videos/{id}", s.getVideo)
+			r.Get("/videos/{id}/related", s.getRelated)
+			r.Put("/videos/{id}/progress", s.putProgress)
+			r.Post("/videos/{id}/feedback", s.postFeedback)
+			r.Put("/channels/{id}/follow", s.follow)
+			r.Delete("/channels/{id}/follow", s.unfollow)
+			r.With(s.rateLimitUser("dict", 120, time.Minute)).Get("/dictionary/{word}", s.lookupWord)
+			r.With(s.rateLimitUser("events", 120, time.Minute)).Post("/events", s.postEvents)
+		})
+	})
+
+	// Home-network edge agent (audio + STT). Bearer EDGE_TOKEN.
+	r.Route("/internal/edge", func(r chi.Router) {
+		r.Use(s.edgeAuth)
+		r.Post("/lease", s.edgeLease)
+		r.Post("/jobs/{id}/transcript", s.edgeTranscript)
+		r.Post("/jobs/{id}/fail", s.edgeFail)
+	})
+	return r
+}
+
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.Store.Pool.Ping(ctx); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "db_unavailable", "database not reachable")
+		return
+	}
+	if err := s.Redis.Ping(ctx).Err(); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "redis_unavailable", "redis not reachable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}
+
+// ---------------------------------------------------------------- middleware
+
+type ctxKey int
+
+const (
+	ctxUser ctxKey = iota
+	ctxIdentity
+)
+
+// Caller is the authenticated user of a request.
+type Caller struct {
+	ID       uuid.UUID
+	Identity store.Identity
+	DeviceID string
+	Platform string
+	Version  string
+}
+
+func caller(r *http.Request) Caller { return r.Context().Value(ctxUser).(Caller) }
+
+func bearer(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if t, ok := strings.CutPrefix(h, "Bearer "); ok {
+		return strings.TrimSpace(t)
+	}
+	return ""
+}
+
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := bearer(r)
+		if tok == "" {
+			writeErr(w, http.StatusUnauthorized, "unauthenticated", "missing bearer token")
+			return
+		}
+		id, err := s.Verifier.Verify(r.Context(), tok)
+		if err != nil {
+			writeErr(w, http.StatusUnauthorized, "unauthenticated", "invalid or expired token")
+			return
+		}
+		c := Caller{Identity: id, DeviceID: clip(r.Header.Get("X-Device-Id"), 64),
+			Platform: clip(r.Header.Get("X-Platform"), 16), Version: clip(r.Header.Get("X-App-Version"), 32)}
+		key := id.FirebaseUID + "|" + id.Provider + "|" + id.Email
+		if uid, ok := s.users.get(key); ok {
+			c.ID = uid
+		} else {
+			uid, err := s.Store.UpsertUser(r.Context(), id)
+			if err != nil {
+				s.Log.Error("upsert user", "err", err)
+				writeErr(w, http.StatusInternalServerError, "internal", "could not load user")
+				return
+			}
+			c.ID = uid
+			s.users.put(key, uid)
+			if c.DeviceID != "" {
+				if err := s.Store.TouchDevice(r.Context(), uid, c.DeviceID, c.Platform, clip(r.Header.Get("X-Device-Name"), 64), c.Version); err != nil {
+					s.Log.Warn("touch device", "err", err)
+				}
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, c)))
+	})
+}
+
+func (s *Server) edgeAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Cfg.EdgeToken == "" || !constantTimeEq(bearer(r), s.Cfg.EdgeToken) {
+			writeErr(w, http.StatusUnauthorized, "unauthenticated", "bad edge token")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// rateLimitIP is a fixed-window limiter in Redis keyed by client IP. It fails open if
+// Redis is down: availability matters more than strict limits for these endpoints.
+func (s *Server) rateLimitIP(name string, limit int64, window time.Duration) func(http.Handler) http.Handler {
+	return s.rateLimit(name, limit, window, func(r *http.Request) string { return clientIP(r) })
+}
+
+func (s *Server) rateLimitUser(name string, limit int64, window time.Duration) func(http.Handler) http.Handler {
+	return s.rateLimit(name, limit, window, func(r *http.Request) string { return caller(r).ID.String() })
+}
+
+func (s *Server) rateLimit(name string, limit int64, window time.Duration, keyOf func(*http.Request) string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			bucket := time.Now().Unix() / int64(window.Seconds())
+			key := "rl:" + name + ":" + keyOf(r) + ":" + itoa64(bucket)
+			n, err := s.Redis.Incr(r.Context(), key).Result()
+			if err == nil {
+				if n == 1 {
+					s.Redis.Expire(r.Context(), key, window+time.Second)
+				}
+				if n > limit {
+					w.Header().Set("Retry-After", itoa64(int64(window.Seconds())))
+					writeErr(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil && rec != http.ErrAbortHandler {
+				s.Log.Error("panic", "err", rec, "path", r.URL.Path, "stack", string(debug.Stack()))
+				writeErr(w, http.StatusInternalServerError, "internal", "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		lvl := slog.LevelInfo
+		if ww.Status() >= 500 {
+			lvl = slog.LevelError
+		}
+		s.Log.Log(r.Context(), lvl, "http", "method", r.Method, "path", r.URL.Path, "status", ww.Status(),
+			"ms", time.Since(start).Milliseconds(), "bytes", ww.BytesWritten(), "req_id", middleware.GetReqID(r.Context()))
+	})
+}
+
+func (s *Server) cors(next http.Handler) http.Handler {
+	allowed := map[string]bool{}
+	for _, o := range s.Cfg.CORSOrigins {
+		allowed[o] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && (allowed[origin] || allowed["*"]) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device-Id, X-Platform, X-App-Version, X-Device-Name")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---------------------------------------------------------------- helpers
+
+// userCache maps verified identities to user ids for a few minutes so a request does
+// not need a database write. Bounded: it is simply cleared when it grows too large.
+type userCache struct {
+	mu sync.Mutex
+	m  map[string]cachedUser
+}
+
+type cachedUser struct {
+	id  uuid.UUID
+	exp time.Time
+}
+
+func (c *userCache) get(k string) (uuid.UUID, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.m[k]
+	if !ok || time.Now().After(v.exp) {
+		return uuid.Nil, false
+	}
+	return v.id, true
+}
+
+func (c *userCache) put(k string, id uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil || len(c.m) > 200_000 {
+		c.m = make(map[string]cachedUser)
+	}
+	c.m[k] = cachedUser{id: id, exp: time.Now().Add(5 * time.Minute)}
+}
+
+func (c *userCache) drop(id uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, v := range c.m {
+		if v.id == id {
+			delete(c.m, k)
+		}
+	}
+}
+
+type apiError struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	var e apiError
+	e.Error.Code, e.Error.Message = code, msg
+	writeJSON(w, status, e)
+}
+
+func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	s.Log.Error("request failed", "err", err, "path", r.URL.Path, "req_id", middleware.GetReqID(r.Context()))
+	writeErr(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func decode(w http.ResponseWriter, r *http.Request, max int64, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, max)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_request", "invalid JSON body: "+clip(err.Error(), 200))
+		return false
+	}
+	return true
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}

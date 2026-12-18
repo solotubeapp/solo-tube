@@ -1,0 +1,232 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/solotubeapp/solo-tube/backend/internal/ids"
+)
+
+// User is an account. Every app install gets one (anonymous first) via Firebase Auth.
+type User struct {
+	ID          uuid.UUID  `json:"id"`
+	FirebaseUID string     `json:"-"`
+	Email       *string    `json:"email"`
+	DisplayName string     `json:"display_name"`
+	PhotoURL    string     `json:"photo_url"`
+	IsAnonymous bool       `json:"is_anonymous"`
+	Providers   []string   `json:"providers"`
+	NativeLang  string     `json:"native_lang"`
+	Level       float32    `json:"level"`
+	Topics      []int16    `json:"topics"`
+	OnboardedAt *time.Time `json:"onboarded_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// Identity is what the auth layer knows about the caller from the verified token.
+type Identity struct {
+	FirebaseUID string
+	Email       string
+	Name        string
+	Picture     string
+	Anonymous   bool
+	Provider    string
+}
+
+// UpsertUser creates the user on first sight and refreshes identity fields after that.
+// An anonymous user that links Google/Apple keeps the same Firebase uid, so history stays.
+func (s *Store) UpsertUser(ctx context.Context, id Identity) (uuid.UUID, error) {
+	var email *string
+	if id.Email != "" {
+		email = &id.Email
+	}
+	var uid uuid.UUID
+	err := s.Pool.QueryRow(ctx, `
+		INSERT INTO users (id, firebase_uid, email, display_name, photo_url, is_anonymous, auth_providers)
+		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 = '' THEN '{}'::text[] ELSE ARRAY[$7] END)
+		ON CONFLICT (firebase_uid) DO UPDATE SET
+			email          = COALESCE(EXCLUDED.email, users.email),
+			display_name   = CASE WHEN EXCLUDED.display_name <> '' THEN EXCLUDED.display_name ELSE users.display_name END,
+			photo_url      = CASE WHEN EXCLUDED.photo_url <> '' THEN EXCLUDED.photo_url ELSE users.photo_url END,
+			is_anonymous   = EXCLUDED.is_anonymous,
+			auth_providers = CASE WHEN $7 = '' OR $7 = ANY(users.auth_providers) THEN users.auth_providers
+			                      ELSE array_append(users.auth_providers, $7) END,
+			last_seen_at   = now(),
+			updated_at     = now(),
+			deleted_at     = NULL
+		RETURNING id`,
+		ids.New(), id.FirebaseUID, email, id.Name, id.Picture, id.Anonymous, id.Provider).Scan(&uid)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("upsert user: %w", err)
+	}
+	return uid, nil
+}
+
+// GetUser loads a user with their topics.
+func (s *Store) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
+	var u User
+	err := s.Pool.QueryRow(ctx, `
+		SELECT u.id, u.firebase_uid, u.email, u.display_name, u.photo_url, u.is_anonymous, u.auth_providers,
+		       u.native_lang, u.level, u.onboarded_at, u.created_at,
+		       COALESCE((SELECT array_agg(topic_id ORDER BY topic_id) FROM user_topics WHERE user_id = u.id), '{}')
+		FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL`, id).Scan(
+		&u.ID, &u.FirebaseUID, &u.Email, &u.DisplayName, &u.PhotoURL, &u.IsAnonymous, &u.Providers,
+		&u.NativeLang, &u.Level, &u.OnboardedAt, &u.CreatedAt, &u.Topics)
+	return u, notFound(err)
+}
+
+// ProfileUpdate holds optional profile changes.
+type ProfileUpdate struct {
+	NativeLang  *string
+	Level       *float32
+	Topics      []int16 // nil = unchanged
+	DisplayName *string
+	Onboarded   bool
+}
+
+// UpdateProfile applies a partial profile update atomically.
+func (s *Store) UpdateProfile(ctx context.Context, id uuid.UUID, p ProfileUpdate) error {
+	return s.Tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE users SET
+				native_lang  = COALESCE($2, native_lang),
+				level        = COALESCE($3, level),
+				display_name = COALESCE($4, display_name),
+				onboarded_at = CASE WHEN $5 AND onboarded_at IS NULL THEN now() ELSE onboarded_at END,
+				updated_at   = now()
+			WHERE id = $1 AND deleted_at IS NULL`, id, p.NativeLang, p.Level, p.DisplayName, p.Onboarded)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if p.Topics != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM user_topics WHERE user_id = $1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO user_topics (user_id, topic_id, weight)
+				SELECT $1, t, 1 FROM unnest($2::smallint[]) AS t
+				ON CONFLICT DO NOTHING`, id, p.Topics); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// AdjustLevel nudges the user's level by delta (clamped to ±0.25 per call and to 1..10).
+func (s *Store) AdjustLevel(ctx context.Context, id uuid.UUID, delta float32) error {
+	if delta > 0.25 {
+		delta = 0.25
+	}
+	if delta < -0.25 {
+		delta = -0.25
+	}
+	_, err := s.Pool.Exec(ctx, `UPDATE users SET level = LEAST(10, GREATEST(1, level + $2)), updated_at = now() WHERE id = $1`, id, delta)
+	return err
+}
+
+// GetSettings returns the user's player/app settings document.
+func (s *Store) GetSettings(ctx context.Context, id uuid.UUID) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := s.Pool.QueryRow(ctx, `SELECT settings FROM user_settings WHERE user_id = $1`, id).Scan(&raw)
+	if err != nil {
+		if err = notFound(err); err == ErrNotFound {
+			return json.RawMessage(`{}`), nil
+		}
+		return nil, err
+	}
+	return raw, nil
+}
+
+// MergeSettings shallow-merges a JSON object into the stored settings.
+func (s *Store) MergeSettings(ctx context.Context, id uuid.UUID, patch json.RawMessage) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := s.Pool.QueryRow(ctx, `
+		INSERT INTO user_settings (user_id, settings) VALUES ($1, $2)
+		ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, updated_at = now()
+		RETURNING settings`, id, patch).Scan(&out)
+	return out, err
+}
+
+// TouchDevice records the device the request came from.
+func (s *Store) TouchDevice(ctx context.Context, user uuid.UUID, deviceID, platform, name, appVersion string) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO user_devices (user_id, device_id, platform, device_name, app_version)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (user_id, device_id) DO UPDATE SET
+			platform = EXCLUDED.platform, app_version = EXCLUDED.app_version,
+			device_name = CASE WHEN EXCLUDED.device_name <> '' THEN EXCLUDED.device_name ELSE user_devices.device_name END,
+			last_seen_at = now()`, user, deviceID, platform, name, appVersion)
+	return err
+}
+
+// MergeUsers moves the history of an anonymous user into the signed-in account and
+// deletes the anonymous one. Used when someone signs in on a device that already
+// had a guest session under a different Firebase uid.
+func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
+	if from == into {
+		return nil
+	}
+	return s.Tx(ctx, func(tx pgx.Tx) error {
+		var anon bool
+		if err := tx.QueryRow(ctx, `SELECT is_anonymous FROM users WHERE id = $1 FOR UPDATE`, from).Scan(&anon); err != nil {
+			return notFound(err)
+		}
+		if !anon {
+			return fmt.Errorf("refusing to merge a non-anonymous account")
+		}
+		stmts := []string{
+			`INSERT INTO follows (user_id, channel_id, created_at) SELECT $2, channel_id, created_at FROM follows WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			`INSERT INTO watch_progress (user_id, video_id, position_sec, watched_sec, completed, updated_at)
+			   SELECT $2, video_id, position_sec, watched_sec, completed, updated_at FROM watch_progress WHERE user_id = $1
+			   ON CONFLICT (user_id, video_id) DO UPDATE SET
+			     position_sec = CASE WHEN EXCLUDED.updated_at > watch_progress.updated_at THEN EXCLUDED.position_sec ELSE watch_progress.position_sec END,
+			     watched_sec = GREATEST(watch_progress.watched_sec, EXCLUDED.watched_sec),
+			     completed = watch_progress.completed OR EXCLUDED.completed,
+			     updated_at = GREATEST(watch_progress.updated_at, EXCLUDED.updated_at)`,
+			`INSERT INTO video_feedback (user_id, video_id, type, created_at) SELECT $2, video_id, type, created_at FROM video_feedback WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			`INSERT INTO user_topics (user_id, topic_id, weight) SELECT $2, topic_id, weight FROM user_topics WHERE user_id = $1
+			   AND NOT EXISTS (SELECT 1 FROM user_topics WHERE user_id = $2) ON CONFLICT DO NOTHING`,
+			`UPDATE users t SET level = f.level, native_lang = f.native_lang, onboarded_at = COALESCE(t.onboarded_at, f.onboarded_at)
+			   FROM users f WHERE f.id = $1 AND t.id = $2 AND t.onboarded_at IS NULL`,
+			`UPDATE events SET user_id = $2 WHERE user_id = $1 AND server_ts > now() - interval '90 days'`,
+		}
+		for _, q := range stmts {
+			if _, err := tx.Exec(ctx, q, from, into); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, from)
+		return err
+	})
+}
+
+// DeleteUser removes personal data. Behaviour events stay, with the user id removed,
+// so recommendation training data is not broken (plan: account deletion).
+func (s *Store) DeleteUser(ctx context.Context, id uuid.UUID) error {
+	return s.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE events SET user_id = NULL, anon_id = 'deleted:' || md5($1::text) WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE rec_requests SET user_id = NULL WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+		return err
+	})
+}
+
+// UserIDByFirebaseUID looks up a user without creating one.
+func (s *Store) UserIDByFirebaseUID(ctx context.Context, uid string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.Pool.QueryRow(ctx, `SELECT id FROM users WHERE firebase_uid = $1 AND deleted_at IS NULL`, uid).Scan(&id)
+	return id, notFound(err)
+}
