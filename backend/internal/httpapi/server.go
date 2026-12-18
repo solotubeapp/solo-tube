@@ -346,6 +346,8 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device-Id, X-Platform, X-App-Version, X-Device-Name")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			// The web app reads today's translation count from these (wave 3).
+			w.Header().Set("Access-Control-Expose-Headers", "X-Translations-Used, X-Translations-Limit, X-Translations-Bonus")
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
 		if r.Method == http.MethodOptions {

@@ -7,6 +7,7 @@ import '../../core/events.dart';
 import '../../core/providers.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
+import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
@@ -14,10 +15,10 @@ import '../explain/explain_button.dart';
 import '../player/subtitle_band.dart' show tokenize;
 import '../words/word_limit_sheet.dart';
 import 'pronouncer.dart';
+import 'translate_limit.dart';
 
-final _lookupProvider = FutureProvider.autoDispose.family<DictEntry, (String, String)>((ref, key) {
-  return ref.read(repositoryProvider).lookup(key.$1, key.$2);
-});
+// Wave 3: a tapped word is a translation (Free: 20 a day, see translate_limit.dart).
+final _lookupProvider = translateProvider;
 
 /// Bottom sheet for a tapped word: IPA, pronunciation tip, US/UK/slow audio,
 /// meaning in the native language, the sentence from the video, Save word.
@@ -57,8 +58,13 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   Widget build(BuildContext context) {
     final lang = ref.watch(profileProvider.select((p) => p.nativeLang));
     final entry = ref.watch(_lookupProvider((widget.word, lang)));
+    ref.listen(_lookupProvider((widget.word, lang)), (_, next) {
+      if (next.error is TranslateLimitException) ref.read(eventsProvider).log('limit_shown', props: {'feature': 'translate'});
+    });
     final mq = MediaQuery.of(context);
     final e = entry.value;
+    final limitErr = entry.error;
+    if (limitErr is TranslateLimitException) return TranslateLimitSheet(quota: limitErr.quota);
     return Container(
       constraints: BoxConstraints(maxHeight: mq.size.height * 0.62),
       decoration: BoxDecoration(

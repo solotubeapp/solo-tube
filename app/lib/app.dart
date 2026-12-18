@@ -24,6 +24,10 @@ import 'features/onboarding/level_screen.dart';
 import 'features/onboarding/topics_screen.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'features/player/player_screen.dart';
+// Premium, devices, detailed stats (wave 3)
+import 'features/premium/devices_screen.dart';
+import 'features/premium/premium_screen.dart';
+import 'features/premium/stats_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/profile/settings_screen.dart';
 import 'features/profile/video_list_screens.dart';
@@ -84,6 +88,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
       ),
       GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
+      // Premium, devices, detailed stats (wave 3). ?feature= says which limit opened it.
+      GoRoute(
+        path: '/premium',
+        pageBuilder: (_, s) => MaterialPage(
+          key: s.pageKey,
+          fullscreenDialog: true,
+          child: PremiumScreen(feature: s.uri.queryParameters['feature'] ?? ''),
+        ),
+      ),
+      GoRoute(path: '/settings/devices', builder: (_, _) => const DevicesScreen()),
+      GoRoute(
+        path: '/devices/limit',
+        pageBuilder: (_, s) => MaterialPage(key: s.pageKey, fullscreenDialog: true, child: const DeviceLimitScreen()),
+      ),
+      GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
       // Profile pages (wave 2, QA #10): settings behind the gear, saved videos, history.
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),

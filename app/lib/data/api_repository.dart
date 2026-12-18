@@ -2,20 +2,23 @@ import 'package:dio/dio.dart';
 
 import '../auth/auth_service.dart';
 import '../core/config.dart';
+import '../core/device_identity.dart';
 import '../models/clip.dart';
 import '../models/discover_models.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
+import '../models/premium.dart';
 import '../models/profile_models.dart';
 import 'repository.dart';
 
 part 'api_discover.dart';
+part 'api_premium.dart';
 part 'api_profile.dart';
 
 /// Talks to the Go API. Every call carries the current Firebase ID token.
-class ApiRepository with _ApiDiscover, _ApiProfile, FollowChangeEvents implements SoloRepository {
-  ApiRepository(this._auth, {Dio? dio, this.onWatched})
+class ApiRepository with _ApiDiscover, _ApiProfile, _ApiPremium, FollowChangeEvents implements SoloRepository {
+  ApiRepository(this._auth, {Dio? dio, this.onWatched, this.device})
     : _dio =
           dio ??
           Dio(
@@ -31,6 +34,9 @@ class ApiRepository with _ApiDiscover, _ApiProfile, FollowChangeEvents implement
         onRequest: (o, h) async {
           final t = await _auth.idToken();
           if (t != null) o.headers['Authorization'] = 'Bearer $t';
+          // Wave 3: Premium is per device (at most 3), so every request names its device.
+          final d = device;
+          if (d != null) o.headers.addAll(d.headers);
           h.next(o);
         },
         onError: (e, h) async {
@@ -59,6 +65,9 @@ class ApiRepository with _ApiDiscover, _ApiProfile, FollowChangeEvents implement
 
   /// Streak (wave 2): seconds of video watched, reported once the server has them.
   final void Function(double seconds)? onWatched;
+
+  /// This install (wave 3: Premium device limit); sent with every request.
+  final DeviceIdentity? device;
 
   @override
   Future<Map<String, dynamic>> _get(String path, [Map<String, dynamic>? q]) async {
@@ -134,7 +143,8 @@ class ApiRepository with _ApiDiscover, _ApiProfile, FollowChangeEvents implement
   }
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async => DictEntry.fromJson(await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {'lang': lang}));
+  Future<DictEntry> lookup(String word, String lang) async =>
+      DictEntry.fromJson(await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {'lang': lang, 'src': 'ref'}));
 
   @override
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) => _dio.post('/v1/events', data: {'batch_id': batchId, 'events': events});

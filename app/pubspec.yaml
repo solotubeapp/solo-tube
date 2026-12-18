@@ -31,6 +31,13 @@ dependencies:
   audio_session: ^0.2.4
   share_plus: ^13.3.1
   firebase_messaging: ^17.2.0
+  in_app_purchase: ^3.3.2
+  pdf: ^3.14.0
+  printing: ^6.0.0
+  device_info_plus: ^13.3.0
+  in_app_purchase_android: ^0.5.5
+  in_app_purchase_storekit: ^0.4.17+1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

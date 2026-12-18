@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,7 +28,8 @@ class SettingsScreen extends ConsumerWidget {
     final profile = ref.watch(profileProvider);
     final authState = ref.watch(authStateProvider).value ?? ref.read(authServiceProvider).current;
     final prefs = ref.watch(playerPrefsProvider);
-    final premium = ref.watch(entitlementProvider).isPremium;
+    final ent = ref.watch(entitlementProvider);
+    final premium = ent.isPremium;
     final info = LevelInfo.of(profile.level);
 
     Widget value(String text) => Row(
@@ -107,6 +109,23 @@ class SettingsScreen extends ConsumerWidget {
                       trailing: value(premium ? 'Premium' : 'Free'),
                       onTap: () => showPremium(context, feature: 'Choosing a plan'),
                     ),
+                    // Wave 3: the devices using the account's Premium (max 3).
+                    ListTile(
+                      key: const ValueKey('settings-devices'),
+                      leading: const Icon(Icons.devices_rounded),
+                      title: const Text('Devices'),
+                      trailing: value(ent.hasAccountPremium ? (premium ? 'Premium here' : 'Not on this device') : 'All devices'),
+                      onTap: () => context.push('/settings/devices'),
+                    ),
+                    // Developer switch: debug builds only, never in a release build.
+                    if (kDebugMode)
+                      SwitchListTile(
+                        key: const ValueKey('dev-premium'),
+                        secondary: const Icon(Icons.bug_report_outlined),
+                        title: const Text('Dev Premium (debug)'),
+                        value: ref.read(localStoreProvider).settings['dev_premium'] == true,
+                        onChanged: (v) => ref.read(entitlementProvider.notifier).setDevPremium(v),
+                      ),
                   ]),
                   section('LEARNING', [
                     ListTile(
@@ -286,7 +305,10 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete everything?'),
-        content: const Text('Your account, saved words and history will be deleted. This cannot be undone.'),
+        content: Text(
+          'Your account, saved words and history will be deleted. This cannot be undone.'
+          '${ref.read(entitlementProvider).subscription?.autoRenew == true ? '\n\nYour Premium subscription is billed by ${ref.read(entitlementProvider).subscription!.storeName}: cancel it there too, or it keeps renewing.' : ''}',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
@@ -302,6 +324,7 @@ class SettingsScreen extends ConsumerWidget {
     } catch (_) {}
     await ref.read(authServiceProvider).signOut().catchError((_) {});
     await ref.read(profileProvider.notifier).reset();
+    await ref.read(entitlementProvider.notifier).reset();
     ref.invalidate(savedWordsProvider);
     ref.invalidate(streakProvider);
     ref.invalidate(flashcardFrontProvider);

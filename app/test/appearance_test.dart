@@ -213,11 +213,11 @@ void main() {
         expect(lowContrastText(tester), isEmpty);
       });
 
-      testWidgets('Premium sheet ($mode)', (tester) async {
+      testWidgets('Premium screen ($mode)', (tester) async {
         await pumpApp(tester, location: '/profile', now: now, light: light, prefs: {'onboarded': true});
         showPremium(tester.element(find.byType(Scaffold).last), feature: 'AI explain');
         await tester.pumpAndSettle();
-        expect(find.text('Solo Tube Premium'), findsOneWidget);
+        expect(find.text('Understand every word you hear'), findsOneWidget);
         expect(lowContrastText(tester), isEmpty);
       });
 

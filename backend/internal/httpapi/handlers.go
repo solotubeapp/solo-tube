@@ -544,18 +544,19 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Wave 3: a tap-translation counts toward the Free daily translations. Lookups the
-	// app makes for other reasons (src=audio: pronunciation, src=dictation: a missed
-	// word) do not, but are capped per day so they cannot stand in for translations.
+	// app makes for other reasons (src=ref: pronunciation audio, dictation's missed
+	// word, a saved word's details) do not, but are capped per day so they cannot stand
+	// in for translations.
 	src := r.URL.Query().Get("src")
-	if src != "" && src != "tap" && src != "audio" && src != "dictation" {
-		writeErr(w, http.StatusBadRequest, "bad_src", "src must be tap, audio or dictation")
+	if src != "" && src != "tap" && src != "ref" {
+		writeErr(w, http.StatusBadRequest, "bad_src", "src must be tap or ref")
 		return
 	}
 	tzOff, ok := translateOffset(w, r.URL.Query().Get("tz_offset"))
 	if !ok {
 		return
 	}
-	if src == "audio" || src == "dictation" {
+	if src == "ref" {
 		if !s.allowOtherLookup(r) {
 			writeErr(w, http.StatusTooManyRequests, "lookup_limit", "too many lookups today, try again tomorrow")
 			return

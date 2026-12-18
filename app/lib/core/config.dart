@@ -15,4 +15,11 @@ abstract final class AppConfig {
   /// Preview builds without Firebase: show every sign-in option (they explain that
   /// sign-in isn't available yet) so the full sign-in design can be reviewed.
   static const signInPreview = bool.fromEnvironment('SIGNIN_PREVIEW');
+
+  /// Public site for links shown in the app (Terms, Privacy). The domain will be
+  /// watchsolotube.com; until then the preview host.
+  static const siteBase = String.fromEnvironment('SITE_BASE', defaultValue: 'https://solotube-preview.web.app');
+
+  /// The Android application id (Google Play subscription management links).
+  static const androidPackage = String.fromEnvironment('ANDROID_PACKAGE', defaultValue: 'com.solotube.solo_tube');
 }

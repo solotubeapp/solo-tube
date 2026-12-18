@@ -103,6 +103,21 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
                         ),
                         const SizedBox(height: 16),
                         MonthCalendar(now: now, active: st.days),
+                        // Wave 3: detailed stats (Premium; Free sees a teaser).
+                        const SizedBox(height: 12),
+                        Material(
+                          color: p.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          child: ListTile(
+                            key: const ValueKey('streak-stats'),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            leading: Icon(Icons.insights_rounded, color: p.accent),
+                            title: const Text('Detailed stats', style: TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Text('Minutes per day, words learned, review accuracy', style: TextStyle(fontSize: 12, color: p.muted)),
+                            trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+                            onTap: () => context.push('/stats'),
+                          ),
+                        ),
                       ],
                     ),
                   ),

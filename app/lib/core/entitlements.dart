@@ -1,13 +1,19 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/colors.dart';
-import '../widgets/common.dart';
-import '../widgets/sheets.dart';
+import '../features/premium/premium_screen.dart';
+import '../models/premium.dart';
 import 'providers.dart';
 
-/// Free plan limits (plan doc, "Free/Premium"). The server enforces the ones that
-/// cost money (AI explain); the app enforces the rest and mirrors the server.
+export '../models/premium.dart' show Entitlement, DeviceAccess, SubscriptionInfo;
+
+/// Free plan limits (plan doc, "Free/Premium"). The server enforces them where it owns
+/// the data (translations, AI explain, dictation, saved words, detailed stats); the
+/// app mirrors them so it can explain a limit before asking the server.
 abstract final class FreeLimits {
   static const translationsPerDay = 20;
   static const savedWords = 50;
@@ -15,69 +21,83 @@ abstract final class FreeLimits {
   static const aiExplainLifetime = 5;
 }
 
-/// What the learner's plan allows. Wave 3 fills this from App Store / Play
-/// purchases (and the server's premium_until); until then everyone is Free,
-/// except that a local developer switch can turn Premium on for testing.
-class Entitlement {
-  const Entitlement({required this.isPremium, this.premiumUntil});
-  final bool isPremium;
-  final DateTime? premiumUntil;
-
-  static const free = Entitlement(isPremium: false);
-}
-
+/// The learner's plan on this device. The server decides (GET /v1/me/entitlement):
+/// it knows the store subscriptions and which 3 devices use the account's Premium.
+/// The last answer is kept on the device so an offline start keeps Premium; it is
+/// refreshed at launch, on sign-in changes, when the app comes back to the
+/// foreground and after a purchase, restore or device change.
 class EntitlementNotifier extends Notifier<Entitlement> {
+  DateTime? _lastRefresh;
+  Future<Entitlement>? _inFlight;
+
   @override
   Entitlement build() {
-    final dev = ref.read(localStoreProvider).settings['dev_premium'] == true;
-    return dev ? const Entitlement(isPremium: true) : Entitlement.free;
+    if (_devPremium) return const Entitlement(isPremium: true, device: DeviceAccess.ok);
+    final cached = ref.read(localStoreProvider).entitlement;
+    if (cached == null) return Entitlement.free;
+    final e = Entitlement.fromJson(cached);
+    // A cached period that has ended is Free until the server says otherwise.
+    final until = e.premiumUntil;
+    if (e.isPremium && until != null && !until.isAfter(DateTime.now())) return Entitlement.free;
+    return e;
   }
 
-  /// Developer/test switch only (Settings > About, long-press version).
+  /// The developer switch (Settings > About in debug builds). Release builds ignore it.
+  bool get _devPremium => kDebugMode && ref.read(localStoreProvider).settings['dev_premium'] == true;
+
+  /// Asks the server. Failures keep the current state. [minInterval] skips the call
+  /// when the last refresh was that recent (app resume).
+  Future<Entitlement> refresh({Duration minInterval = Duration.zero}) {
+    final last = _lastRefresh;
+    if (last != null && DateTime.now().difference(last) < minInterval) return Future.value(state);
+    return _inFlight ??= _refresh().whenComplete(() => _inFlight = null);
+  }
+
+  Future<Entitlement> _refresh() async {
+    final before = state;
+    try {
+      final e = await ref.read(repositoryProvider).entitlement();
+      if (!ref.mounted) return e;
+      _lastRefresh = DateTime.now();
+      await apply(e);
+    } catch (_) {
+      // Offline or server down: keep what we know.
+    }
+    return ref.mounted ? state : before;
+  }
+
+  /// Adopts an entitlement the server returned (purchase, device change).
+  Future<void> apply(Entitlement e) async {
+    if (!ref.mounted || _devPremium) return;
+    state = e;
+    await ref.read(localStoreProvider).setEntitlement(e.toJson());
+  }
+
+  /// Signing out / deleting the account: back to Free until the server says otherwise.
+  Future<void> reset() async {
+    _lastRefresh = null;
+    state = _devPremium ? const Entitlement(isPremium: true, device: DeviceAccess.ok) : Entitlement.free;
+    await ref.read(localStoreProvider).setEntitlement(null);
+  }
+
+  /// Developer/test switch only (debug builds).
   Future<void> setDevPremium(bool on) async {
+    assert(kDebugMode, 'dev Premium is a debug-build switch');
+    if (!kDebugMode) return;
     await ref.read(localStoreProvider).mergeSettings({'dev_premium': on});
-    state = on ? const Entitlement(isPremium: true) : Entitlement.free;
+    state = on ? const Entitlement(isPremium: true, device: DeviceAccess.ok) : Entitlement.free;
   }
 }
 
 final entitlementProvider = NotifierProvider<EntitlementNotifier, Entitlement>(EntitlementNotifier.new);
 
-/// Opens the upgrade screen for a Premium-only feature. Wave 3 replaces the body
-/// with the real Premium paywall (route /premium); every caller stays the same.
-Future<void> showPremium(BuildContext context, {required String feature}) {
-  return showAppSheet<void>(
-    context: context,
-    builder: (context) {
-      final p = context.pal;
-      return SheetSurface(
-        key: const ValueKey('premium-sheet'),
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                width: 56,
-                height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
-                child: Icon(Icons.workspace_premium_outlined, color: p.native, size: 28),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Solo Tube Premium',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.text),
-            ),
-            const SizedBox(height: 8),
-            Text('$feature is part of Premium. Plans open in the next update.', style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
-            const SizedBox(height: 22),
-            PrimaryButton(label: 'OK', height: 52, onPressed: () => Navigator.of(context).pop()),
-          ],
-        ),
-      );
-    },
-  );
+/// Opens the Premium screen (route /premium). [feature] names what the learner tried
+/// to use, so the screen can say why it opened (e.g. "AI explain").
+Future<void> showPremium(BuildContext context, {required String feature}) async {
+  final router = GoRouter.maybeOf(context);
+  if (router != null) {
+    await router.push<void>(Uri(path: '/premium', queryParameters: {'feature': feature}).toString());
+    return;
+  }
+  await Navigator.of(context, rootNavigator: true).push<void>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PremiumScreen(feature: feature)));
 }

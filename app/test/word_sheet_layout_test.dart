@@ -10,6 +10,7 @@ import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/models/premium.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 import 'package:solo_tube/widgets/sheets.dart';
 
@@ -31,6 +32,9 @@ class _Repo implements SoloRepository {
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+
+  @override
+  Future<TranslateResult> translate(String word, String lang) async => TranslateResult(await lookup(word, lang));
 }
 
 // A long entry: two-line tip, meaning and definition.

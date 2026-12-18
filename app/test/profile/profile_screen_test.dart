@@ -91,8 +91,8 @@ void main() {
 
     await tester.tap(find.text('Try Premium free for 7 days'));
     await tester.pumpAndSettle();
-    expect(find.text('Solo Tube Premium'), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    expect(find.text('Understand every word you hear'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Settings'));

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/api/androidpublisher/v3"
 
+	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/iap"
 	"github.com/solotubeapp/solo-tube/backend/internal/iap/iaptest"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
@@ -337,8 +339,8 @@ func TestTranslationQuota(t *testing.T) {
 	if code, h := look(tok, words[3], ""); code != 200 || h.Get("X-Translations-Used") != "20" {
 		t.Fatalf("repeat: %d %v", code, h)
 	}
-	// Pronunciation and dictation lookups do not count.
-	if code, _ := look(tok, words[21], "&src=audio"); code != 200 {
+	// Reference lookups (pronunciation, dictation) do not count.
+	if code, _ := look(tok, words[21], "&src=ref"); code != 200 {
 		t.Fatalf("audio lookup: %d", code)
 	}
 	if code, _ := look(tok, "bad", "&src=nope"); code != 400 {
@@ -801,5 +803,25 @@ func TestSubscriptionStore(t *testing.T) {
 	if _, err := e.st.SaveSubscription(ctx, store.Subscription{Platform: "google", OriginalID: "g1", ProductID: product12, Status: store.SubActive,
 		ExpiresAt: &far, StateAt: now}, &v, nil); err != nil {
 		t.Fatalf("restore after delete: %v", err)
+	}
+}
+
+// The web app runs on another origin: the browser only lets it read the translation
+// counters when CORS exposes them.
+func TestCORSExposesTranslationHeaders(t *testing.T) {
+	s := &Server{Cfg: config.Config{CORSOrigins: []string{"https://app.example"}}}
+	h := s.cors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	req := httptest.NewRequest(http.MethodGet, "/v1/dictionary/run?src=tap", nil)
+	req.Header.Set("Origin", "https://app.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	exposed := rec.Header().Get("Access-Control-Expose-Headers")
+	for _, name := range []string{"X-Translations-Used", "X-Translations-Limit", "X-Translations-Bonus"} {
+		if !strings.Contains(exposed, name) {
+			t.Fatalf("%s not exposed: %q", name, exposed)
+		}
+	}
+	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "X-Device-Name") {
+		t.Fatal("X-Device-Name not allowed")
 	}
 }

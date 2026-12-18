@@ -7,25 +7,28 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 
 import '../core/config.dart';
 import '../core/entitlements.dart' show FreeLimits;
 import '../models/explain_dictation.dart';
+import '../models/fsrs.dart' show CardState;
 import '../models/learning.dart';
 import '../models/models.dart';
+import '../models/premium.dart';
 import '../models/profile_models.dart';
 import 'channel_vocab.dart';
 import 'local_store.dart';
 import 'repository.dart';
 
 part 'static_discover.dart';
+part 'static_premium.dart';
 part 'static_profile.dart';
 
 /// Reads a published snapshot (catalog, subtitles, dictionary) and keeps the
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.
-class StaticRepository with _StaticDiscover, _StaticProfile, FollowChangeEvents implements SoloRepository {
+class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, FollowChangeEvents implements SoloRepository {
   StaticRepository(this._local, {Dio? dio, String? base, this.onWatched, DateTime Function()? now})
     : _dio = dio ?? Dio(),
       _base = base ?? AppConfig.staticBase,
@@ -249,8 +252,6 @@ class StaticRepository with _StaticDiscover, _StaticProfile, FollowChangeEvents 
 
   @override
   Future<DictationDay> dictationDone(String day, String key, int correct, int total) async => dictationToday(day);
-
-  bool get _devPremium => _local.settings['dev_premium'] == true;
 
   @override
   Future<ExplainQuota> explainQuota() async =>

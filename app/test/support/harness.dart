@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,9 @@ import 'package:solo_tube/core/streak.dart';
 import 'package:solo_tube/core/words.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/flashcards/flashcard_screen.dart';
+import 'package:solo_tube/features/premium/devices_screen.dart';
+import 'package:solo_tube/features/premium/premium_screen.dart';
+import 'package:solo_tube/features/premium/stats_screen.dart';
 import 'package:solo_tube/features/profile/profile_screen.dart';
 import 'package:solo_tube/features/profile/settings_screen.dart';
 import 'package:solo_tube/features/profile/video_list_screens.dart';
@@ -75,6 +79,7 @@ Future<Harness> pumpApp(
   bool syncs = false,
   bool followAppearance = false, // themeMode from Settings > Appearance instead of [light]
   FakeRepo? repo,
+  List<Override> overrides = const [],
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -98,6 +103,7 @@ Future<Harness> pumpApp(
       fsrsSchedulerProvider.overrideWithValue(FsrsScheduler(enableFuzzing: false)),
       clockProvider.overrideWithValue(() => clock),
       minuteClockProvider.overrideWith(() => FixedClock(clock)),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -114,6 +120,15 @@ Future<Harness> pumpApp(
       GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
       GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
       GoRoute(path: '/following', builder: (_, _) => placeholder('following')),
+      // Premium (wave 3).
+      GoRoute(
+        path: '/premium',
+        builder: (_, s) => PremiumScreen(feature: s.uri.queryParameters['feature'] ?? ''),
+      ),
+      GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
+      GoRoute(path: '/settings/devices', builder: (_, _) => const DevicesScreen()),
+      GoRoute(path: '/devices/limit', builder: (_, _) => const DeviceLimitScreen()),
+      GoRoute(path: '/signin', builder: (_, _) => placeholder('signin')),
       GoRoute(path: '/channel/:id', builder: (_, s) => placeholder('channel ${s.pathParameters['id']}')),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),

@@ -209,5 +209,23 @@ class LocalStore {
   Map<String, dynamic>? get savedVideosSync => _json('saved_videos_sync');
   Future<void> setSavedVideosSync(Map<String, dynamic> v) => _p.setString('saved_videos_sync', jsonEncode(v));
 
+  // Premium (wave 3) ---------------------------------------------------------
+  /// The server's last entitlement answer (offline starts keep Premium).
+  Map<String, dynamic>? get entitlement => _json('entitlement');
+  Future<void> setEntitlement(Map<String, dynamic>? v) => v == null ? _p.remove('entitlement') : _p.setString('entitlement', jsonEncode(v));
+
+  /// Words translated today in the static preview (no server counts them there).
+  ({String day, List<String> words}) get translations {
+    final j = _json('translations');
+    return (day: j?['day'] as String? ?? '', words: [for (final w in (j?['words'] as List? ?? const [])) '$w']);
+  }
+
+  Future<void> setTranslations(String day, List<String> words) => _p.setString('translations', jsonEncode({'day': day, 'words': words}));
+
+  /// The Premium period the learner chose "Continue with Free on this device" for
+  /// (the DeviceLimit screen is not shown again for it).
+  String? get deviceLimitDismissed => _p.getString('device_limit_dismissed');
+  Future<void> setDeviceLimitDismissed(String? v) => v == null ? _p.remove('device_limit_dismissed') : _p.setString('device_limit_dismissed', v);
+
   Future<void> clearAll() => _p.clear();
 }

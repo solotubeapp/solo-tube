@@ -14,6 +14,7 @@ import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/learning.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/models/premium.dart';
 
 class FakeAuth implements AuthService {
   FakeAuth({this.state = const AuthState(AuthKind.guest, uid: 'guest-1')});
@@ -166,6 +167,80 @@ class FakeRepo extends Fake implements SoloRepository {
   Future<void> updateSettings(Map<String, Object?> patch) async {
     calls.add('settings $patch');
   }
+
+  // ------------------------------------------------------------ Premium (wave 3)
+
+  /// What GET /v1/me/entitlement answers.
+  Entitlement entitlementAnswer = Entitlement.free;
+  DeviceList deviceList = DeviceList.empty;
+  LearningStats? statsAnswer;
+  Object? statsError;
+  final removed = <(String, bool)>[];
+  bool removalLimit = false;
+
+  @override
+  Future<Entitlement> entitlement() async {
+    _check();
+    calls.add('entitlement');
+    return entitlementAnswer;
+  }
+
+  @override
+  Future<DeviceList> devices() async {
+    _check();
+    return deviceList;
+  }
+
+  @override
+  Future<DeviceList> removeDevice(String deviceId, {bool claim = false}) async {
+    _check();
+    if (removalLimit) throw const DeviceRemovalLimitException();
+    removed.add((deviceId, claim));
+    final left = [
+      for (final d in deviceList.devices)
+        if (d.id != deviceId) d,
+    ];
+    deviceList = DeviceList(
+      devices: [
+        ...left,
+        if (claim) PremiumDevice(id: 'this', platform: 'web', name: 'Chrome on Mac', lastSeen: DateTime.now(), thisDevice: true),
+      ],
+      max: deviceList.max,
+      removalsLeft: deviceList.removalsLeft - 1,
+      thisDevice: claim ? DeviceAccess.ok : deviceList.thisDevice,
+    );
+    if (claim) {
+      entitlementAnswer = Entitlement(
+        isPremium: true,
+        accountPremium: true,
+        premiumUntil: entitlementAnswer.premiumUntil,
+        device: DeviceAccess.ok,
+        subscription: entitlementAnswer.subscription,
+      );
+    }
+    return deviceList;
+  }
+
+  @override
+  Future<Entitlement> claimDevice() async {
+    _check();
+    calls.add('claim');
+    if (deviceList.devices.where((d) => !d.thisDevice).length >= deviceList.max) throw DeviceLimitException(deviceList);
+    entitlementAnswer = Entitlement(isPremium: true, accountPremium: true, premiumUntil: entitlementAnswer.premiumUntil, device: DeviceAccess.ok);
+    return entitlementAnswer;
+  }
+
+  @override
+  Future<LearningStats> stats(int days, int tzOffsetMinutes) async {
+    _check();
+    calls.add('stats $days $tzOffsetMinutes');
+    if (statsError != null) throw statsError!;
+    return statsAnswer ?? const LearningStats(days: [], wordsSaved: 0, wordsLearned: 0, reviews: 0, correct: 0, watchSec: 0);
+  }
+
+  /// Tap-translations go to [lookup] (tests override it).
+  @override
+  Future<TranslateResult> translate(String word, String lang) async => TranslateResult(await lookup(word, lang));
 }
 
 SavedWord word(

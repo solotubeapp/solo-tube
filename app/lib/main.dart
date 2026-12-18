@@ -13,6 +13,7 @@ import 'auth/auth_service.dart';
 import 'auth/firebase_auth_service.dart';
 import 'auth/local_auth.dart';
 import 'core/config.dart';
+import 'core/device_identity.dart';
 import 'core/platform/web_url.dart';
 import 'core/providers.dart';
 import 'core/streak.dart';
@@ -24,6 +25,8 @@ import 'data/static_repository.dart';
 import 'features/channels/follow_controller.dart';
 import 'features/notifications/notifications_controller.dart';
 import 'features/notifications/push_messaging.dart';
+// Premium, in-app purchase, devices (wave 3)
+import 'features/premium/premium_startup.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -44,13 +47,15 @@ Future<void> main() async {
     auth = LocalAuthService(local);
     repo = StaticRepository(local, onWatched: onWatched);
   } else {
+    // Wave 3: the device id/name the server uses for the 3-device Premium limit.
+    final device = await DeviceIdentity.load(local);
     final options = DefaultFirebaseOptions.currentPlatform;
     if (options != null) {
       await Firebase.initializeApp(options: options);
       if (!kIsWeb) push = FirebasePushMessaging();
       late final ApiRepository api;
       auth = FirebaseAuthService(onMerge: (guestToken) => mergeGuestReliably(api, local, guestToken));
-      api = ApiRepository(auth, onWatched: onWatched);
+      api = ApiRepository(auth, onWatched: onWatched, device: device);
       repo = api;
       final pending = local.pendingMerge;
       if (pending != null) {
@@ -63,7 +68,7 @@ Future<void> main() async {
     } else {
       // Platform not registered with Firebase yet: dev backend with guest tokens.
       auth = LocalAuthService(local);
-      repo = ApiRepository(auth, onWatched: onWatched);
+      repo = ApiRepository(auth, onWatched: onWatched, device: device);
       if (kReleaseMode) debugPrint('Firebase is not configured for this platform; running as guest.');
     }
   }
@@ -82,6 +87,8 @@ Future<void> main() async {
   final pushController = container.read(pushControllerProvider.notifier)..router = container.read(routerProvider);
   unawaited(pushController.start());
   auth.changes.map((a) => a.uid).distinct().skip(1).listen((_) => pushController.onAccountChanged());
+  // Premium (wave 3): store purchases from launch, entitlement refreshes, device limit.
+  PremiumStartup(container, router: () => container.read(routerProvider)).start(auth);
   // Returning users: make sure the guest identity exists and the profile is synced.
   if (local.onboarded) unawaited(container.read(profileProvider.notifier).syncToServer());
 

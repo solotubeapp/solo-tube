@@ -12,6 +12,7 @@ import '../../widgets/common.dart';
 import '../dictation/dictation_screen.dart';
 import '../translate/pronouncer.dart';
 import 'word_detail_sheet.dart';
+import 'words_pdf.dart';
 
 /// My words: what is due, the saved list by learning stage, and the way into
 /// flashcards and dictation.
@@ -23,6 +24,7 @@ class WordsScreen extends ConsumerStatefulWidget {
 }
 
 class _WordsScreenState extends ConsumerState<WordsScreen> {
+  bool _exporting = false;
   WordBucket? _filter; // null = All
 
   @override
@@ -61,7 +63,14 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                     child: Text('My words', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
                   ),
                   if (words.isNotEmpty)
-                    IconButton(onPressed: () => _export(context), icon: const Icon(Icons.file_download_outlined), tooltip: 'Export to PDF (Premium)'),
+                    IconButton(
+                      key: const ValueKey('words-export'),
+                      onPressed: _exporting ? null : () => _export(context),
+                      icon: _exporting
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.file_download_outlined),
+                      tooltip: ref.watch(entitlementProvider).isPremium ? 'Export to PDF' : 'Export to PDF (Premium)',
+                    ),
                 ],
               ),
             ),
@@ -127,7 +136,21 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
 
   Future<void> _export(BuildContext context) async {
     if (!ref.read(entitlementProvider).isPremium) return showPremium(context, feature: 'Export to PDF');
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export to PDF arrives in the next update.')));
+    final messenger = ScaffoldMessenger.of(context);
+    final words = ref.read(savedWordsProvider);
+    if (words.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Save some words first, then export them.')));
+      return;
+    }
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      await ref.read(wordsPdfExporterProvider)(words);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Couldn’t create the PDF. Try again.')));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 }
 

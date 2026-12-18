@@ -5,6 +5,7 @@ import '../models/discover_models.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
+import '../models/premium.dart';
 import '../models/profile_models.dart';
 
 enum FeedTab { forYou, following, trending }
@@ -41,6 +42,9 @@ abstract interface class SoloRepository {
   Future<List<Cue>> subtitles(String id, String lang);
   Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0});
   Future<void> setFollow(String channelId, bool follow);
+
+  /// A dictionary entry for reference (pronunciation, dictation): not a translation,
+  /// so it does not count toward the Free daily translations.
   Future<DictEntry> lookup(String word, String lang);
 
   /// Sends a batch of behaviour events. A retried batch keeps its [batchId].
@@ -149,6 +153,37 @@ abstract interface class SoloRepository {
 
   /// A channel's clips: newest video first, each video's clips in order.
   Future<ClipPage> channelClips(String channelId, {String? cursor});
+
+  // Premium, In-App Purchase, Free limits, devices (wave 3) --------------------
+
+  /// The plan as it applies on this device. The static preview is always Free.
+  Future<Entitlement> entitlement();
+
+  /// Sends a store purchase for the server to verify and link to the account; the app
+  /// finishes the store transaction only after this returns. Throws
+  /// [PurchaseRejectedException] when the server refuses it for good.
+  Future<Entitlement> verifyPurchase(PurchaseProof proof);
+
+  /// The account's Premium devices.
+  Future<DeviceList> devices();
+
+  /// Uses Premium on this device again when a slot is free; throws [DeviceLimitException].
+  Future<Entitlement> claimDevice();
+
+  /// Signs [deviceId] out of Premium; with [claim] this device takes its slot. Throws
+  /// [DeviceRemovalLimitException] past 3 removals in 30 days.
+  Future<DeviceList> removeDevice(String deviceId, {bool claim = false});
+
+  /// A tap-translation of [word]: counts toward today's Free translations. Throws
+  /// [TranslateLimitException] when they (and the bonus) are used up.
+  Future<TranslateResult> translate(String word, String lang);
+
+  /// Today's Free translations.
+  Future<TranslationQuota> translationQuota();
+
+  /// Premium detailed stats for the last [days] local days. Throws
+  /// [PremiumRequiredException] for a Free account.
+  Future<LearningStats> stats(int days, int tzOffsetMinutes);
 }
 
 /// Implements [SoloRepository.followChanges]; call [notifyFollowChanged] after a follow

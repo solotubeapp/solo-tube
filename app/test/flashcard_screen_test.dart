@@ -106,8 +106,9 @@ void main() {
     final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
     await tester.tap(find.text('Watch this moment in the video'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Watching the moment in the video is part of Premium'), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    expect(find.text('Understand every word you hear'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('premium-highlight')), matching: find.textContaining('clip flashcards')), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
     await h.container.read(entitlementProvider.notifier).setDevPremium(true);

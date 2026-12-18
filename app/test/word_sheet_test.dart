@@ -9,6 +9,7 @@ import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/models/premium.dart';
 
 import 'support/fake_audio.dart';
 
@@ -34,6 +35,9 @@ class _Repo implements SoloRepository {
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+
+  @override
+  Future<TranslateResult> translate(String word, String lang) async => TranslateResult(await lookup(word, lang));
 }
 
 const _audio = 'https://cdn.example.com/audio/v1/commute';

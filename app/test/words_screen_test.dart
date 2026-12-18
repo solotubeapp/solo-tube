@@ -4,11 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/pos.dart';
 import 'package:solo_tube/core/words.dart';
+import 'package:solo_tube/features/premium/premium_screen.dart';
 import 'package:solo_tube/features/words/word_detail_sheet.dart';
+import 'package:solo_tube/features/words/words_pdf.dart';
 import 'package:solo_tube/features/words/word_limit_sheet.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
-import 'package:solo_tube/widgets/common.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
@@ -130,7 +131,24 @@ void main() {
     await pumpApp(tester, now: now, words: sample());
     await tester.tap(find.byTooltip('Export to PDF (Premium)'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Export to PDF is part of Premium'), findsOneWidget);
+    expect(find.text('Understand every word you hear'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('premium-highlight')), matching: find.textContaining('PDF export')), findsOneWidget);
+  });
+
+  testWidgets('Premium exports the saved words to PDF', (tester) async {
+    final exported = <List<SavedWord>>[];
+    await pumpApp(
+      tester,
+      now: now,
+      words: sample(),
+      prefs: {
+        'settings': jsonEncode({'dev_premium': true}),
+      },
+      overrides: [wordsPdfExporterProvider.overrideWithValue((w) async => exported.add(w))],
+    );
+    await tester.tap(find.byTooltip('Export to PDF'));
+    await tester.pumpAndSettle();
+    expect(exported.single.length, sample().length);
   });
 
   testWidgets('sheets from the Words tab cover the tab bar and are opaque', (tester) async {
@@ -147,18 +165,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(WordDetailSheet), findsNothing);
 
-    // Premium placeholder: a real sheet surface (not text over the screen) with the white pill.
+    // Premium: a full screen over the tab bar.
     await tester.tap(find.byTooltip('Export to PDF (Premium)'));
     await tester.pumpAndSettle();
-    final sheet = find.byKey(const ValueKey('premium-sheet'));
-    expect(tester.getRect(sheet).bottom, screen.height);
-    final box = tester.widget<Container>(find.descendant(of: sheet, matching: find.byType(Container)).first);
-    final color = (box.decoration! as BoxDecoration).color!;
-    expect(color.a, 1.0, reason: 'opaque background');
-    expect(find.descendant(of: sheet, matching: find.byType(PrimaryButton)), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    expect(tester.getRect(find.byType(PremiumScreen)), Offset.zero & screen);
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
-    expect(sheet, findsNothing);
+    expect(find.byType(PremiumScreen), findsNothing);
   });
 
   test('part-of-speech labels are short everywhere, lists included', () {

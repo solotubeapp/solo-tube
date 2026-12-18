@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/entitlements.dart';
 import '../../core/providers.dart';
@@ -9,6 +10,8 @@ import '../../core/words.dart';
 import '../../models/level.dart';
 import '../../theme/colors.dart';
 import '../channels/follow_controller.dart';
+import '../premium/premium_format.dart';
+import '../premium/premium_screen.dart' show manageSubscriptionUrl;
 import 'profile_providers.dart';
 import 'saved_videos.dart';
 
@@ -22,7 +25,8 @@ class ProfileScreen extends ConsumerWidget {
     final p = context.pal;
     final profile = ref.watch(profileProvider);
     final authState = ref.watch(authStateProvider).value ?? ref.read(authServiceProvider).current;
-    final premium = ref.watch(entitlementProvider).isPremium;
+    final ent = ref.watch(entitlementProvider);
+    final premium = ent.isPremium;
     final info = LevelInfo.of(profile.level);
     final name = authState.signedIn ? (authState.displayName?.isNotEmpty == true ? authState.displayName! : (authState.email ?? 'Signed in')) : 'Guest';
     final initial = authState.signedIn && name.isNotEmpty ? name.characters.first.toUpperCase() : null;
@@ -68,11 +72,18 @@ class ProfileScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            if (premium) ...[const SizedBox(width: 8), const PremiumPill()],
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -96,6 +107,8 @@ class ProfileScreen extends ConsumerWidget {
                 ],
               ),
               if (!premium) ...[const SizedBox(height: 16), const PremiumBanner()],
+              // Wave 3 (design: ProfilePremium): Premium that won't renew, ending soon.
+              if (premium && ent.endingSoon(DateTime.now())) ...[const SizedBox(height: 16), PremiumEndingCard(ent: ent)],
               const SizedBox(height: 12),
               const ProfileStats(),
               const SizedBox(height: 12),
@@ -150,6 +163,90 @@ class PremiumBanner extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The small "PREMIUM" label next to the name (and on Premium-only rows).
+class PremiumPill extends StatelessWidget {
+  const PremiumPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: p.isDark ? StColors.gold : const Color(0xFFB7791F), borderRadius: BorderRadius.circular(6)),
+      child: Text(
+        'PREMIUM',
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: p.isDark ? Colors.black : Colors.white),
+      ),
+    );
+  }
+}
+
+/// "Premium ends in 7 days" (design: ProfilePremium): Premium that won't renew.
+class PremiumEndingCard extends StatelessWidget {
+  const PremiumEndingCard({super.key, required this.ent});
+  final Entitlement ent;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final days = ent.daysLeft(DateTime.now()) ?? 0;
+    final until = ent.premiumUntil;
+    final sub = ent.subscription;
+    final line = [if (until != null) 'Until ${formatDate(until)}', if (sub != null) '${sub.planName} on ${sub.storeName}'].join(' · ');
+    return Container(
+      key: const ValueKey('premium-ending'),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(StColors.gold.withValues(alpha: p.isDark ? 0.10 : 0.14), p.surface),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: StColors.gold.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.workspace_premium_outlined, color: p.isDark ? StColors.gold : const Color(0xFFB7791F), size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      days <= 0 ? 'Premium ends today' : 'Premium ends in $days ${days == 1 ? 'day' : 'days'}',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text),
+                    ),
+                    if (line.isNotEmpty) ...[const SizedBox(height: 2), Text(line, style: TextStyle(fontSize: 13, height: 1.35, color: p.text2))],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 44,
+            child: FilledButton(
+              key: const ValueKey('premium-renew'),
+              onPressed: () async {
+                // A store subscription is renewed by turning auto-renew back on in the store.
+                if (sub != null) {
+                  try {
+                    await launchUrl(manageSubscriptionUrl(sub), mode: LaunchMode.externalApplication);
+                  } catch (_) {}
+                } else if (context.mounted) {
+                  await showPremium(context, feature: 'Renew Premium');
+                }
+              },
+              style: FilledButton.styleFrom(backgroundColor: p.primaryFill, foregroundColor: p.primaryInk, shape: const StadiumBorder()),
+              child: const Text('Renew Premium', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -333,6 +430,22 @@ class ProfileLists extends ConsumerWidget {
             row(Icons.bookmark_border_rounded, 'Saved videos', '/saved', value: saved > 0 ? '$saved' : null),
             row(Icons.people_outline_rounded, 'Channels you follow', '/following', value: following != null && following > 0 ? '$following' : null),
             row(Icons.history_rounded, 'Watch history', '/history'),
+            // Wave 3: detailed stats (Premium; Free sees a teaser).
+            ListTile(
+              key: const ValueKey('profile-stats'),
+              minTileHeight: 52,
+              leading: Icon(Icons.insights_rounded, size: 22, color: p.muted),
+              title: const Text('Detailed stats', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!ref.watch(entitlementProvider).isPremium) const PremiumPill(),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, color: p.muted),
+                ],
+              ),
+              onTap: () => context.push('/stats'),
+            ),
           ],
         ),
       ),
