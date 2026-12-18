@@ -8,6 +8,8 @@
 //	stctl import-transcript <video_id> <groq_verbose.json>
 //	stctl process <video_id>
 //	stctl status
+//	stctl clips <video_id>|all
+//	stctl export-static -out DIR
 package main
 
 import (
@@ -63,6 +65,8 @@ func main() {
 		err = d.Pipeline.ProcessVideo(ctx, args[0])
 	case "status":
 		err = status(ctx, d)
+	case "clips":
+		err = clips(ctx, d, args)
 	case "export-static":
 		err = exportStatic(ctx, d, args)
 	default:
@@ -74,7 +78,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR")
 	os.Exit(2)
 }
 
@@ -331,6 +335,14 @@ func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
 			return err
 		}
 	}
+	// Clips (wave 2): every active clip with its video card and cue range.
+	clipList, err := d.Store.ExportClips(ctx)
+	if err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(*out, "clips.json"), map[string]any{"clips": clipList, "exported_at": time.Now().UTC()}); err != nil {
+		return err
+	}
 	entries, forms, err := d.Store.DictionaryDump(ctx, *lang)
 	if err != nil {
 		return err
@@ -338,7 +350,7 @@ func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
 	if err := writeJSON(filepath.Join(*out, "dict."+*lang+".json"), map[string]any{"entries": entries, "forms": forms}); err != nil {
 		return err
 	}
-	fmt.Printf("exported %d videos, %d dictionary entries to %s\n", len(vids), len(entries), *out)
+	fmt.Printf("exported %d videos, %d clips, %d dictionary entries to %s\n", len(vids), len(clipList), len(entries), *out)
 	return nil
 }
 
@@ -348,4 +360,31 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+// clips (re)picks the clips of one ready video, or of every ready video, synchronously
+// (backfill for videos published before the clips step existed).
+func clips(ctx context.Context, d *app.Deps, args []string) error {
+	if len(args) != 1 {
+		usage()
+	}
+	ids := []string{args[0]}
+	if args[0] == "all" {
+		var err error
+		if ids, err = d.Store.VideoIDsByStatus(ctx, "ready", 100000); err != nil {
+			return err
+		}
+	}
+	failed := 0
+	for _, id := range ids {
+		if err := d.Pipeline.ProcessClips(ctx, id); err != nil {
+			if len(ids) == 1 {
+				return err
+			}
+			failed++
+			fmt.Fprintf(os.Stderr, "%s: %v\n", id, err)
+		}
+	}
+	fmt.Printf("clips picked for %d videos (%d failed)\n", len(ids)-failed, failed)
+	return nil
 }

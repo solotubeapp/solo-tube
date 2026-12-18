@@ -84,6 +84,12 @@ func (s *Server) Router() http.Handler {
 			r.Delete("/channels/{id}/follow", s.unfollow)
 			r.With(s.rateLimitUser("dict", 120, time.Minute)).Get("/dictionary/{word}", s.lookupWord)
 			r.With(s.rateLimitUser("events", 120, time.Minute)).Post("/events", s.postEvents)
+			// Clips (wave 2).
+			r.Get("/clips/feed/{tab}", s.getClipFeed)
+			r.Get("/clips/saved", s.getSavedClips)
+			r.Get("/videos/{id}/clips", s.getVideoClips)
+			r.With(s.rateLimitUser("clipsave", 120, time.Minute)).Put("/clips/{id}/save", s.putSavedClip)
+			r.With(s.rateLimitUser("clipsave", 120, time.Minute)).Delete("/clips/{id}/save", s.deleteSavedClip)
 		})
 	})
 

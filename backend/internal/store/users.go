@@ -211,6 +211,8 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 			`UPDATE users t SET level = f.level, native_lang = f.native_lang, onboarded_at = COALESCE(t.onboarded_at, f.onboarded_at)
 			   FROM users f WHERE f.id = $1 AND t.id = $2 AND t.onboarded_at IS NULL`,
 			`UPDATE events SET user_id = $2 WHERE user_id = $1 AND server_ts > now() - interval '90 days'`,
+			// Clips (wave 2): saved clips follow the learner into the account.
+			`INSERT INTO saved_clips (user_id, clip_id, created_at) SELECT $2, clip_id, created_at FROM saved_clips WHERE user_id = $1 ON CONFLICT DO NOTHING`,
 		}
 		for _, q := range stmts {
 			if _, err := tx.Exec(ctx, q, from, into); err != nil {
