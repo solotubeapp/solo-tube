@@ -82,7 +82,8 @@ jobs:
           lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           echo "enabling safaridriver"; lim 120 sudo safaridriver --enable </dev/null; echo "enable exit $?"
           safaridriver -p 4444 --diagnose >/tmp/safaridriver.log 2>&1 &
-          sleep 3; echo "safaridriver started"
+          xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari || true
+          sleep 10; echo "safaridriver started"
           lim 1500 node sim-gate.mjs http://127.0.0.1:8080
       - name: Driver log
         if: always()

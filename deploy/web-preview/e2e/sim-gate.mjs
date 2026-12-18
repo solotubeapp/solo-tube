@@ -189,8 +189,18 @@ async function save(driver, name) {
 
 const caps = { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true };
 if (process.env.SIM_UDID) caps['safari:deviceUDID'] = process.env.SIM_UDID;
-console.log('starting a Safari session on the iOS Simulator');
-const driver = await within(new Builder().usingServer('http://127.0.0.1:4444').withCapabilities(caps).build(), 240000, 'session start');
+// Session start sometimes times out while the simulator wakes Safari: retry.
+let driver;
+for (let attempt = 1; attempt <= 4 && !driver; attempt++) {
+  console.log(`starting a Safari session on the iOS Simulator (attempt ${attempt})`);
+  try {
+    driver = await within(new Builder().usingServer('http://127.0.0.1:4444').withCapabilities(caps).build(), 240000, 'session start');
+  } catch (e) {
+    console.log(`session start failed: ${String(e.message || e).slice(0, 200)}`);
+    await sleep(15000);
+  }
+}
+if (!driver) { console.log('FAILED: could not start Safari on the simulator'); process.exit(1); }
 console.log('session started');
 try {
   for (const v of VIDEOS) {
