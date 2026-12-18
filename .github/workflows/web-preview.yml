@@ -37,25 +37,54 @@ jobs:
         with: {name: site, path: deploy/web-preview/public, retention-days: 3}
 
   # Deploy gate (Quoc, 2026-12-18): YouTube's own UI must never show over the
-  # player. Real WebKit on macOS with an iPhone profile (YouTube serves iPhones its
-  # mobile player, which Linux WebKit cannot play). Nothing deploys if it fails.
+  # player. Real Mobile Safari on an iPhone in the iOS Simulator, driven by Apple's
+  # safaridriver. Nothing deploys if it fails.
   gate:
     needs: build
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: site, path: deploy/web-preview/public}
-      - name: No YouTube UI over the player (WebKit, iPhone)
+      - name: Boot an iPhone simulator with Safari remote automation on
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              if not m: continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for dev in devs:
+                  if not re.fullmatch(r"iPhone \d+ Pro", dev["name"]): continue
+                  key = (ver, int(re.search(r"\d+", dev["name"]).group()))
+                  if best is None or key > best[0]: best = (key, dev["udid"], dev["name"], rt)
+          print(best[1]); print(best[2], best[3], file=sys.stderr)
+          ')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          # Settings > Safari > Advanced > Remote Automation / Web Inspector
+          xcrun simctl spawn "$UDID" defaults write com.apple.mobilesafari RemoteAutomationEnabled -bool true || true
+          xcrun simctl spawn "$UDID" defaults write com.apple.mobilesafari WebKitDeveloperExtrasEnabledPreferenceKey -bool true || true
+          xcrun simctl spawn "$UDID" defaults write com.apple.WebKit.WebContent WebKitDeveloperExtrasEnabledPreferenceKey -bool true || true
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: No YouTube UI over the player (Mobile Safari, iPhone)
         working-directory: deploy/web-preview/e2e
+        env: {SIM_UDID: "${{ steps.sim.outputs.udid }}"}
         run: |
           npm install --no-audit --no-fund
-          npx playwright install webkit
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
-          curl -sf -o /dev/null http://127.0.0.1:8080/ || { cat /tmp/http.log; exit 1; }
-          HEADED=1 node yt-chrome.mjs http://127.0.0.1:8080
+          sudo safaridriver --enable
+          safaridriver -p 4444 --diagnose >/tmp/safaridriver.log 2>&1 &
+          sleep 3
+          node sim-gate.mjs http://127.0.0.1:8080
+      - name: Driver log
+        if: failure()
+        run: tail -n 60 /tmp/safaridriver.log || true
       - name: Keep gate screenshots
         if: always()
         uses: actions/upload-artifact@v4

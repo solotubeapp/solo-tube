@@ -3,6 +3,12 @@
   "private": true,
   "type": "module",
   "description": "Deploy gate for the web preview: YouTube's own UI must never be visible over the player (WebKit, iPhone).",
-  "scripts": {"test": "node yt-chrome.mjs"},
-  "dependencies": {"playwright": "1.66.1", "pngjs": "7.0.0"}
+  "scripts": {
+    "test": "node sim-gate.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0",
+    "selenium-webdriver": "4.55.0"
+  }
 }
