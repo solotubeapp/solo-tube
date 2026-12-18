@@ -10,12 +10,15 @@ name: web-preview
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/project-thread-pg79ng"]
+    # pg79ng (wave 1) deploys the live preview; the wave 2 branch deploys to the
+    # "wave2" preview channel (its own URL) so both can be reviewed side by side.
+    branches: ["claude/project-thread-pg79ng", "claude/project-thread-2x2b6p"]
     paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
 permissions:
   contents: read
   id-token: write
-concurrency: {group: web-preview, cancel-in-progress: true}
+  statuses: write
+concurrency: {group: "web-preview-${{ github.ref_name }}", cancel-in-progress: true}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -80,6 +83,17 @@ jobs:
         with:
           workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
           service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
-      - name: Deploy
+      - name: Deploy (live site)
+        if: github.ref_name != 'claude/project-thread-2x2b6p'
         working-directory: deploy/web-preview
         run: npx --yes firebase-tools@16 deploy --only hosting:solotube-preview --project solotube-app --non-interactive
+      - name: Deploy (wave2 preview channel)
+        if: github.ref_name == 'claude/project-thread-2x2b6p'
+        working-directory: deploy/web-preview
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          npx --yes firebase-tools@16 hosting:channel:deploy wave2 --only solotube-preview --expires 30d --project solotube-app --non-interactive --json > channel.json
+          url=$(node -e 'const j=require("./channel.json");const r=j.result||{};const v=Object.values(r)[0]||{};console.log(v.url||"")')
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
+          # Publish the channel URL as a commit status so it can be read without the logs.
+          gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" -f state=success -f context=web-preview/wave2 -f target_url="$url" -f description="wave2 preview deployed"

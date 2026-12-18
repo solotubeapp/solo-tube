@@ -273,7 +273,7 @@
 {"lemma": "coral", "tip": "Nhấn âm 1: COR-al; Mỹ /ˈkɔːrəl/, Anh /ˈkɒrəl/.", "source": "claude", "version": 1}
 {"lemma": "core", "tip": "Mỹ /kɔːr/, Anh /kɔː/; giống \"corps\".", "ipa_us": "/kɔːr/", "ipa_uk": "/kɔː/", "source": "claude", "version": 1}
 {"lemma": "corner", "tip": "Nhấn âm 1: COR-ner; Mỹ có /r/ hai lần.", "source": "claude", "version": 1}
-{"lemma": "corporate", "tip": "Nhấn âm 1: COR-po-rate; đuôi đọc yếu /rət/.", "source": "claude", "version": 1}
+{"lemma": "corporate", "tip": "Nhấn âm 1: COR-po-rate; đuôi đọc yếu /rət/.", "ipa_us": "/ˈkɔːr.pɚ.ət/", "ipa_uk": "/ˈkɔː.pər.ət/", "source": "claude", "version": 1}
 {"lemma": "correct", "tip": "Nhấn âm 2: cor-RECT; nhớ cụm /kt/ cuối.", "source": "claude", "version": 1}
 {"lemma": "correctly", "tip": "Nhấn âm 2; /t/ trước /l/ thường nuốt nhẹ.", "source": "claude", "version": 1}
 {"lemma": "cost", "tip": "Mỹ /kɔːst/, Anh /kɒst/; cuối /st/ rõ.", "source": "claude", "version": 1}
@@ -445,7 +445,7 @@
 {"lemma": "experience", "tip": "Nhấn âm 2: ex-PE-ri-ence /ɪkˈspɪriəns/.", "source": "claude", "version": 1}
 {"lemma": "experiment", "tip": "Nhấn âm 2: ex-PER-i-ment; cuối /mənt/.", "source": "claude", "version": 1}
 {"lemma": "experimentation", "tip": "Nhấn âm 5: ex-per-i-men-TA-tion.", "ipa_us": "/ɪkˌsperəmenˈteɪʃn/", "ipa_uk": "/ɪkˌsperɪmenˈteɪʃn/", "source": "claude", "version": 1}
-{"lemma": "export", "tip": "Động từ nhấn âm 2: ex-PORT; danh từ nhấn âm 1: EX-port.", "source": "claude", "version": 1}
+{"lemma": "export", "tip": "Động từ nhấn âm 2: ex-PORT; danh từ nhấn âm 1: EX-port.", "ipa_us": "/ɪkˈspɔrt/", "ipa_uk": "/ɪkˈspɔːt/", "source": "claude", "version": 1}
 {"lemma": "express", "tip": "Nhấn âm 2: ex-PRESS; \"x\" là /ks/, cuối /s/.", "source": "claude", "version": 1}
 {"lemma": "external", "tip": "Nhấn âm 2: ex-TER-nal; \"er\" là /ɜː/.", "source": "claude", "version": 1}
 {"lemma": "extra", "tip": "Nhấn âm 1: EX-tra; \"x\" là /ks/: /ˈekstrə/.", "source": "claude", "version": 1}
@@ -470,7 +470,7 @@
 {"lemma": "favourite", "tip": "Cách viết Anh; đọc /ˈfeɪvərɪt/.", "source": "claude", "version": 1}
 {"lemma": "feature", "tip": "Nhấn âm 1: FEA-ture; \"-ture\" là /tʃər/.", "source": "claude", "version": 1}
 {"lemma": "feel", "tip": "\"ee\" là /iː/ dài; cuối /l/; khác \"fill\" /ɪ/ ngắn.", "ipa_us": "/fiːl/", "ipa_uk": "/fiːl/", "source": "claude", "version": 1}
-{"lemma": "few", "tip": "Đọc /fjuː/ \"phiu\"; có âm /j/ sau /f/.", "source": "claude", "version": 1}
+{"lemma": "few", "tip": "Đọc /fjuː/ \"phiu\"; có âm /j/ sau /f/.", "ipa_us": "/fjuː/", "ipa_uk": "/fjuː/", "source": "claude", "version": 1}
 {"lemma": "fiber", "tip": "Nhấn âm 1: FI-ber; \"i\" là /aɪ/.", "source": "claude", "version": 1}
 {"lemma": "fifth", "tip": "Cuối /fθ/ khó: /f/ rồi /θ/ (lưỡi giữa răng).", "source": "claude", "version": 1}
 {"lemma": "fight", "tip": "\"igh\" là /aɪ/, \"gh\" câm; nhớ /t/ cuối.", "source": "claude", "version": 1}
@@ -581,7 +581,7 @@
 {"lemma": "he", "tip": "Đọc /hiː/; trong câu thường yếu /i/.", "source": "claude", "version": 1}
 {"lemma": "he'd", "tip": "Đọc /hiːd/; nhớ /d/ cuối (= he had / he would).", "source": "claude", "version": 1}
 {"lemma": "headphone", "tip": "Nhấn âm 1: HEAD-phone; \"ph\" là /f/.", "ipa_us": "/ˈhɛdˌfoʊn/", "ipa_uk": "/ˈhedfəʊn/", "source": "claude", "version": 1}
-{"lemma": "hear", "tip": "Đọc /hɪr/ (Mỹ), /hɪə/ (Anh); giống \"here\".", "source": "claude", "version": 1}
+{"lemma": "hear", "tip": "Đọc /hɪr/ (Mỹ), /hɪə/ (Anh); giống \"here\".", "ipa_us": "/hɪr/", "ipa_uk": "/hɪə/", "source": "claude", "version": 1}
 {"lemma": "heavy", "tip": "\"ea\" đọc /e/: /ˈhevi/; /v/ rung môi.", "source": "claude", "version": 1}
 {"lemma": "heavyweight", "tip": "Nhấn âm 1: HEAV-y-weight; \"eigh\" là /eɪ/.", "source": "claude", "version": 1}
 {"lemma": "Hebrew", "tip": "Nhấn âm 1: HE-brew /ˈhiːbruː/.", "source": "claude", "version": 1}
@@ -688,7 +688,7 @@
 {"lemma": "it", "tip": "Đọc /ɪt/ ngắn; bật /t/ cuối nhẹ.", "ipa_us": "/ɪt/", "ipa_uk": "/ɪt/", "source": "claude", "version": 1}
 {"lemma": "it will", "tip": "Đọc /ɪt wɪl/; nói nhanh thành it'll /ˈɪtl/.", "ipa_us": "/ɪt wɪl/", "ipa_uk": "/ɪt wɪl/", "source": "claude", "version": 1}
 {"lemma": "itself", "tip": "Nhấn âm 2: it-SELF.", "source": "claude", "version": 1}
-{"lemma": "jack", "tip": "\"j\" là /dʒ/; \"a\" mở /æ/; bật /k/ cuối.", "source": "claude", "version": 1}
+{"lemma": "jack", "tip": "\"j\" là /dʒ/; \"a\" mở /æ/; bật /k/ cuối.", "ipa_us": "/dʒæk/", "ipa_uk": "/dʒæk/", "source": "claude", "version": 1}
 {"lemma": "job", "tip": "Mỹ /dʒɑːb/, Anh /dʒɒb/; nhớ /b/ cuối.", "ipa_us": "/dʒɑːb/", "ipa_uk": "/dʒɒb/", "source": "claude", "version": 1}
 {"lemma": "journey", "tip": "Nhấn âm 1; \"our\" đọc /ɜː/: /ˈdʒɜːrni/.", "source": "claude", "version": 1}
 {"lemma": "just", "tip": "\"u\" như \"ă\": /dʒʌst/; cuối /st/.", "source": "claude", "version": 1}
@@ -1102,7 +1102,7 @@
 {"lemma": "quote", "tip": "\"qu\" là /kw/; \"o\" là /oʊ/.", "source": "claude", "version": 1}
 {"lemma": "rainfall", "tip": "Nhấn âm 1: RAIN-fall; \"all\" là /ɔːl/.", "source": "claude", "version": 1}
 {"lemma": "ram", "tip": "\"a\" mở /æ/; mím môi /m/ cuối.", "source": "claude", "version": 1}
-{"lemma": "random", "tip": "Nhấn âm 1: RAN-dom; \"dom\" đọc yếu /dəm/.", "source": "claude", "version": 1}
+{"lemma": "random", "tip": "Nhấn âm 1: RAN-dom; \"dom\" đọc yếu /dəm/.", "ipa_us": "/ˈrændəm/", "ipa_uk": "/ˈrændəm/", "source": "claude", "version": 1}
 {"lemma": "rare", "tip": "Mỹ /rer/, Anh /reə/.", "source": "claude", "version": 1}
 {"lemma": "rate", "tip": "\"a\" là /eɪ/; bật /t/ cuối.", "source": "claude", "version": 1}
 {"lemma": "rather", "tip": "Mỹ /ˈræðər/, Anh /ˈrɑːðə/; \"th\" là /ð/.", "source": "claude", "version": 1}
@@ -1460,7 +1460,7 @@
 {"lemma": "unproductive", "tip": "Nhấn âm 3: un-pro-DUC-tive.", "source": "claude", "version": 1}
 {"lemma": "until", "tip": "Nhấn âm 2: un-TIL; cuối /l/.", "source": "claude", "version": 1}
 {"lemma": "up", "tip": "\"u\" như \"ă\"; bật /p/ cuối.", "source": "claude", "version": 1}
-{"lemma": "update", "tip": "Động từ nhấn âm 2: up-DATE; danh từ nhấn âm 1.", "source": "claude", "version": 1}
+{"lemma": "update", "tip": "Động từ nhấn âm 2: up-DATE; danh từ nhấn âm 1.", "ipa_us": "/ʌpˈdeɪt/", "ipa_uk": "/ʌpˈdeɪt/", "source": "claude", "version": 1}
 {"lemma": "upgrade", "tip": "Danh từ nhấn âm 1: UP-grade; động từ có thể nhấn âm 2.", "source": "claude", "version": 1}
 {"lemma": "Ur", "tip": "Đọc một âm như \"er\" /ɜːr/ hoặc /ʊr/.", "source": "claude", "version": 1}
 {"lemma": "Uruk", "tip": "Nhấn âm 1: U-ruk; \"u\" ngắn /ʊ/.", "source": "claude", "version": 1}
@@ -1568,3 +1568,291 @@
 {"lemma": "ziggurat", "tip": "Nhấn âm 1: ZIG-gu-rat.", "source": "claude", "version": 1}
 {"lemma": "zone", "tip": "\"z\" rung; \"o\" là /oʊ/.", "source": "claude", "version": 1}
 {"lemma": "zoom", "tip": "\"z\" rung; \"oo\" dài.", "source": "claude", "version": 1}
+{"lemma": "AI", "tip": "Đọc 2 chữ cái A-I, nhấn I: /ˌeɪˈaɪ/.", "source": "claude", "version": 1}
+{"lemma": "Android", "tip": "Nhấn âm 1: AN-droid; \"oi\" là /ɔɪ/, nhớ /d/ cuối.", "source": "claude", "version": 1}
+{"lemma": "Asia", "tip": "Nhấn âm 1: A-sia /ˈeɪʒə/; \"s\" đọc /ʒ/ (Anh còn /ʃ/).", "source": "claude", "version": 1}
+{"lemma": "Asian", "tip": "Nhấn âm 1: A-sian /ˈeɪʒən/; \"s\" đọc /ʒ/, không phải /s/.", "source": "claude", "version": 1}
+{"lemma": "Britain", "tip": "Nhấn âm 1: BRIT-ain; âm 2 rất nhẹ /tn/ hoặc /tən/.", "source": "claude", "version": 1}
+{"lemma": "British", "tip": "Nhấn âm 1: BRIT-ish; cuối \"sh\" /ʃ/.", "source": "claude", "version": 1}
+{"lemma": "Cheryl", "tip": "Nhấn âm 1: CHER-yl; \"Ch\" đọc /ʃ/ như \"sh\".", "source": "claude", "version": 1}
+{"lemma": "EQ", "tip": "Đọc 2 chữ cái E-Q, nhấn Q: /ˌiːˈkjuː/.", "source": "claude", "version": 1}
+{"lemma": "Europe", "tip": "Nhấn âm 1: EU-rope /ˈjʊrəp/; \"Eu\" là /jʊ/.", "source": "claude", "version": 1}
+{"lemma": "France", "tip": "Mỹ /fræns/, Anh /frɑːns/; cuối /ns/.", "source": "claude", "version": 1}
+{"lemma": "Gemini", "tip": "Nhấn âm 1: GEM-i-ni; \"G\" là /dʒ/; Mỹ cuối /naɪ/.", "source": "claude", "version": 1}
+{"lemma": "Germany", "tip": "Nhấn âm 1: GER-man-y; \"G\" là /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "Gini", "tip": "Nhấn âm 1: GI-ni /ˈdʒiːni/; \"G\" là /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "Hong", "tip": "Mỹ /hɑːŋ/, Anh /hɒŋ/; \"ng\" không bật /ɡ/.", "source": "claude", "version": 1}
+{"lemma": "I'd", "tip": "Đọc /aɪd/: \"I\" + /d/ nhẹ nhưng phải có.", "source": "claude", "version": 1}
+{"lemma": "Japan", "tip": "Nhấn âm 2: ja-PAN; \"J\" là /dʒ/, \"a\" đầu yếu /ə/.", "source": "claude", "version": 1}
+{"lemma": "Kong", "tip": "Mỹ /kɑːŋ/, Anh /kɒŋ/; \"ng\" không bật /ɡ/.", "source": "claude", "version": 1}
+{"lemma": "Korea", "tip": "Nhấn âm 2: ko-RE-a; \"o\" đầu yếu /ə/.", "source": "claude", "version": 1}
+{"lemma": "Leica", "tip": "Nhấn âm 1: LEI-ca /ˈlaɪkə/; \"ei\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "Lenovo", "tip": "Nhấn âm 2: le-NO-vo; \"o\" là /oʊ/.", "source": "claude", "version": 1}
+{"lemma": "London", "tip": "Nhấn âm 1: LON-don; \"o\" đầu như \"ă\" /ʌ/.", "source": "claude", "version": 1}
+{"lemma": "Olufsen", "tip": "Nhấn âm 1: O-luf-sen; âm cuối yếu /sən/.", "source": "claude", "version": 1}
+{"lemma": "Pierre-Simon", "tip": "Tên Pháp: Pierre /pjer/ một âm tiết; nhấn si-MON.", "ipa_us": "/ˌpjer siˈmoʊn/", "ipa_uk": "/ˌpjeə siːˈmɒn/", "source": "claude", "version": 1}
+{"lemma": "Raffles", "tip": "Nhấn âm 1: RAF-fles; cuối /lz/.", "source": "claude", "version": 1}
+{"lemma": "Singaporean", "tip": "Nhấn âm 3: Sin-ga-PO-re-an; \"ng\" là /ŋɡ/.", "source": "claude", "version": 1}
+{"lemma": "Taiwan", "tip": "Nhấn âm 2: Tai-WAN; \"ai\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "Xiaomi", "tip": "Nhấn âm 2: Xiao-MI; \"X\" đọc /ʃ/: /ʃaʊˈmiː/.", "source": "claude", "version": 1}
+{"lemma": "York", "tip": "Mỹ /jɔːrk/, Anh /jɔːk/; bật /k/ cuối.", "source": "claude", "version": 1}
+{"lemma": "Zeiss", "tip": "Đọc /zaɪs/ hoặc kiểu Đức /tsaɪs/; \"ei\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "above", "tip": "Nhấn âm 2: a-BOVE /əˈbʌv/; \"o\" như \"ă\", nhớ /v/ cuối.", "source": "claude", "version": 1}
+{"lemma": "absolute", "tip": "Nhấn âm 1: AB-so-lute; cuối /luːt/ bật /t/.", "source": "claude", "version": 1}
+{"lemma": "account", "tip": "Nhấn âm 2: ac-COUNT; \"cc\" là /k/, nhớ /nt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "across", "tip": "Nhấn âm 2: a-CROSS; cuối là /s/, không có /t/ (\"acrosst\" là sai).", "source": "claude", "version": 1}
+{"lemma": "actual", "tip": "Nhấn âm 1: AC-tu-al; \"t\" đọc /tʃ/: /ˈæktʃuəl/.", "source": "claude", "version": 1}
+{"lemma": "affordable", "tip": "Nhấn âm 2: af-FOR-da-ble; Mỹ có /r/, Anh không.", "source": "claude", "version": 1}
+{"lemma": "agency", "tip": "Nhấn âm 1: A-gen-cy; \"a\" là /eɪ/, \"g\" là /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "alongside", "tip": "Nhấn âm 2: a-LONG-side; \"ng\" không bật /ɡ/.", "source": "claude", "version": 1}
+{"lemma": "although", "tip": "Nhấn âm 2: al-THOUGH; \"th\" là /ð/, \"gh\" câm.", "source": "claude", "version": 1}
+{"lemma": "amount", "tip": "Nhấn âm 2: a-MOUNT; \"ou\" là /aʊ/, nhớ /nt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "announce", "tip": "Nhấn âm 2: an-NOUNCE; cuối là /ns/, không có \"e\".", "source": "claude", "version": 1}
+{"lemma": "aperture", "tip": "Nhấn âm 1: AP-er-ture; \"ture\" đọc /tʃər/ (Anh /tʃə/).", "source": "claude", "version": 1}
+{"lemma": "apparently", "tip": "Nhấn âm 2: ap-PAR-ent-ly; \"a\" đầu là /ə/ nhẹ.", "source": "claude", "version": 1}
+{"lemma": "asap", "tip": "Đọc từng chữ A-S-A-P, nhấn P; cũng nói /ˈeɪsæp/.", "source": "claude", "version": 1}
+{"lemma": "attract", "tip": "Nhấn âm 2: at-TRACT; nhớ cụm /kt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "attractiveness", "tip": "Nhấn âm 2: at-TRAC-tive-ness; \"-ness\" yếu /nəs/.", "source": "claude", "version": 1}
+{"lemma": "auto", "tip": "Nhấn âm 1: AU-to; Mỹ \"t\" gần /ɾ/: /ˈɔːɾoʊ/.", "source": "claude", "version": 1}
+{"lemma": "automobile", "tip": "Nhấn âm 1: AU-to-mo-bile; \"bile\" đọc /biːl/.", "source": "claude", "version": 1}
+{"lemma": "bar", "tip": "Mỹ /bɑːr/ uốn lưỡi, Anh /bɑː/ không có /r/.", "source": "claude", "version": 1}
+{"lemma": "bass", "tip": "Âm trầm đọc /beɪs/ như \"base\"; cá bass là /bæs/.", "source": "claude", "version": 1}
+{"lemma": "beautify", "tip": "Nhấn âm 1: BEAU-ti-fy; \"eau\" là /juː/, \"y\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "beginning", "tip": "Nhấn âm 2: be-GIN-ning; \"g\" cứng /ɡ/.", "source": "claude", "version": 1}
+{"lemma": "bid", "tip": "Âm /ɪ/ ngắn; bật /d/ cuối, đừng đọc \"bít\".", "source": "claude", "version": 1}
+{"lemma": "bill", "tip": "Âm /ɪ/ ngắn; cuối /l/ cong lưỡi, đừng bỏ.", "source": "claude", "version": 1}
+{"lemma": "blind", "tip": "\"i\" đọc /aɪ/: /blaɪnd/; nhớ /nd/ cuối.", "source": "claude", "version": 1}
+{"lemma": "blow", "tip": "\"ow\" là /oʊ/ (Anh /əʊ/), không phải /aʊ/.", "source": "claude", "version": 1}
+{"lemma": "blur", "tip": "Một âm tiết /blɜːr/; Mỹ uốn lưỡi /r/.", "source": "claude", "version": 1}
+{"lemma": "bokeh", "tip": "Nhấn âm 1: BO-keh; Mỹ /ˈboʊkə/, Anh /ˈbəʊkeɪ/; \"h\" câm.", "source": "claude", "version": 1}
+{"lemma": "capita", "tip": "Nhấn âm 1: CAP-i-ta; \"per capita\" = /pər ˈkæpɪtə/.", "source": "claude", "version": 1}
+{"lemma": "chamber", "tip": "Nhấn âm 1: CHAM-ber; \"a\" là /eɪ/; \"b\" vẫn đọc.", "source": "claude", "version": 1}
+{"lemma": "chart", "tip": "\"ch\" là /tʃ/; Mỹ /tʃɑːrt/, Anh /tʃɑːt/; bật /t/.", "source": "claude", "version": 1}
+{"lemma": "clean", "tip": "\"ea\" là /iː/ dài; nhớ /n/ cuối.", "source": "claude", "version": 1}
+{"lemma": "clear", "tip": "Mỹ /klɪr/, Anh /klɪə/; một âm tiết.", "source": "claude", "version": 1}
+{"lemma": "close-up", "tip": "Nhấn CLOSE; \"s\" đọc /s/ (không phải /z/): /ˈkloʊsʌp/.", "source": "claude", "version": 1}
+{"lemma": "clothes", "tip": "Một âm tiết /kloʊðz/; thường nói gần như \"close\" /kloʊz/.", "source": "claude", "version": 1}
+{"lemma": "coal", "tip": "\"oa\" là /oʊ/ (Anh /əʊ/); cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "coefficient", "tip": "Nhấn âm 3: co-ef-FI-cient; \"ci\" là /ʃ/.", "source": "claude", "version": 1}
+{"lemma": "colonial", "tip": "Nhấn âm 2: co-LO-ni-al; \"o\" nhấn là /oʊ/.", "source": "claude", "version": 1}
+{"lemma": "colony", "tip": "Nhấn âm 1: COL-o-ny; các âm sau yếu /ə/.", "source": "claude", "version": 1}
+{"lemma": "comfortable", "tip": "Nhấn âm 1: COMF-ta-ble; 3 âm tiết, \"or\" gần như câm.", "source": "claude", "version": 1}
+{"lemma": "company", "tip": "Nhấn âm 1: COM-pa-ny; \"o\" như \"ă\" /ʌ/.", "source": "claude", "version": 1}
+{"lemma": "compare", "tip": "Nhấn âm 2: com-PARE; Mỹ /kəmˈper/, Anh /kəmˈpeə/.", "source": "claude", "version": 1}
+{"lemma": "compel", "tip": "Nhấn âm 2: com-PEL; cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "competitive", "tip": "Nhấn âm 2: com-PET-i-tive; Mỹ \"t\" giữa gần /ɾ/.", "source": "claude", "version": 1}
+{"lemma": "competitor", "tip": "Nhấn âm 2: com-PET-i-tor; \"or\" yếu /ər/.", "source": "claude", "version": 1}
+{"lemma": "concerning", "tip": "Nhấn âm 2: con-CERN-ing; \"c\" thứ hai là /s/.", "source": "claude", "version": 1}
+{"lemma": "condition", "tip": "Nhấn âm 2: con-DI-tion; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "connect", "tip": "Nhấn âm 2: con-NECT; nhớ /kt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "conventional", "tip": "Nhấn âm 2: con-VEN-tion-al; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "conversation", "tip": "Nhấn âm 3: con-ver-SA-tion; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "country", "tip": "Nhấn âm 1: COUN-try; \"ou\" như \"ă\" /ʌ/, không phải /aʊ/.", "source": "claude", "version": 1}
+{"lemma": "crisis", "tip": "Nhấn âm 1: CRI-sis /ˈkraɪsɪs/; số nhiều crises /siːz/.", "source": "claude", "version": 1}
+{"lemma": "criticism", "tip": "Nhấn âm 1: CRIT-i-cism; \"c\" thứ hai là /s/.", "source": "claude", "version": 1}
+{"lemma": "crucially", "tip": "Nhấn âm 1: CRU-cial-ly; \"ci\" là /ʃ/.", "source": "claude", "version": 1}
+{"lemma": "curious", "tip": "Nhấn âm 1: CU-ri-ous; \"cu\" là /kj/.", "source": "claude", "version": 1}
+{"lemma": "dead", "tip": "\"ea\" là /e/ ngắn: /ded/; bật /d/ cuối.", "source": "claude", "version": 1}
+{"lemma": "decent", "tip": "Nhấn âm 1: DE-cent /ˈdiːsənt/; \"c\" là /s/.", "ipa_us": "/ˈdiːsənt/", "ipa_uk": "/ˈdiːsnt/", "source": "claude", "version": 1}
+{"lemma": "decision", "tip": "Nhấn âm 2: de-CI-sion; \"si\" đọc /ʒ/.", "source": "claude", "version": 1}
+{"lemma": "depth", "tip": "Cuối /pθ/: bật /p/ rồi đưa lưỡi ra /θ/.", "source": "claude", "version": 1}
+{"lemma": "despite", "tip": "Nhấn âm 2: de-SPITE; \"i\" là /aɪ/, bật /t/.", "source": "claude", "version": 1}
+{"lemma": "detailed", "tip": "Mỹ nhấn âm 2: de-TAILED; Anh hay nhấn DE-tailed; \"-ed\" là /d/.", "source": "claude", "version": 1}
+{"lemma": "develop", "tip": "Nhấn âm 2: de-VEL-op; cuối bật /p/.", "source": "claude", "version": 1}
+{"lemma": "disk", "tip": "Cuối /sk/: đọc rõ cả /s/ và /k/.", "source": "claude", "version": 1}
+{"lemma": "disturb", "tip": "Nhấn âm 2: dis-TURB; \"ur\" là /ɜːr/, nhớ /b/ cuối.", "source": "claude", "version": 1}
+{"lemma": "doesn't", "tip": "Nhấn âm 1: DOES-n't /ˈdʌznt/; \"t\" cuối rất nhẹ.", "source": "claude", "version": 1}
+{"lemma": "domestic", "tip": "Nhấn âm 2: do-MES-tic; \"o\" đầu yếu /ə/.", "source": "claude", "version": 1}
+{"lemma": "dose", "tip": "\"s\" là /s/ (không phải /z/): /doʊs/.", "source": "claude", "version": 1}
+{"lemma": "double", "tip": "Nhấn âm 1: DOU-ble; \"ou\" như \"ă\" /ʌ/.", "source": "claude", "version": 1}
+{"lemma": "downside", "tip": "Nhấn âm 1: DOWN-side; \"ow\" là /aʊ/.", "source": "claude", "version": 1}
+{"lemma": "downturn", "tip": "Nhấn âm 1: DOWN-turn; \"ur\" là /ɜːr/.", "source": "claude", "version": 1}
+{"lemma": "drawer", "tip": "Ngăn kéo: Mỹ /drɔːr/ một âm tiết, Anh /drɔː/.", "source": "claude", "version": 1}
+{"lemma": "dynamic", "tip": "Nhấn âm 2: dy-NAM-ic; \"y\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "earth", "tip": "\"ear\" là /ɜː/; cuối \"th\" /θ/ đưa lưỡi ra giữa răng.", "source": "claude", "version": 1}
+{"lemma": "ease", "tip": "\"ea\" là /iː/; \"s\" đọc /z/: /iːz/.", "source": "claude", "version": 1}
+{"lemma": "easily", "tip": "Nhấn âm 1: EA-si-ly; \"s\" đọc /z/.", "source": "claude", "version": 1}
+{"lemma": "economy", "tip": "Nhấn âm 2: e-CON-o-my; khác economic (nhấn âm 3).", "source": "claude", "version": 1}
+{"lemma": "education", "tip": "Nhấn âm 3: ed-u-CA-tion; \"du\" là /dʒu/.", "source": "claude", "version": 1}
+{"lemma": "effectively", "tip": "Nhấn âm 2: ef-FEC-tive-ly; \"e\" đầu là /ɪ/.", "source": "claude", "version": 1}
+{"lemma": "either", "tip": "Mỹ /ˈiːðər/, Anh hay /ˈaɪðə/; \"th\" là /ð/.", "source": "claude", "version": 1}
+{"lemma": "employer", "tip": "Nhấn âm 2: em-PLOY-er; \"oy\" là /ɔɪ/.", "source": "claude", "version": 1}
+{"lemma": "enhance", "tip": "Nhấn âm 2: en-HANCE; Mỹ /hæns/, Anh /hɑːns/.", "source": "claude", "version": 1}
+{"lemma": "estimate", "tip": "Nhấn âm 1: ES-ti-mate; động từ /meɪt/, danh từ /mət/.", "source": "claude", "version": 1}
+{"lemma": "everyday", "tip": "Nhấn âm 1: EV-ery-day; 3 âm tiết, \"e\" giữa câm.", "source": "claude", "version": 1}
+{"lemma": "everywhere", "tip": "Nhấn âm 1: EV-ery-where; \"wh\" là /w/.", "source": "claude", "version": 1}
+{"lemma": "extremely", "tip": "Nhấn âm 2: ex-TREME-ly; \"x\" là /ks/, \"e\" câm.", "source": "claude", "version": 1}
+{"lemma": "fairly", "tip": "Nhấn âm 1: FAIR-ly; Mỹ /ˈferli/, Anh /ˈfeəli/.", "source": "claude", "version": 1}
+{"lemma": "fall", "tip": "\"a\" là /ɔː/: /fɔːl/; cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "fare", "tip": "Đọc như \"fair\": Mỹ /fer/, Anh /feə/.", "source": "claude", "version": 1}
+{"lemma": "field", "tip": "\"ie\" là /iː/; cuối /ld/ đọc rõ.", "source": "claude", "version": 1}
+{"lemma": "finally", "tip": "Nhấn âm 1: FI-nal-ly; \"i\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "finance", "tip": "Mỹ hay nhấn âm 2: fi-NANCE; Anh nhấn FI-nance /ˈfaɪnæns/.", "source": "claude", "version": 1}
+{"lemma": "fix", "tip": "Cuối \"x\" là /ks/: bật cả /k/ và /s/.", "source": "claude", "version": 1}
+{"lemma": "flashlight", "tip": "Nhấn âm 1: FLASH-light; \"gh\" câm.", "source": "claude", "version": 1}
+{"lemma": "foreign", "tip": "Nhấn âm 1: FOR-eign; \"g\" câm: /ˈfɔːrən/.", "source": "claude", "version": 1}
+{"lemma": "frame", "tip": "\"a\" là /eɪ/: /freɪm/; ngậm môi /m/ cuối.", "source": "claude", "version": 1}
+{"lemma": "freeze", "tip": "\"ee\" dài; cuối /z/ rung, khác \"free\".", "source": "claude", "version": 1}
+{"lemma": "fuel", "tip": "Nhấn âm 1: FU-el /ˈfjuːəl/; 2 âm tiết.", "ipa_us": "/ˈfjuːəl/", "ipa_uk": "/ˈfjuːəl/", "source": "claude", "version": 1}
+{"lemma": "further", "tip": "Nhấn âm 1: FUR-ther; \"th\" là /ð/.", "source": "claude", "version": 1}
+{"lemma": "gdp", "tip": "Đọc 3 chữ G-D-P, nhấn P; \"G\" là /dʒiː/.", "source": "claude", "version": 1}
+{"lemma": "generate", "tip": "Nhấn âm 1: GEN-er-ate; \"G\" là /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "getter", "tip": "Nhấn âm 1: GET-ter; Mỹ \"tt\" gần /ɾ/.", "source": "claude", "version": 1}
+{"lemma": "gift", "tip": "Cuối /ft/: thổi /f/ rồi bật /t/.", "source": "claude", "version": 1}
+{"lemma": "gift-giving", "tip": "Nhấn GIFT: GIFT-giv-ing; \"g\" cứng /ɡ/.", "source": "claude", "version": 1}
+{"lemma": "government", "tip": "Nhấn âm 1: GOV-ern-ment; \"n\" giữa hay bị nuốt.", "source": "claude", "version": 1}
+{"lemma": "graphene", "tip": "Nhấn âm 1: GRAPH-ene; \"ph\" là /f/.", "source": "claude", "version": 1}
+{"lemma": "greater", "tip": "Nhấn âm 1: GREAT-er; \"ea\" là /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "grill", "tip": "Cụm /ɡr/ đầu; cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "grow", "tip": "\"ow\" là /oʊ/ (Anh /əʊ/), không phải /aʊ/.", "source": "claude", "version": 1}
+{"lemma": "growth", "tip": "\"ow\" là /oʊ/; cuối \"th\" /θ/.", "source": "claude", "version": 1}
+{"lemma": "headquarters", "tip": "Nhấn âm 1: HEAD-quar-ters; \"qu\" là /kw/.", "source": "claude", "version": 1}
+{"lemma": "holiday", "tip": "Nhấn âm 1: HOL-i-day; Mỹ /ˈhɑːlədeɪ/, Anh /ˈhɒlədeɪ/.", "source": "claude", "version": 1}
+{"lemma": "hotel", "tip": "Nhấn âm 2: ho-TEL; cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "house", "tip": "Danh từ /haʊs/ (s không rung); động từ /haʊz/.", "source": "claude", "version": 1}
+{"lemma": "housing", "tip": "Nhấn âm 1: HOUS-ing; \"s\" đọc /z/.", "source": "claude", "version": 1}
+{"lemma": "hub", "tip": "\"u\" như \"ă\"; bật /b/ cuối.", "source": "claude", "version": 1}
+{"lemma": "icon", "tip": "Nhấn âm 1: I-con; \"i\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "ignite", "tip": "Nhấn âm 2: ig-NITE; \"i\" sau là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "image", "tip": "Nhấn âm 1: IM-age /ˈɪmɪdʒ/; \"a\" yếu /ɪ/, không phải /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "incentive", "tip": "Nhấn âm 2: in-CEN-tive; \"c\" là /s/.", "source": "claude", "version": 1}
+{"lemma": "income", "tip": "Nhấn âm 1: IN-come; \"o\" như \"ă\" /ʌ/.", "source": "claude", "version": 1}
+{"lemma": "independence", "tip": "Nhấn âm 3: in-de-PEN-dence; cuối /ns/.", "source": "claude", "version": 1}
+{"lemma": "industrialization", "tip": "Nhấn chính ZA: in-dus-tri-al-i-ZA-tion; \"u\" là /ʌ/.", "ipa_us": "/ɪnˌdʌstriələˈzeɪʃən/", "ipa_uk": "/ɪnˌdʌstriəlaɪˈzeɪʃn/", "source": "claude", "version": 1}
+{"lemma": "inequality", "tip": "Nhấn âm 3: in-e-QUAL-i-ty; \"qua\" là /kwɑː/.", "source": "claude", "version": 1}
+{"lemma": "ingredient", "tip": "Nhấn âm 2: in-GRE-di-ent; \"e\" là /iː/.", "source": "claude", "version": 1}
+{"lemma": "insurance", "tip": "Nhấn âm 2: in-SUR-ance; \"s\" đọc /ʃ/.", "source": "claude", "version": 1}
+{"lemma": "intervention", "tip": "Nhấn âm 3: in-ter-VEN-tion; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "investment", "tip": "Nhấn âm 2: in-VEST-ment; cụm /stm/ đọc liền.", "source": "claude", "version": 1}
+{"lemma": "ironically", "tip": "Nhấn âm 2: i-RON-i-cal-ly; \"i\" đầu là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "island", "tip": "\"s\" câm: /ˈaɪlənd/; nhấn âm 1.", "source": "claude", "version": 1}
+{"lemma": "item", "tip": "Nhấn âm 1: I-tem /ˈaɪtəm/; \"i\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "labor", "tip": "Nhấn âm 1: LA-bor; \"a\" là /eɪ/; Anh viết labour.", "source": "claude", "version": 1}
+{"lemma": "largely", "tip": "Nhấn âm 1: LARGE-ly; \"g\" là /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "late", "tip": "\"a\" là /eɪ/: /leɪt/; bật /t/ cuối.", "ipa_us": "/leɪt/", "ipa_uk": "/leɪt/", "source": "claude", "version": 1}
+{"lemma": "launch", "tip": "\"au\" là /ɔː/: /lɔːntʃ/; cuối /ntʃ/.", "source": "claude", "version": 1}
+{"lemma": "launcher", "tip": "Nhấn âm 1: LAUN-cher; \"ch\" là /tʃ/.", "source": "claude", "version": 1}
+{"lemma": "liberalize", "tip": "Nhấn âm 1: LIB-er-al-ize; cuối /aɪz/.", "source": "claude", "version": 1}
+{"lemma": "liquid", "tip": "Nhấn âm 1: LIQ-uid; \"qu\" là /kw/.", "source": "claude", "version": 1}
+{"lemma": "list", "tip": "Cuối /st/: đọc rõ /s/ rồi bật /t/.", "source": "claude", "version": 1}
+{"lemma": "location", "tip": "Nhấn âm 2: lo-CA-tion; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "loud", "tip": "\"ou\" là /aʊ/; bật /d/ cuối, khác \"lout\".", "source": "claude", "version": 1}
+{"lemma": "mandatory", "tip": "Nhấn âm 1: MAN-da-to-ry; Mỹ /tɔːri/, Anh /təri/.", "source": "claude", "version": 1}
+{"lemma": "manner", "tip": "Nhấn âm 1: MAN-ner; đọc giống \"manor\".", "source": "claude", "version": 1}
+{"lemma": "manufacturing", "tip": "Nhấn âm 3: man-u-FAC-tur-ing; \"tur\" là /tʃər/.", "source": "claude", "version": 1}
+{"lemma": "map", "tip": "\"a\" là /æ/ mở rộng; bật /p/ cuối.", "source": "claude", "version": 1}
+{"lemma": "median", "tip": "Nhấn âm 1: ME-di-an; \"e\" là /iː/.", "source": "claude", "version": 1}
+{"lemma": "millionaire", "tip": "Nhấn âm 3: mil-lion-AIRE; Mỹ /ˈner/.", "source": "claude", "version": 1}
+{"lemma": "monthly", "tip": "Nhấn âm 1: MONTH-ly; \"o\" như \"ă\", \"th\" /θ/.", "source": "claude", "version": 1}
+{"lemma": "movie", "tip": "Nhấn âm 1: MO-vie; \"o\" là /uː/.", "source": "claude", "version": 1}
+{"lemma": "multinational", "tip": "Nhấn âm 3: mul-ti-NA-tion-al; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "national", "tip": "Nhấn âm 1: NA-tion-al; \"a\" là /æ/, khác nation /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "natural", "tip": "Nhấn âm 1: NAT-u-ral; \"tu\" là /tʃ/: /ˈnætʃrəl/.", "source": "claude", "version": 1}
+{"lemma": "nearby", "tip": "Mỹ nhấn NEAR-by, Anh hay near-BY; \"y\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "neighbour", "tip": "Nhấn âm 1: NEIGH-bour; \"gh\" câm, \"ei\" là /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "normal", "tip": "Nhấn âm 1: NOR-mal; cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "noticeable", "tip": "Nhấn âm 1: NO-tice-a-ble; \"c\" là /s/.", "source": "claude", "version": 1}
+{"lemma": "notoriously", "tip": "Nhấn âm 2: no-TO-ri-ous-ly; \"ous\" yếu /əs/.", "source": "claude", "version": 1}
+{"lemma": "object", "tip": "Danh từ nhấn OB-ject; động từ nhấn ob-JECT.", "source": "claude", "version": 1}
+{"lemma": "oil", "tip": "\"oi\" là /ɔɪ/; cuối /l/, đừng đọc \"oi\".", "source": "claude", "version": 1}
+{"lemma": "ok", "tip": "Đọc 2 chữ O-K, nhấn K: /ˌoʊˈkeɪ/.", "source": "claude", "version": 1}
+{"lemma": "openness", "tip": "Nhấn âm 1: O-pen-ness; 2 chữ \"n\" đọc liền.", "source": "claude", "version": 1}
+{"lemma": "optimist", "tip": "Nhấn âm 1: OP-ti-mist; nhớ /st/ cuối.", "source": "claude", "version": 1}
+{"lemma": "optimistic", "tip": "Nhấn âm 3: op-ti-MIS-tic; bật /k/ cuối.", "source": "claude", "version": 1}
+{"lemma": "payment", "tip": "Nhấn âm 1: PAY-ment; nhớ /nt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "perfection", "tip": "Nhấn âm 2: per-FEC-tion; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "personalization", "tip": "Nhấn chính ZA: per-son-al-i-ZA-tion; \"-tion\" /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "pitch", "tip": "\"tch\" là /tʃ/: /pɪtʃ/; \"i\" ngắn.", "source": "claude", "version": 1}
+{"lemma": "player", "tip": "Nhấn âm 1: PLAY-er; \"ay\" là /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "pop", "tip": "Mỹ /pɑːp/, Anh /pɒp/; bật /p/ cuối.", "source": "claude", "version": 1}
+{"lemma": "post", "tip": "\"o\" là /oʊ/: /poʊst/; nhớ /st/ cuối.", "source": "claude", "version": 1}
+{"lemma": "praise", "tip": "\"ai\" là /eɪ/; cuối \"s\" đọc /z/.", "source": "claude", "version": 1}
+{"lemma": "preset", "tip": "Nhấn âm 1: PRE-set; \"e\" đầu là /iː/.", "source": "claude", "version": 1}
+{"lemma": "priority", "tip": "Nhấn âm 2: pri-OR-i-ty; \"i\" đầu là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "private", "tip": "Nhấn âm 1: PRI-vate; \"ate\" yếu /ət/, không phải /eɪt/.", "source": "claude", "version": 1}
+{"lemma": "privatize", "tip": "Nhấn âm 1: PRI-va-tize; cuối /aɪz/.", "source": "claude", "version": 1}
+{"lemma": "producer", "tip": "Nhấn âm 2: pro-DU-cer; Anh /djuː/, Mỹ /duː/.", "source": "claude", "version": 1}
+{"lemma": "prominent", "tip": "Nhấn âm 1: PROM-i-nent; nhớ /nt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "promise", "tip": "Nhấn âm 1: PROM-ise; \"ise\" là /ɪs/, không phải /aɪz/.", "source": "claude", "version": 1}
+{"lemma": "promising", "tip": "Nhấn âm 1: PROM-is-ing; \"s\" là /s/.", "source": "claude", "version": 1}
+{"lemma": "prompt", "tip": "Cuối /mpt/: \"p\" rất nhẹ, nhớ bật /t/.", "source": "claude", "version": 1}
+{"lemma": "public", "tip": "Nhấn âm 1: PUB-lic; \"u\" như \"ă\" /ʌ/.", "source": "claude", "version": 1}
+{"lemma": "purchase", "tip": "Nhấn âm 1: PUR-chase; \"chase\" yếu /tʃəs/.", "source": "claude", "version": 1}
+{"lemma": "quirky", "tip": "Nhấn âm 1: QUIR-ky; \"qu\" là /kw/, \"ir\" là /ɜːr/.", "source": "claude", "version": 1}
+{"lemma": "range", "tip": "\"a\" là /eɪ/; cuối /ndʒ/.", "source": "claude", "version": 1}
+{"lemma": "rank", "tip": "Cuối /ŋk/: \"n\" đọc như \"ng\" rồi bật /k/.", "source": "claude", "version": 1}
+{"lemma": "rapidly", "tip": "Nhấn âm 1: RAP-id-ly; \"a\" là /æ/.", "source": "claude", "version": 1}
+{"lemma": "rear", "tip": "Một âm tiết: Mỹ /rɪr/, Anh /rɪə/.", "source": "claude", "version": 1}
+{"lemma": "recession", "tip": "Nhấn âm 2: re-CES-sion; \"ss\" là /ʃ/.", "source": "claude", "version": 1}
+{"lemma": "recipe", "tip": "Nhấn âm 1: REC-i-pe; 3 âm tiết, \"e\" cuối là /i/.", "source": "claude", "version": 1}
+{"lemma": "redundant", "tip": "Nhấn âm 2: re-DUN-dant; \"u\" như \"ă\".", "source": "claude", "version": 1}
+{"lemma": "regional", "tip": "Nhấn âm 1: RE-gion-al; \"g\" là /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "remain", "tip": "Nhấn âm 2: re-MAIN; \"ai\" là /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "responsiveness", "tip": "Nhấn âm 2: re-SPON-sive-ness; \"-ness\" yếu.", "source": "claude", "version": 1}
+{"lemma": "restrict", "tip": "Nhấn âm 2: re-STRICT; nhớ cụm /kt/ cuối.", "source": "claude", "version": 1}
+{"lemma": "rich", "tip": "\"i\" ngắn; cuối \"ch\" /tʃ/.", "source": "claude", "version": 1}
+{"lemma": "rid", "tip": "\"i\" ngắn /ɪ/; bật /d/ cuối, đừng đọc \"rít\".", "source": "claude", "version": 1}
+{"lemma": "route", "tip": "Đọc /ruːt/ như \"root\"; Mỹ cũng nói /raʊt/.", "source": "claude", "version": 1}
+{"lemma": "salary", "tip": "Nhấn âm 1: SAL-a-ry; \"a\" là /æ/.", "source": "claude", "version": 1}
+{"lemma": "saving", "tip": "Nhấn âm 1: SAV-ing; \"a\" là /eɪ/; savings thêm /z/.", "ipa_us": "/ˈseɪvɪŋ/", "ipa_uk": "/ˈseɪvɪŋ/", "source": "claude", "version": 1}
+{"lemma": "scenario", "tip": "Nhấn âm 2: sce-NAR-i-o; \"sc\" là /s/.", "source": "claude", "version": 1}
+{"lemma": "scroll", "tip": "\"o\" là /oʊ/: /skroʊl/; cuối /l/.", "source": "claude", "version": 1}
+{"lemma": "season", "tip": "Nhấn âm 1: SEA-son; \"s\" giữa là /z/.", "source": "claude", "version": 1}
+{"lemma": "section", "tip": "Nhấn âm 1: SEC-tion; \"-tion\" là /ʃən/.", "source": "claude", "version": 1}
+{"lemma": "separate", "tip": "Nhấn âm 1: SEP-a-rate; tính từ /ət/, động từ /eɪt/.", "source": "claude", "version": 1}
+{"lemma": "settlement", "tip": "Nhấn âm 1: SET-tle-ment; \"tl\" đọc liền.", "source": "claude", "version": 1}
+{"lemma": "seven", "tip": "Nhấn âm 1: SEV-en; \"v\" là /v/ rung.", "source": "claude", "version": 1}
+{"lemma": "several", "tip": "Nhấn âm 1: SEV-er-al; thường chỉ 2 âm tiết /ˈsevrəl/.", "source": "claude", "version": 1}
+{"lemma": "shallow", "tip": "Nhấn âm 1: SHAL-low; \"ow\" là /oʊ/.", "source": "claude", "version": 1}
+{"lemma": "shelf", "tip": "Cuối /lf/: /ʃelf/; số nhiều shelves /ʃelvz/.", "ipa_us": "/ʃelf/", "ipa_uk": "/ʃelf/", "source": "claude", "version": 1}
+{"lemma": "shine", "tip": "\"sh\" là /ʃ/; \"i\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "shipping", "tip": "Nhấn âm 1: SHIP-ping; \"sh\" là /ʃ/.", "source": "claude", "version": 1}
+{"lemma": "shoot", "tip": "\"oo\" là /uː/ dài; bật /t/ cuối.", "source": "claude", "version": 1}
+{"lemma": "shutter", "tip": "Nhấn âm 1: SHUT-ter; Mỹ \"tt\" gần /ɾ/.", "source": "claude", "version": 1}
+{"lemma": "skeptical", "tip": "Nhấn âm 1: SKEP-ti-cal; Anh viết sceptical.", "source": "claude", "version": 1}
+{"lemma": "sloppy", "tip": "Nhấn âm 1: SLOP-py; Mỹ \"o\" là /ɑː/.", "source": "claude", "version": 1}
+{"lemma": "slum", "tip": "\"u\" như \"ă\" ngắn; ngậm môi /m/ cuối.", "source": "claude", "version": 1}
+{"lemma": "smartphone", "tip": "Nhấn âm 1: SMART-phone; \"ph\" là /f/.", "source": "claude", "version": 1}
+{"lemma": "smooth", "tip": "\"th\" là /ð/ rung: /smuːð/.", "source": "claude", "version": 1}
+{"lemma": "solve", "tip": "Mỹ /sɑːlv/, Anh /sɒlv/; cuối /lv/ rung.", "source": "claude", "version": 1}
+{"lemma": "south", "tip": "\"ou\" là /aʊ/; cuối \"th\" /θ/, đừng đọc \"sao\".", "source": "claude", "version": 1}
+{"lemma": "staple", "tip": "Nhấn âm 1: STA-ple; \"a\" là /eɪ/.", "source": "claude", "version": 1}
+{"lemma": "state", "tip": "\"a\" là /eɪ/: /steɪt/; bật /t/ cuối.", "ipa_us": "/steɪt/", "ipa_uk": "/steɪt/", "source": "claude", "version": 1}
+{"lemma": "strike", "tip": "Cụm /str/ đầu; \"i\" là /aɪ/, bật /k/.", "source": "claude", "version": 1}
+{"lemma": "successful", "tip": "Nhấn âm 2: suc-CESS-ful; \"cc\" là /ks/.", "source": "claude", "version": 1}
+{"lemma": "surge", "tip": "Một âm tiết /sɜːrdʒ/; cuối /dʒ/.", "source": "claude", "version": 1}
+{"lemma": "sync", "tip": "Đọc như \"sink\" /sɪŋk/; \"y\" là /ɪ/.", "source": "claude", "version": 1}
+{"lemma": "tank", "tip": "Cuối /ŋk/; \"a\" là /æ/.", "source": "claude", "version": 1}
+{"lemma": "tap", "tip": "\"a\" là /æ/; bật /p/ cuối, khác \"top\".", "source": "claude", "version": 1}
+{"lemma": "telecommunications", "tip": "Nhấn chính CA: tel-e-com-mu-ni-CA-tions; cuối /ʃənz/.", "source": "claude", "version": 1}
+{"lemma": "that'll", "tip": "Đọc /ˈðætəl/; \"th\" là /ð/, Mỹ \"t\" gần /ɾ/.", "source": "claude", "version": 1}
+{"lemma": "thematically", "tip": "Nhấn âm 2: the-MAT-i-cal-ly; \"th\" là /θ/.", "source": "claude", "version": 1}
+{"lemma": "themselves", "tip": "Nhấn âm 2: them-SELVES; cuối /lvz/.", "source": "claude", "version": 1}
+{"lemma": "theoretically", "tip": "Nhấn âm 3: the-o-RET-i-cal-ly; \"th\" là /θ/.", "source": "claude", "version": 1}
+{"lemma": "tie", "tip": "\"ie\" là /aɪ/: /taɪ/.", "source": "claude", "version": 1}
+{"lemma": "tier", "tip": "Một âm tiết: Mỹ /tɪr/, Anh /tɪə/; khác \"tire\".", "source": "claude", "version": 1}
+{"lemma": "tiger", "tip": "Nhấn âm 1: TI-ger; \"i\" là /aɪ/, \"g\" cứng.", "source": "claude", "version": 1}
+{"lemma": "timely", "tip": "Nhấn âm 1: TIME-ly; \"e\" câm.", "source": "claude", "version": 1}
+{"lemma": "tiny", "tip": "Nhấn âm 1: TI-ny; \"i\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "together", "tip": "Nhấn âm 2: to-GETH-er; \"th\" là /ð/.", "source": "claude", "version": 1}
+{"lemma": "totally", "tip": "Nhấn âm 1: TO-tal-ly; Mỹ \"t\" giữa gần /ɾ/.", "source": "claude", "version": 1}
+{"lemma": "transfer", "tip": "Động từ nhấn trans-FER; danh từ nhấn TRANS-fer.", "source": "claude", "version": 1}
+{"lemma": "transform", "tip": "Nhấn âm 2: trans-FORM; ngậm môi /m/ cuối.", "source": "claude", "version": 1}
+{"lemma": "trend", "tip": "Cụm /tr/ đầu; nhớ /nd/ cuối.", "source": "claude", "version": 1}
+{"lemma": "trigger", "tip": "Nhấn âm 1: TRIG-ger; \"gg\" là /ɡ/.", "source": "claude", "version": 1}
+{"lemma": "truly", "tip": "Nhấn âm 1: TRU-ly; \"u\" là /uː/.", "source": "claude", "version": 1}
+{"lemma": "twist", "tip": "\"tw\" đọc liền /tw/; nhớ /st/ cuối.", "source": "claude", "version": 1}
+{"lemma": "unemployment", "tip": "Nhấn âm 3: un-em-PLOY-ment; \"oy\" là /ɔɪ/.", "source": "claude", "version": 1}
+{"lemma": "united", "tip": "Nhấn âm 2: u-NI-ted; \"u\" là /ju/, \"i\" là /aɪ/.", "source": "claude", "version": 1}
+{"lemma": "unlike", "tip": "Nhấn âm 2: un-LIKE; bật /k/ cuối.", "source": "claude", "version": 1}
+{"lemma": "vapor", "tip": "Nhấn âm 1: VA-por; \"a\" là /eɪ/; Anh viết vapour.", "source": "claude", "version": 1}
+{"lemma": "variable", "tip": "Nhấn âm 1: VAR-i-a-ble; Mỹ /ˈveriəbəl/.", "source": "claude", "version": 1}
+{"lemma": "vote", "tip": "\"o\" là /oʊ/; bật /t/ cuối; \"v\" rung.", "source": "claude", "version": 1}
+{"lemma": "weak", "tip": "\"ea\" là /iː/ dài; đọc giống \"week\".", "source": "claude", "version": 1}
+{"lemma": "weirdly", "tip": "Nhấn âm 1: WEIRD-ly; nhớ /d/ trước \"ly\".", "source": "claude", "version": 1}
+{"lemma": "weren't", "tip": "Một âm tiết /wɜːrnt/; \"t\" cuối nhẹ.", "source": "claude", "version": 1}
+{"lemma": "whenever", "tip": "Nhấn âm 2: when-EV-er; \"wh\" là /w/.", "source": "claude", "version": 1}
+{"lemma": "whereabouts", "tip": "Nhấn âm 1: WHERE-a-bouts; cuối /ts/.", "source": "claude", "version": 1}
+{"lemma": "wisdom", "tip": "Nhấn âm 1: WIS-dom; \"s\" đọc /z/.", "source": "claude", "version": 1}
+{"lemma": "worse", "tip": "\"or\" là /ɜː/: /wɜːrs/; khác \"worst\".", "source": "claude", "version": 1}
+{"lemma": "you'd", "tip": "Đọc /juːd/: \"you\" + /d/ nhẹ nhưng phải có.", "source": "claude", "version": 1}
