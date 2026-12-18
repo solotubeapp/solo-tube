@@ -35,7 +35,7 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final dark = p.bg == StColors.bg;
+    final dark = p.isDark;
     final now = ref.watch(minuteClockProvider);
     final st = ref.watch(streakProvider);
     final s = st.at(now);
@@ -183,7 +183,7 @@ class MonthCalendar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final dark = p.bg == StColors.bg;
+    final dark = p.isDark;
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     final activeBg = dark ? const Color(0xFF4A3315) : const Color(0xFFFBE3B0);
     final activeFg = dark ? StColors.gold : const Color(0xFF7A5200);
@@ -207,7 +207,7 @@ class MonthCalendar extends StatelessWidget {
             ),
             child: Text(
               '$d',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? activeFg : (future ? p.muted.withValues(alpha: 0.6) : p.muted)),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? activeFg : (future ? p.muted.withValues(alpha: dark ? 0.6 : 0.8) : p.muted)),
             ),
           ),
         ),
@@ -277,13 +277,13 @@ class ProfileStatsRow extends ConsumerWidget {
       children: [
         tile(
           icon: Icons.local_fire_department_outlined,
-          color: StColors.gold,
+          color: p.isDark ? StColors.gold : const Color(0xFFB7791F),
           value: '$streak ${streak == 1 ? 'day' : 'days'}',
           label: 'Streak',
           onTap: () => context.push('/streak'),
         ),
         const SizedBox(width: 8),
-        tile(icon: Icons.library_books_outlined, color: StColors.green, value: '$saved', label: 'Words saved', onTap: () => context.go('/words')),
+        tile(icon: Icons.library_books_outlined, color: p.accent, value: '$saved', label: 'Words saved', onTap: () => context.go('/words')),
       ],
     );
   }

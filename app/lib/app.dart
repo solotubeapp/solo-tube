@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/appearance.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 // Search, channels & new-video notifications (wave 2)
@@ -113,26 +115,35 @@ class SoloTubeApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      themeMode: ThemeMode.dark,
+      themeMode: ref.watch(themeModeProvider),
       routerConfig: ref.watch(routerProvider),
-      builder: kIsWeb
-          // On a wide browser window, show the app at phone width.
-          ? (context, child) {
-              // A phone held sideways (short height) uses the full width so the
-              // landscape player fills the screen. Same widget tree either way, so
-              // rotating never rebuilds the page (or reloads the video).
-              final phoneLandscape = MediaQuery.sizeOf(context).height < 560;
-              return ColoredBox(
-                color: Colors.black,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: phoneLandscape ? double.infinity : 480),
-                    child: child,
-                  ),
-                ),
-              );
-            }
-          : null,
+      builder: (context, child) {
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        // Status bar icons follow the theme; the player and Clips set their own (light).
+        child = AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: dark ? Brightness.light : Brightness.dark, // Android
+            statusBarBrightness: dark ? Brightness.dark : Brightness.light, // iOS
+          ),
+          child: child!,
+        );
+        if (!kIsWeb) return child;
+        // On a wide browser window, show the app at phone width. A phone held
+        // sideways (short height) uses the full width so the landscape player fills
+        // the screen. Same widget tree either way, so rotating never rebuilds the
+        // page (or reloads the video).
+        final phoneLandscape = MediaQuery.sizeOf(context).height < 560;
+        return ColoredBox(
+          color: dark ? Colors.black : const Color(0xFFE8E8E8),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: phoneLandscape ? double.infinity : 480),
+              child: child,
+            ),
+          ),
+        );
+      },
     );
   }
 }

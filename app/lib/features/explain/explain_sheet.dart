@@ -78,11 +78,10 @@ Future<void> showExplainSignIn(BuildContext context) {
     backgroundColor: Colors.transparent,
     builder: (ctx) {
       final p = ctx.pal;
-      final dark = Theme.of(ctx).brightness == Brightness.dark;
       return PointerInterceptor(
         child: Container(
           decoration: BoxDecoration(
-            color: dark ? StColors.sheet : p.bg,
+            color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border(top: BorderSide(color: p.border)),
           ),
@@ -95,7 +94,7 @@ Future<void> showExplainSignIn(BuildContext context) {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
-                child: const Icon(Icons.auto_awesome_rounded, color: StColors.green),
+                child: Icon(Icons.auto_awesome_rounded, color: context.pal.accent),
               ),
               const SizedBox(height: 12),
               const Text('Sign in to use AI explain', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)),
@@ -307,7 +306,6 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final mq = MediaQuery.of(context);
     final r = _r;
     final quota = r?.quota ?? ref.watch(explainQuotaProvider).value;
@@ -318,7 +316,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
         child: Container(
           height: mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5,
           decoration: BoxDecoration(
-            color: dark ? StColors.sheet : p.bg,
+            color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border(top: BorderSide(color: p.border)),
           ),
@@ -330,7 +328,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
                   margin: const EdgeInsets.only(top: 10),
                   width: 40,
                   height: 5,
-                  decoration: BoxDecoration(color: dark ? const Color(0xFF5A5A5A) : p.border, borderRadius: BorderRadius.circular(3)),
+                  decoration: BoxDecoration(color: p.handle, borderRadius: BorderRadius.circular(3)),
                 ),
               ),
               _header(quota),
@@ -398,7 +396,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
       padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
       child: Row(
         children: [
-          const Icon(Icons.auto_awesome_rounded, size: 22, color: StColors.green),
+          Icon(Icons.auto_awesome_rounded, size: 22, color: context.pal.accent),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -455,7 +453,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
                   const TextSpan(text: ' '),
                   TextSpan(
                     text: pt.example!.en,
-                    style: const TextStyle(color: StColors.gold),
+                    style: TextStyle(color: context.pal.native),
                   ),
                   if (pt.example!.tr.isNotEmpty) TextSpan(text: ' (${pt.example!.tr})'),
                 ],
@@ -513,7 +511,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
             children: [
               TextSpan(
                 text: x.en,
-                style: const TextStyle(color: StColors.gold),
+                style: TextStyle(color: context.pal.native),
               ),
               if (x.tr.isNotEmpty) TextSpan(text: ' (${x.tr})'),
             ],
@@ -573,7 +571,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
         ),
         if (widget.translation.isNotEmpty) ...[
           const SizedBox(height: 10),
-          Text(widget.translation, style: const TextStyle(fontSize: 15, height: 1.5, color: StColors.gold)),
+          Text(widget.translation, style: TextStyle(fontSize: 15, height: 1.5, color: context.pal.native)),
         ],
         if (retry) ...[
           const SizedBox(height: 14),
@@ -627,7 +625,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
               textInputAction: TextInputAction.send,
               onSubmitted: _send,
               style: TextStyle(fontSize: 15, color: p.text),
-              cursorColor: StColors.green,
+              cursorColor: context.pal.accent,
               decoration: InputDecoration(
                 counterText: '',
                 hintText: r != null && r.followupsLeft <= 0 ? 'No follow-up questions left' : 'Ask anything about this sentence',

@@ -290,7 +290,7 @@ String shortPos(String pos) {
 }
 
 /// Meaning colour: gold on dark, a darker gold that reads on light backgrounds.
-Color meaningColor(BuildContext context) => context.pal.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00);
+Color meaningColor(BuildContext context) => context.pal.native;
 
 /// Words the server could not take (the account's Free list is full) stay on this
 /// device; say so instead of dropping them.
@@ -355,7 +355,7 @@ class _WordRow extends ConsumerWidget {
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
-        color: const Color(0xFF5A1F1F),
+        color: context.pal.isDark ? const Color(0xFF5A1F1F) : StColors.lDanger,
         child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
       ),
       onDismissed: (_) => _delete(context, ref),
@@ -425,7 +425,7 @@ class _WordRow extends ConsumerWidget {
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: switch (label) {
-                    'Mastered' => StColors.green,
+                    'Mastered' => p.accent,
                     'Due today' => p.text,
                     _ => p.muted,
                   },

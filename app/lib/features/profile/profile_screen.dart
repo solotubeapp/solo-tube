@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/appearance.dart';
 import '../../core/providers.dart';
 import '../../core/streak.dart';
 import '../../core/words.dart';
@@ -10,6 +11,7 @@ import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
 import '../streak/streak_screen.dart';
+import 'appearance_tile.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -175,6 +177,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
             ]),
+            section('APP', const [AppearanceTile()]),
             // New-video notifications + Following channels (wave 2)
             section('NOTIFICATIONS', const [NotificationSettingsTiles()]),
             section('ACCOUNT', [
@@ -188,7 +191,7 @@ class ProfileScreen extends ConsumerWidget {
                   },
                 ),
               ListTile(
-                title: const Text('Delete account and data', style: TextStyle(color: Color(0xFFFF8A80))),
+                title: Text('Delete account and data', style: TextStyle(color: p.danger)),
                 onTap: () => _confirmDelete(context, ref),
               ),
             ]),
@@ -267,7 +270,7 @@ class ProfileScreen extends ConsumerWidget {
                   ListTile(
                     title: Text(title),
                     subtitle: Text(sub, style: TextStyle(color: p.muted)),
-                    trailing: v == cur ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                    trailing: v == cur ? Icon(Icons.check_rounded, color: p.accent) : null,
                     onTap: () => Navigator.pop(ctx, v),
                   ),
               ],
@@ -289,7 +292,7 @@ class ProfileScreen extends ConsumerWidget {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Color(0xFFFF8A80))),
+            child: Text('Delete', style: TextStyle(color: ctx.pal.danger)),
           ),
         ],
       ),
@@ -304,6 +307,7 @@ class ProfileScreen extends ConsumerWidget {
     ref.invalidate(streakProvider);
     ref.invalidate(flashcardFrontProvider);
     ref.invalidate(playerPrefsProvider);
+    ref.invalidate(themeModeProvider);
     if (context.mounted) context.go('/welcome');
   }
 }

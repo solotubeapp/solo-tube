@@ -24,7 +24,6 @@ class WordDetailSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
-    final dark = p.bg == StColors.bg;
     final e = word.entry;
     final lemma = e.lemma.isNotEmpty ? e.lemma : word.word;
     final sub = [if (e.ipaUs.isNotEmpty) e.ipaUs, if (e.pos.isNotEmpty) e.pos].join(' · ');
@@ -33,7 +32,7 @@ class WordDetailSheet extends ConsumerWidget {
     return Container(
       constraints: BoxConstraints(maxHeight: mq.size.height * 0.8),
       decoration: BoxDecoration(
-        color: dark ? StColors.sheet : p.surface,
+        color: p.sheet,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border(top: BorderSide(color: p.border)),
       ),
@@ -46,7 +45,7 @@ class WordDetailSheet extends ConsumerWidget {
               child: Container(
                 width: 40,
                 height: 5,
-                decoration: BoxDecoration(color: const Color(0xFF5A5A5A), borderRadius: BorderRadius.circular(3)),
+                decoration: BoxDecoration(color: p.handle, borderRadius: BorderRadius.circular(3)),
               ),
             ),
             const SizedBox(height: 14),
@@ -76,7 +75,7 @@ class WordDetailSheet extends ConsumerWidget {
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              decoration: BoxDecoration(color: dark ? StColors.surface : p.raised, borderRadius: BorderRadius.circular(16)),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -87,7 +86,7 @@ class WordDetailSheet extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text(
                     e.meaning,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.35, color: dark ? StColors.gold : const Color(0xFF8A6A00)),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.35, color: p.native),
                   ),
                   if (e.definition.isNotEmpty) ...[const SizedBox(height: 8), Text(e.definition, style: TextStyle(fontSize: 14, height: 1.5, color: p.text2))],
                 ],
@@ -164,7 +163,7 @@ class HighlightedSentence extends StatelessWidget {
           TextSpan(text: s.substring(0, i)),
           TextSpan(
             text: s.substring(i, i + target.length),
-            style: const TextStyle(fontWeight: FontWeight.w700, color: StColors.green),
+            style: TextStyle(fontWeight: FontWeight.w700, color: context.pal.accent),
           ),
           TextSpan(text: s.substring(i + target.length)),
         ],

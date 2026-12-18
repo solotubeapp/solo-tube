@@ -86,7 +86,7 @@ class LevelScreen extends ConsumerWidget {
                                     decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8)),
                                     child: Text(
                                       info.cefr,
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: StColors.green),
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.accent),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -142,7 +142,7 @@ class _LevelButton extends StatelessWidget {
         color: on ? p.text : (below ? p.raised : p.surface),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: on ? p.text : (below ? const Color(0xFF474747) : p.border), width: 1.5),
+          side: BorderSide(color: on ? p.text : (below ? (p.isDark ? const Color(0xFF474747) : const Color(0xFFBDBDBD)) : p.border), width: 1.5),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),

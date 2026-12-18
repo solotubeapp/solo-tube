@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/core/appearance.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/core/streak.dart';
 import 'package:solo_tube/core/words.dart';
@@ -70,6 +71,8 @@ Future<Harness> pumpApp(
   DateTime? now,
   bool light = false,
   bool syncs = false,
+  bool followAppearance = false, // themeMode from Settings > Appearance instead of [light]
+  FakeRepo? repo,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -81,7 +84,7 @@ Future<Harness> pumpApp(
     await local.setSavedWords(words);
     await local.setWordsSync({'outbox': <Object>[], 'cursor': '0'}); // not a wave-1 upgrade
   }
-  final repo = FakeRepo(syncs: syncs);
+  repo ??= FakeRepo(syncs: syncs);
   final pron = FakePronouncer();
   final clock = now ?? DateTime.now();
   final container = ProviderContainer(
@@ -126,11 +129,13 @@ Future<Harness> pumpApp(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
-        themeMode: light ? ThemeMode.light : ThemeMode.dark,
-        routerConfig: router,
+      child: Consumer(
+        builder: (_, ref, _) => MaterialApp.router(
+          theme: buildTheme(Brightness.light),
+          darkTheme: buildTheme(Brightness.dark),
+          themeMode: followAppearance ? ref.watch(themeModeProvider) : (light ? ThemeMode.light : ThemeMode.dark),
+          routerConfig: router,
+        ),
       ),
     ),
   );

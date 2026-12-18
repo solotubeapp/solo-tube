@@ -58,7 +58,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     final cues = s.cues;
     return Container(
       decoration: BoxDecoration(
-        color: p.bg == StColors.bg ? StColors.bg : p.surface,
+        color: p.isDark ? p.bg : p.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Column(
@@ -120,10 +120,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       onTap: () => s.replaySentence(i),
       child: Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: on ? (p.bg == StColors.bg ? StColors.raised2 : p.raised) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
+        decoration: BoxDecoration(color: on ? (p.isDark ? p.raised2 : p.raised) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -148,16 +145,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                     ),
                   if (widget.prefs.showNative && c.tr.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(
-                      c.tr,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        color: on
-                            ? (p.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00))
-                            : (p.bg == StColors.bg ? StColors.goldDim : const Color(0xFF8C7A50)),
-                      ),
-                    ),
+                    Text(c.tr, style: TextStyle(fontSize: 13, height: 1.4, color: on ? p.native : p.nativeDim)),
                   ],
                 ],
               ),

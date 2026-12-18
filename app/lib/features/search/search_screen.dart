@@ -376,7 +376,7 @@ class _Recent extends ConsumerWidget {
                 height: 44,
                 child: Row(
                   children: [
-                    Icon(Icons.history_rounded, size: 20, color: StColors.faint),
+                    Icon(Icons.history_rounded, size: 20, color: context.pal.faint),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Text(

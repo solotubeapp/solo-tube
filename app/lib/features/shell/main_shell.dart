@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/words.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 
 class MainShell extends ConsumerWidget {
@@ -12,10 +13,12 @@ class MainShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = Theme.of(context);
+    // Clips is always dark, and so is the tab bar under it.
+    final p = shell.currentIndex == 1 ? buildTheme(Brightness.dark) : Theme.of(context);
+    final pal = p.extension<StPalette>() ?? StPalette.dark;
     final due = ref.watch(dueWordsCountProvider); // wave 2: Words tab badge
-    final muted = p.brightness == Brightness.dark ? const Color(0xFFB0B0B0) : const Color(0xFF616161);
-    final fg = p.brightness == Brightness.dark ? const Color(0xFFFAFAFA) : const Color(0xFF212121);
+    final muted = pal.muted;
+    final fg = pal.text;
     Widget item(int i, IconData icon, IconData active, String label, {int badge = 0}) {
       final on = shell.currentIndex == i;
       return Expanded(

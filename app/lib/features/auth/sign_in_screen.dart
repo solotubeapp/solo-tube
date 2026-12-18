@@ -156,7 +156,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         style: const TextStyle(fontSize: 16),
                         decoration: InputDecoration(
                           hintText: 'you@example.com',
-                          hintStyle: const TextStyle(color: Color(0xFF7A7A7A)),
+                          hintStyle: TextStyle(color: p.isDark ? const Color(0xFF7A7A7A) : p.muted),
                           filled: true,
                           fillColor: p.surface,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
@@ -186,7 +186,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           style: TextStyle(fontSize: 14, height: 1.5, color: p.text2),
                         ),
                       ),
-                    if (_error != null) ...[const SizedBox(height: 16), Text(_error!, style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A80)))],
+                    if (_error != null) ...[const SizedBox(height: 16), Text(_error!, style: TextStyle(fontSize: 14, color: p.danger))],
                     const Spacer(),
                     const SizedBox(height: 16),
                     TextButton(
@@ -226,9 +226,9 @@ class _ProviderButton extends StatelessWidget {
       child: OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
-          backgroundColor: filled ? Colors.white : p.surface,
-          foregroundColor: filled ? StColors.bg : p.text,
-          side: BorderSide(color: filled ? Colors.white : p.border),
+          backgroundColor: filled ? p.primaryFill : p.surface,
+          foregroundColor: filled ? p.primaryInk : p.text,
+          side: BorderSide(color: filled ? p.primaryFill : p.border),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, fontFamily: 'Inter'),
         ),
