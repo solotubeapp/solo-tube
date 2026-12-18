@@ -109,7 +109,8 @@ class PlayerSession extends ChangeNotifier {
     _resumeAt = startAt;
     _sub = controller.videoStateStream.listen(_onVideoState);
     _valueSub = controller.stream.listen(_onValue);
-    controller.cueVideoById(videoId: videoId, startSeconds: startAt > 5 ? startAt : null);
+    // The video is cued once, in _load, when the resume point is known: a second
+    // cue issued before the player is ready can be lost and restart at 0:00.
     // Progress is saved every 30 s while playing, on pause and on close: at scale a
     // timer that also fires while paused would be pure database write load.
     _saveTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -175,17 +176,22 @@ class PlayerSession extends ChangeNotifier {
       detail = results[0] as VideoDetail;
       cues = results[1] as List<Cue>;
       if (duration == 0) duration = detail!.card.durationSec.toDouble();
-      // Resume where the user left off, unless they already started watching.
-      if (_resumeAt == 0 && detail!.card.positionSec > 5 && !detail!.card.completed && !playing && position < 1) {
-        _resumeAt = detail!.card.positionSec;
-        unawaited(controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt));
+      // Resume where the user left off (a couple of seconds early, for context).
+      if (_resumeAt == 0 && detail!.card.positionSec > 5 && !detail!.card.completed) {
+        _resumeAt = (detail!.card.positionSec - 2).clamp(0, double.infinity).toDouble();
       }
     } catch (e) {
       if (_disposed) return;
       loadError = e;
     }
+    if (!_cued) {
+      _cued = true;
+      unawaited(controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null));
+    }
     notifyListeners();
   }
+
+  bool _cued = false;
 
   Future<void> retry() async {
     loadError = null;
@@ -223,9 +229,21 @@ class PlayerSession extends ChangeNotifier {
   /// Our own bilingual subtitles replace YouTube's: some videos turn the creator's
   /// captions on by default despite cc_load_policy=0, so the captions module is
   /// unloaded whenever playback starts.
+  /// YouTube loads the module shortly after playback starts, so this runs at start,
+  /// again a moment later, and then at most every 10 s on sentence changes.
   void _hideYoutubeCaptions() {
-    controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
+    _lastCcHide = DateTime.now();
+    void run() {
+      if (_disposed) return;
+      controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
+    }
+
+    run();
+    Timer(const Duration(milliseconds: 1500), run);
+    Timer(const Duration(seconds: 4), run);
   }
+
+  DateTime _lastCcHide = DateTime(2000);
 
   void _onVideoState(YoutubeVideoState s) {
     final t = s.position.inMilliseconds / 1000;
@@ -254,6 +272,7 @@ class PlayerSession extends ChangeNotifier {
     if (duration > 0 && t >= duration * 0.9) _logEnd();
     if (i != index) {
       index = i;
+      if (playing && DateTime.now().difference(_lastCcHide) > const Duration(seconds: 10)) _hideYoutubeCaptions();
       notifyListeners();
     }
   }
