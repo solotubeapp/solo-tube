@@ -17,7 +17,8 @@ abstract class ClipPlayer {
   Future<void> preload(Uri url);
 
   /// Starts [url] from the beginning, replacing whatever was playing. Completes
-  /// once playback has started; throws if the clip can't be loaded.
+  /// once playback has started (or was stopped meanwhile); throws if the clip can't
+  /// be loaded or the platform refused to play it (a browser blocking sound).
   Future<void> play(Uri url);
 
   Future<void> stop();
@@ -160,14 +161,31 @@ Uri? resolveAudioUrl(String raw, {Uri? base}) {
 /// app: playback category (plays with the iOS silent switch on), spoken-audio
 /// mode, and other apps' audio ducked only while a word plays.
 class JustAudioClipPlayer implements ClipPlayer {
+  JustAudioClipPlayer({
+    @visibleForTesting AudioPlayer Function()? createPlayer,
+    @visibleForTesting this._configureSession = true,
+    @visibleForTesting bool? web,
+    @visibleForTesting this.startGrace = const Duration(milliseconds: 300),
+  }) : _create = createPlayer ?? AudioPlayer.new,
+       _web = web ?? kIsWeb;
+
+  final AudioPlayer Function() _create;
+  final bool _configureSession, _web;
+
+  /// Web: how long playback must run without the browser refusing it before the
+  /// clip counts as playing. Browsers refuse a play() that isn't close enough to a
+  /// tap (WebKit, when loading the clip took a while) by rejecting it right away.
+  final Duration startGrace;
+
   AudioPlayer? _player;
   Uri? _loaded;
   Future<void>? _session;
   StreamSubscription<PlayerState>? _sub;
   int _gen = 0; // bumped by stop(): a play still loading then never starts
+  Completer<void>? _starting;
 
   AudioPlayer get _p {
-    final p = _player ??= AudioPlayer();
+    final p = _player ??= _create();
     _sub ??= p.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed) unawaited(_release());
     });
@@ -175,6 +193,7 @@ class JustAudioClipPlayer implements ClipPlayer {
   }
 
   Future<void> _configure() => _session ??= () async {
+    if (!_configureSession) return;
     try {
       final s = await AudioSession.instance;
       await s.configure(
@@ -191,7 +210,7 @@ class JustAudioClipPlayer implements ClipPlayer {
 
   /// Lets other apps' audio come back to full volume after a word.
   Future<void> _release() async {
-    if (kIsWeb) return;
+    if (_web || !_configureSession) return;
     try {
       await (await AudioSession.instance).setActive(false);
     } catch (_) {}
@@ -225,13 +244,66 @@ class JustAudioClipPlayer implements ClipPlayer {
     if (gen != _gen) return;
     await p.seek(Duration.zero);
     if (gen != _gen) return;
-    // play() completes when playback ends; errors after the start are logged.
-    unawaited(p.play().catchError((Object err) => debugPrint('pronouncer: playback error ($err)')));
+    await _start(p, gen);
+  }
+
+  /// Starts [p] and completes once it is really playing: the player is playing and
+  /// ready (on the web, for [startGrace] without the browser refusing), or the clip
+  /// already ended. Throws when the platform refuses to play, so the caller can use
+  /// the device voice instead. (just_audio's play() itself completes only when the
+  /// clip ends.)
+  Future<void> _start(AudioPlayer p, int gen) async {
+    final started = _starting = Completer<void>();
+    Timer? grace;
+    void done([Object? err, StackTrace? st]) {
+      grace?.cancel();
+      if (started.isCompleted) return;
+      err == null ? started.complete() : started.completeError(err, st);
+    }
+
+    final sub = p.playerStateStream.listen((s) {
+      if (gen != _gen) return done();
+      if (s.processingState == ProcessingState.completed) return done();
+      final running = s.playing && s.processingState == ProcessingState.ready;
+      if (!running) {
+        grace?.cancel();
+        grace = null;
+      } else if (!_web) {
+        done();
+      } else {
+        grace ??= Timer(startGrace, done);
+      }
+    }, onError: (Object err, StackTrace st) => done(err, st));
+    unawaited(
+      p.play().then(
+        (_) => done(), // the clip ended (or was paused) without an error
+        onError: (Object err, StackTrace st) {
+          if (started.isCompleted) {
+            debugPrint('pronouncer: playback error ($err)');
+          } else {
+            done(err, st);
+          }
+        },
+      ),
+    );
+    try {
+      await started.future;
+    } catch (_) {
+      // just_audio still counts itself as playing after a refused start: reset it so
+      // the next tap starts afresh.
+      if (p.playing) await p.pause().catchError((Object _) {});
+      rethrow;
+    } finally {
+      unawaited(sub.cancel());
+      if (identical(_starting, started)) _starting = null;
+    }
   }
 
   @override
   Future<void> stop() async {
     _gen++;
+    final s = _starting;
+    if (s != null && !s.isCompleted) s.complete(); // a newer tap or stop(): nothing to wait for
     final p = _player;
     if (p == null || !p.playing) return;
     await p.pause();
@@ -240,6 +312,7 @@ class JustAudioClipPlayer implements ClipPlayer {
 
   @override
   Future<void> dispose() async {
+    await stop();
     await _sub?.cancel();
     await _player?.dispose();
     _player = null;
