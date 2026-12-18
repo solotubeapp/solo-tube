@@ -21,10 +21,14 @@ class ChannelSummary {
     this.latestVideoAt,
     this.following = false,
     this.muted = false,
+    this.learnerCount = 0,
   });
 
   final String id, title, thumbnailUrl, description;
   final int subscriberCount, videoCount;
+
+  /// Learners following the channel on Solo Tube (channel page only).
+  final int learnerCount;
   final double levelMin, levelMax;
   final int? topicId;
   final DateTime? latestVideoAt;
@@ -54,6 +58,7 @@ class ChannelSummary {
     latestVideoAt: DateTime.tryParse(j['latest_video_at'] as String? ?? ''),
     following: j['following'] == true,
     muted: j['muted'] == true,
+    learnerCount: _i(j['learner_count']),
   );
 
   ChannelSummary copyWith({bool? following, bool? muted}) => ChannelSummary(
@@ -69,6 +74,7 @@ class ChannelSummary {
     latestVideoAt: latestVideoAt,
     following: following ?? this.following,
     muted: muted ?? this.muted,
+    learnerCount: learnerCount,
   );
 }
 

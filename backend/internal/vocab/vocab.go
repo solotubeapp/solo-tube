@@ -149,6 +149,16 @@ func plainWord(s string) bool {
 	return true
 }
 
+// ChipGloss is the meaning shown beside lemma on a chip: its [ShortGloss], or "" when
+// that only repeats the word (a loanword such as "chip" = "chip" says nothing).
+func ChipGloss(lemma, meaning string) string {
+	g := ShortGloss(meaning)
+	if strings.EqualFold(g, lemma) {
+		return ""
+	}
+	return g
+}
+
 // ShortGloss returns the first meaning of a dictionary gloss ("ngân sách; dự toán" ->
 // "ngân sách"), short enough for a chip.
 func ShortGloss(meaning string) string {

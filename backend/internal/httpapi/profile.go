@@ -238,14 +238,13 @@ func (s *Server) getChannelWords(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]ChannelWord, 0, limit)
-	for _, pass := range []bool{true, false} { // with a meaning first, then the rest
+	for _, pass := range []bool{true, false} { // with a useful meaning first, then the rest
 		for _, c := range cands {
 			if len(out) == limit {
 				break
 			}
-			m, has := meanings[c.Lemma]
-			if has == pass {
-				out = append(out, ChannelWord{Lemma: c.Lemma, Meaning: vocab.ShortGloss(m)})
+			if g := vocab.ChipGloss(c.Lemma, meanings[c.Lemma]); (g != "") == pass {
+				out = append(out, ChannelWord{Lemma: c.Lemma, Meaning: g})
 			}
 		}
 	}

@@ -48,10 +48,13 @@ mixin _StaticDiscover {
           final levels = [for (final v in vs) v.card.level];
           final dates = [for (final v in vs) ?v.card.publishedAt]..sort();
           final c = vs.first.card.channel;
+          final about = vs.firstWhere((v) => v.channelDescription.isNotEmpty, orElse: () => vs.first);
           return ChannelSummary(
             id: c.id,
             title: c.title,
             thumbnailUrl: c.thumbnailUrl,
+            description: about.channelDescription,
+            subscriberCount: about.channelSubscribers,
             videoCount: vs.length,
             levelMin: levels.reduce(math.min),
             levelMax: levels.reduce(math.max),

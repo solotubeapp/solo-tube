@@ -94,4 +94,10 @@ func TestShortGloss(t *testing.T) {
 			t.Errorf("ShortGloss(%q) = %q, want %q", in, got, want)
 		}
 	}
+	if got := ChipGloss("chip", "Chip; vi mạch"); got != "" {
+		t.Errorf("a gloss that repeats the word: %q, want none", got)
+	}
+	if got := ChipGloss("ram", "bộ nhớ RAM"); got != "bộ nhớ RAM" {
+		t.Errorf("ChipGloss(ram) = %q", got)
+	}
 }

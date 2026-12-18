@@ -5,6 +5,7 @@ import '../models/discover_models.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
+import '../models/profile_models.dart';
 
 enum FeedTab { forYou, following, trending }
 
@@ -125,6 +126,29 @@ abstract interface class SoloRepository {
   /// Every successful follow / unfollow, wherever it was made (player, channel page,
   /// search), so the app can refresh feeds and offer notifications.
   Stream<(String channelId, bool follow)> get followChanges;
+
+  // Profile & Channel pages (wave 2, QA #10) ----------------------------------
+
+  /// Adds or removes a video from "Save for later" (idempotent; the app writes
+  /// locally first). Throws [NotFoundException] for a video that is gone.
+  Future<void> saveVideo(String videoId, bool saved);
+
+  /// The account's saved videos, most recently saved first ([VideoListPage.total] on
+  /// the first page). The static preview keeps them on the device only.
+  Future<VideoListPage> savedVideos({String? cursor});
+
+  /// Videos the learner watched, most recently watched first.
+  Future<VideoListPage> watchHistory({String? cursor});
+
+  /// Seconds watched on each of the last [days] local days, across devices. Empty
+  /// when there is no backend (the device's own totals are the whole story).
+  Future<WatchTime> watchTime(int days, int tzOffsetMinutes);
+
+  /// Words the channel's videos use often, suited to the learner's level.
+  Future<List<ChannelWord>> channelWords(String channelId, {int limit = 6});
+
+  /// A channel's clips: newest video first, each video's clips in order.
+  Future<ClipPage> channelClips(String channelId, {String? cursor});
 }
 
 /// Implements [SoloRepository.followChanges]; call [notifyFollowChanged] after a follow

@@ -8,6 +8,7 @@ import '../../models/discover_models.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../profile/video_menu.dart';
 import 'follow_controller.dart';
 
 /// "2 hours ago", "yesterday", "3 days ago", "2 weeks ago"...
@@ -31,16 +32,24 @@ String compactCount(int n) {
   return '$n';
 }
 
-/// A video as a compact row: 150 px thumbnail with the level badge, title and meta.
+/// A video as a compact row: 150 px thumbnail with the level badge, title, meta and
+/// (wave 2, Profile) the "⋮" menu with Save for later.
 class VideoRow extends StatelessWidget {
-  const VideoRow({super.key, required this.video, this.onOpen});
+  const VideoRow({super.key, required this.video, this.onOpen, this.meta, this.menu = true, this.menuShowsChannel = true});
   final VideoCard video;
   final VoidCallback? onOpen;
+
+  /// Replaces the "channel · topic · duration" line (e.g. "Watched yesterday").
+  final String? meta;
+
+  /// Show the "⋮" menu; [menuShowsChannel] offers "Go to channel" in it.
+  final bool menu, menuShowsChannel;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Semantics(
+    final line = meta ?? [video.channel.title, if (video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · ');
+    final row = Semantics(
       button: true,
       label: '${video.title}, ${video.channel.title}, ${formatDuration(video.durationSec)}',
       excludeSemantics: true,
@@ -67,8 +76,8 @@ class VideoRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    [video.channel.title, if (video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · '),
-                    maxLines: 1,
+                    line,
+                    maxLines: meta != null ? 2 : 1, // a custom line ("Last watched 2 days ago") may wrap
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: p.muted),
                   ),
@@ -78,6 +87,17 @@ class VideoRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (!menu) return row;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: row),
+        Transform.translate(
+          offset: const Offset(8, -10),
+          child: VideoMenuButton(video: video, showChannel: menuShowsChannel),
+        ),
+      ],
     );
   }
 }

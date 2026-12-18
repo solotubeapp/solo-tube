@@ -9,6 +9,8 @@ import 'package:solo_tube/features/notifications/push_messaging.dart';
 import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/learning.dart';
+import 'package:solo_tube/models/clip.dart';
+import 'package:solo_tube/models/profile_models.dart';
 
 import '../support/fakes.dart' show FakeAuth;
 
@@ -105,11 +107,16 @@ class FakeRepo with FollowChangeEvents implements SoloRepository {
   }
 
   @override
-  Future<void> registerPushToken(String token, {required String deviceId, required String platform, required int utcOffsetMin}) async =>
-      pushTokens.add(token);
+  Future<void> registerPushToken(String token, {required String deviceId, required String platform, required int utcOffsetMin}) async => pushTokens.add(token);
 
   @override
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) async {}
+
+  // Channel page (wave 2, Profile & Channel): no words or clips unless a test says so.
+  @override
+  Future<List<ChannelWord>> channelWords(String channelId, {int limit = 6}) async => const [];
+  @override
+  Future<ClipPage> channelClips(String channelId, {String? cursor}) async => const ClipPage([], null);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('FakeRepo: ${invocation.memberName}');

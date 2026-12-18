@@ -22,6 +22,8 @@ import 'features/onboarding/topics_screen.dart';
 import 'features/onboarding/welcome_screen.dart';
 import 'features/player/player_screen.dart';
 import 'features/profile/profile_screen.dart';
+import 'features/profile/settings_screen.dart';
+import 'features/profile/video_list_screens.dart';
 import 'features/shell/main_shell.dart';
 import 'features/streak/streak_screen.dart';
 import 'features/words/words_screen.dart';
@@ -58,7 +60,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/settings/topics', builder: (_, _) => const TopicsScreen(editing: true)),
       // Dictation (wave 2): all sentences, or ?video=<id> for one video's.
-      GoRoute(path: '/dictation', builder: (_, s) => DictationScreen(videoId: s.uri.queryParameters['video'])),
+      GoRoute(
+        path: '/dictation',
+        builder: (_, s) => DictationScreen(videoId: s.uri.queryParameters['video']),
+      ),
       GoRoute(
         path: '/watch/:id',
         builder: (_, s) => PlayerScreen(
@@ -71,13 +76,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/flashcards', builder: (_, _) => const FlashcardScreen()),
       GoRoute(path: '/streak', builder: (_, _) => const StreakScreen()),
       // Search, channels & new-video notifications (wave 2)
-      GoRoute(path: '/search', builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? '')),
+      GoRoute(
+        path: '/search',
+        builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? ''),
+      ),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
       GoRoute(
         path: '/notifications/permission',
         builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
       ),
       GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
+      // Profile pages (wave 2, QA #10): settings behind the gear, saved videos, history.
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+      GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
+      GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
       GoRoute(
         path: '/channel/:id',
         builder: (_, s) => ChannelScreen(key: ValueKey(s.pathParameters['id']), channelId: s.pathParameters['id']!),
