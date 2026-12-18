@@ -58,7 +58,9 @@ abstract interface class SoloRepository {
   Future<WordsDelta> wordsSince(String cursor);
 
   /// Saves (or refreshes) a word. Throws [WordLimitException] when the Free list is full.
-  Future<void> putWord(SavedWord w, String lang);
+  /// [legacy] marks the one-time upload of a word saved before sync existed, which a
+  /// Free account keeps even past the cap.
+  Future<void> putWord(SavedWord w, String lang, {bool legacy = false});
   Future<void> deleteWord(String lemma);
 
   /// Flashcard answers with client-generated ids (resending is safe).
@@ -89,7 +91,9 @@ abstract interface class SoloRepository {
   Future<ExplainResult> explain({required String videoId, int? cue, double? at, String focus = '', required String lang, required String idempotencyKey});
 
   /// Asks a follow-up question about explanation [id]. Throws [ExplainException].
-  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey);
+  /// [focus] is the word whose answer is on screen (the session's [ExplainResult.focus]):
+  /// the question is asked about that answer, and the result shows it again.
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey, {String focus = ''});
 
   // Clips (wave 2) -----------------------------------------------------------
   /// One page of the Clips tab.

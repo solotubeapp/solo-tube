@@ -189,6 +189,12 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 		return nil
 	}
 	return s.Tx(ctx, func(tx pgx.Tx) error {
+		// Words writers of both users wait for the merge (words.go lockWords: advisory
+		// locks before row locks), so a guest's word saved meanwhile is either merged
+		// or refused, never deleted with the guest.
+		if err := lockWords(ctx, tx, from, into); err != nil {
+			return err
+		}
 		var anon bool
 		if err := tx.QueryRow(ctx, `SELECT is_anonymous FROM users WHERE id = $1 FOR UPDATE`, from).Scan(&anon); err != nil {
 			return notFound(err)
@@ -221,6 +227,8 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 			// Dictation (wave 2): today's finished sentences keep counting toward the Free limit.
 			`INSERT INTO dictation_log (user_id, day, item_key, correct, total, created_at)
 			   SELECT $2, day, item_key, correct, total, created_at FROM dictation_log WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			`INSERT INTO dictation_tz (user_id, offset_min, changed_at)
+			   SELECT $2, offset_min, changed_at FROM dictation_tz WHERE user_id = $1 ON CONFLICT DO NOTHING`,
 			// Clips (wave 2): saved clips follow the learner into the account.
 			`INSERT INTO saved_clips (user_id, clip_id, created_at) SELECT $2, clip_id, created_at FROM saved_clips WHERE user_id = $1 ON CONFLICT DO NOTHING`,
 		}
@@ -229,8 +237,17 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 				return err
 			}
 		}
-		// Wave 2: saved words, flashcard reviews and streak days (words.go).
-		if err := mergeLearnerState(ctx, tx, from, into); err != nil {
+		// Wave 2: saved words, flashcard reviews and streak days (words.go). A Free
+		// account's merged words are capped.
+		var premiumUntil *time.Time
+		if err := tx.QueryRow(ctx, `SELECT premium_until FROM users WHERE id = $1`, into).Scan(&premiumUntil); err != nil {
+			return notFound(err)
+		}
+		limit := FreeSavedWords
+		if premiumUntil != nil && premiumUntil.After(time.Now()) {
+			limit = 0
+		}
+		if err := mergeLearnerState(ctx, tx, from, into, limit); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, from)

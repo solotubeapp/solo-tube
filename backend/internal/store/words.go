@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +20,35 @@ var ErrWordLimit = errors.New("saved word limit reached")
 
 // FreeSavedWords is the Free plan cap on saved words (plan: Free/Premium).
 const FreeSavedWords = 50
+
+// Words saved on a device before sync existed (wave 1) are grandfathered: the app
+// uploads them once, marked legacy, and a Free account keeps them past the cap. The
+// allowance is bounded so it cannot become a way around the cap: it is open for
+// LegacyWordsWindow from the account's first legacy upload, only for words saved
+// before that upload began, and up to LegacyWordsMax live words in all.
+const (
+	LegacyWordsWindow = 7 * 24 * time.Hour
+	LegacyWordsMax    = 500
+)
+
+// lockWords serialises every writer of one learner's words and reviews until the
+// transaction ends. Each write takes the next value of a global sequence as its rev,
+// and the sync cursor is "everything after rev N"; holding this lock from before the
+// rev is taken until commit means one learner's revs always commit in increasing
+// order, so a pull can never move its cursor past a change that commits later.
+// Lock order (deadlock freedom): these advisory locks first, ascending by user id
+// when a transaction needs several, then any row locks.
+func lockWords(ctx context.Context, tx pgx.Tx, users ...uuid.UUID) error {
+	ids := slices.Clone(users)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	for _, id := range ids {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('words:' || $1::text, 0))`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // FSRS card states, as stored and sent to the app.
 const (
@@ -64,6 +95,9 @@ type WordInput struct {
 	VideoID  string
 	At       float32
 	SavedAt  time.Time
+	// Legacy marks the one-time upload of a word saved before sync existed (see
+	// LegacyWordsWindow): it may go past the Free cap while that allowance lasts.
+	Legacy bool
 }
 
 const wordCols = `lemma, lang, word, entry, sentence, video_id, at_sec, saved_at,
@@ -115,12 +149,13 @@ func (s *Store) CountWords(ctx context.Context, userID uuid.UUID) (int, error) {
 
 // SaveWord saves a word, or refreshes the snapshot of one already saved. Saving a word
 // that was deleted brings it back with its flashcard history. limit > 0 caps the number
-// of saved words (Free plan); an already saved word never counts against it. Calls for
-// the same user are serialised so two devices cannot both slip past the cap.
+// of saved words (Free plan); an already saved word never counts against it, and a
+// legacy upload may go past it (LegacyWordsWindow). Writers of the same user are
+// serialised (lockWords), so two devices cannot both slip past the cap.
 func (s *Store) SaveWord(ctx context.Context, userID uuid.UUID, in WordInput, limit int) (Word, error) {
 	var out Word
 	err := s.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		if err := lockWords(ctx, tx, userID); err != nil {
 			return err
 		}
 		var live bool
@@ -128,12 +163,20 @@ func (s *Store) SaveWord(ctx context.Context, userID uuid.UUID, in WordInput, li
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		var windowStart *time.Time
+		if in.Legacy {
+			// The first legacy upload opens the account's window (kept afterwards).
+			if err := tx.QueryRow(ctx, `UPDATE users SET legacy_words_at = COALESCE(legacy_words_at, now())
+				WHERE id = $1 RETURNING legacy_words_at`, userID).Scan(&windowStart); err != nil {
+				return notFound(err)
+			}
+		}
 		if !live && limit > 0 {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM user_words WHERE user_id = $1 AND deleted_at IS NULL`, userID).Scan(&n); err != nil {
 				return err
 			}
-			if n >= limit {
+			if n >= limit && !legacyAllowed(in, windowStart, n, time.Now()) {
 				return ErrWordLimit
 			}
 		}
@@ -164,13 +207,26 @@ func (s *Store) SaveWord(ctx context.Context, userID uuid.UUID, in WordInput, li
 	return out, err
 }
 
+// legacyAllowed reports whether a legacy upload may go past the Free cap: inside the
+// account's window, for a word saved before the window opened (an hour of clock skew
+// allowed), while the account keeps fewer than LegacyWordsMax words.
+func legacyAllowed(in WordInput, windowStart *time.Time, live int, now time.Time) bool {
+	return in.Legacy && windowStart != nil && live < LegacyWordsMax &&
+		now.Before(windowStart.Add(LegacyWordsWindow)) && !in.SavedAt.After(windowStart.Add(time.Hour))
+}
+
 // DeleteWord soft-deletes a saved word (idempotent). The flashcard state is kept so
 // saving the word again restores it.
 func (s *Store) DeleteWord(ctx context.Context, userID uuid.UUID, lemma string) error {
-	_, err := s.Pool.Exec(ctx, `
-		UPDATE user_words SET deleted_at = now(), rev = nextval('user_words_rev_seq'), updated_at = now()
-		WHERE user_id = $1 AND lemma = $2 AND deleted_at IS NULL`, userID, lemma)
-	return err
+	return s.Tx(ctx, func(tx pgx.Tx) error {
+		if err := lockWords(ctx, tx, userID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE user_words SET deleted_at = now(), rev = nextval('user_words_rev_seq'), updated_at = now()
+			WHERE user_id = $1 AND lemma = $2 AND deleted_at IS NULL`, userID, lemma)
+		return err
+	})
 }
 
 // Review is one flashcard answer and the card state the app computed from it.
@@ -260,6 +316,9 @@ func (s *Store) ApplyReviews(ctx context.Context, userID uuid.UUID, reviews []Re
 	n := 0
 	err := s.Tx(ctx, func(tx pgx.Tx) error {
 		n = 0
+		if err := lockWords(ctx, tx, userID); err != nil {
+			return err
+		}
 		br := tx.SendBatch(ctx, b)
 		for range reviews {
 			var k int
@@ -275,15 +334,33 @@ func (s *Store) ApplyReviews(ctx context.Context, userID uuid.UUID, reviews []Re
 }
 
 // mergeLearnerState moves a guest's words, reviews and activity days into the account
-// (inside MergeUsers' transaction). For a word both have, the one used most recently
-// wins; a word deleted on one side comes back if the other side still has it.
-func mergeLearnerState(ctx context.Context, tx pgx.Tx, from, into uuid.UUID) error {
+// (inside MergeUsers' transaction, which holds lockWords for both users). For a word
+// both have, the one used most recently wins; a word deleted on one side comes back if
+// the other side still has it. limit > 0 (a Free account) bounds the words the merge
+// adds: the account ends with at most the larger of the cap and either side's own
+// number of words (so nobody loses words they already kept, grandfathered ones
+// included, but two lists cannot be added up past the cap). The guest's most recently
+// used words go first; the rest stay on the device that signed in (the app keeps
+// words the server refuses and shows them as over the limit).
+func mergeLearnerState(ctx context.Context, tx pgx.Tx, from, into uuid.UUID, limit int) error {
 	stmts := []string{
-		`INSERT INTO user_words (user_id, lemma, lang, word, entry, sentence, video_id, at_sec, saved_at, card_state, card_step,
+		`WITH counts AS (
+		   SELECT count(*) FILTER (WHERE user_id = $2) AS mine, count(*) FILTER (WHERE user_id = $1) AS theirs
+		   FROM user_words WHERE user_id IN ($1, $2) AND deleted_at IS NULL
+		 ), room AS (
+		   SELECT CASE WHEN $3::int <= 0 THEN NULL ELSE GREATEST($3::int, mine, theirs) - mine END AS n FROM counts
+		 ), src AS (
+		   SELECT g.*, (g.deleted_at IS NULL AND (t.lemma IS NULL OR t.deleted_at IS NOT NULL)) AS adds
+		   FROM user_words g LEFT JOIN user_words t ON t.user_id = $2 AND t.lemma = g.lemma
+		   WHERE g.user_id = $1
+		 ), ranked AS (
+		   SELECT src.*, row_number() OVER (PARTITION BY adds ORDER BY COALESCE(last_review, saved_at) DESC, lemma) AS pos FROM src
+		 )
+		 INSERT INTO user_words (user_id, lemma, lang, word, entry, sentence, video_id, at_sec, saved_at, card_state, card_step,
 		     stability, difficulty, due, last_review, reps, lapses, updated_at, deleted_at)
 		   SELECT $2, lemma, lang, word, entry, sentence, video_id, at_sec, saved_at, card_state, card_step,
 		     stability, difficulty, due, last_review, reps, lapses, updated_at, deleted_at
-		   FROM user_words WHERE user_id = $1
+		   FROM ranked, room WHERE NOT ranked.adds OR room.n IS NULL OR ranked.pos <= room.n
 		   ON CONFLICT (user_id, lemma) DO UPDATE SET
 		     lang = EXCLUDED.lang, word = EXCLUDED.word, entry = EXCLUDED.entry, sentence = EXCLUDED.sentence,
 		     video_id = EXCLUDED.video_id, at_sec = EXCLUDED.at_sec, saved_at = EXCLUDED.saved_at,
@@ -302,7 +379,10 @@ func mergeLearnerState(ctx context.Context, tx pgx.Tx, from, into uuid.UUID) err
 		     dictation = GREATEST(activity_days.dictation, EXCLUDED.dictation),
 		     updated_at = now()`,
 	}
-	for _, q := range stmts {
+	if _, err := tx.Exec(ctx, stmts[0], from, into, limit); err != nil {
+		return err
+	}
+	for _, q := range stmts[1:] {
 		if _, err := tx.Exec(ctx, q, from, into); err != nil {
 			return err
 		}

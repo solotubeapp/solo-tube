@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -36,13 +37,81 @@ void main() {
       expect(await e.words.save(word('extra')), SaveResult.saved);
     });
 
-    test('a word the server refuses (its list filled up on another device) leaves the queue and the list', () async {
+    test('a word the server refuses (its list filled up on another device) stays on the device, marked, and is sent once there is room', () async {
+      // The account's list is full on the server.
+      final repo = FakeRepo()
+        ..limit = 1
+        ..putRejections = {'grind'};
+      repo.serverPut(word('other'));
+      final e = await makeEnv(repo: repo);
+      await e.words.save(word('grind'));
+      await e.words.sync();
+      await settle();
+      expect(e.words.pendingChanges, 0);
+      expect(e.words.contains('grind'), isTrue);
+      expect(e.read(wordsOverLimitProvider), {'grind'});
+      // A full pull (e.g. after a restart) keeps it although the server lacks it.
+      final restarted = await makeEnv(repo: repo, prefs: {'saved_words': _raw(e, 'saved_words'), 'words_sync': _raw(e, 'words_sync')});
+      await settle();
+      expect(restarted.words.contains('grind'), isTrue);
+      expect(restarted.read(savedWordsProvider).map((w) => w.key).toSet(), {'grind', 'other'});
+      expect(restarted.read(wordsOverLimitProvider), {'grind'});
+      // The account goes Premium (the server's list has no cap): it is sent.
+      repo
+        ..putRejections = {}
+        ..limit = null;
+      await restarted.words.sync();
+      await settle();
+      expect(repo.server['grind'], isNotNull);
+      expect(restarted.read(wordsOverLimitProvider), isEmpty);
+    });
+
+    test('a server that keeps refusing a word does not make the app loop', () async {
+      // Inconsistent on purpose: room on the list, yet the word is refused.
+      final repo = FakeRepo()..putRejections = {'grind'};
+      final e = await makeEnv(repo: repo);
+      await e.words.save(word('grind'));
+      for (var i = 0; i < 3; i++) {
+        await e.words.sync();
+        await settle();
+      }
+      expect(repo.calls.where((c) => c == 'put grind').length, lessThanOrEqualTo(2));
+      expect(e.words.contains('grind'), isTrue);
+      expect(e.read(wordsOverLimitProvider), {'grind'});
+    });
+
+    test('a word over the limit is sent again when words are deleted on the account', () async {
+      final repo = FakeRepo()..limit = 2;
+      for (final k in ['a', 'b']) {
+        repo.serverPut(word(k));
+      }
+      repo.putRejections = {'c'};
+      final e = await makeEnv(repo: repo);
+      await settle();
+      await e.words.save(word('c'));
+      await e.words.sync();
+      await settle();
+      expect(e.read(wordsOverLimitProvider), {'c'});
+      // Another device deletes "a": there is room again.
+      repo
+        ..putRejections = {}
+        ..serverDelete('a');
+      await e.words.sync();
+      await settle();
+      expect(repo.server['c'], isNotNull);
+      expect(e.read(wordsOverLimitProvider), isEmpty);
+      expect(e.read(savedWordsProvider).map((w) => w.key).toSet(), {'b', 'c'});
+    });
+
+    test('removing a word kept over the limit unmarks it', () async {
       final repo = FakeRepo()..putRejections = {'grind'};
       final e = await makeEnv(repo: repo);
       await e.words.save(word('grind'));
       await e.words.sync();
-      expect(e.words.pendingChanges, 0);
-      expect(e.words.contains('grind'), isFalse);
+      await settle();
+      await e.words.remove('grind');
+      await settle();
+      expect(e.read(wordsOverLimitProvider), isEmpty);
     });
   });
 
@@ -77,12 +146,51 @@ void main() {
       expect(repo.server.keys, ['good']);
     });
 
-    test('words saved before sync existed (wave 1) are uploaded once', () async {
+    test('words saved before sync existed (wave 1) are uploaded once, marked legacy', () async {
       final e = await makeEnv(words: [word('old1'), word('old2')]);
       expect(e.words.pendingChanges, 2);
       await settle();
       expect(e.repo.server.keys, unorderedEquals(['old1', 'old2']));
+      expect(e.repo.legacyPuts, {'old1', 'old2'});
       expect(e.words.pendingChanges, 0);
+      // Later saves are ordinary ones.
+      await e.words.save(word('new1'));
+      await settle();
+      expect(e.repo.legacyPuts, {'old1', 'old2'});
+    });
+
+    test('upgrading with more wave 1 words than the Free cap keeps every one of them', () async {
+      final legacy = [for (var i = 0; i < 70; i++) word('old$i')];
+      final e = await makeEnv(words: legacy);
+      await settle();
+      await e.words.sync();
+      expect(e.read(savedWordsProvider), hasLength(70));
+      expect(e.repo.legacyPuts, hasLength(70));
+      expect(e.repo.server.values.where((w) => w != null), hasLength(70));
+      // New saves are still capped.
+      expect(await e.words.save(word('extra')), SaveResult.limitReached);
+    });
+
+    test('wave 1 words the server still refuses are kept on the device, never dropped', () async {
+      final repo = FakeRepo()
+        ..limit = 1
+        ..putRejections = {'old2'};
+      final e = await makeEnv(repo: repo, words: [word('old1'), word('old2')]);
+      await settle();
+      await e.words.sync();
+      await settle();
+      expect(e.read(savedWordsProvider).map((w) => w.key).toSet(), {'old1', 'old2'});
+      expect(e.read(wordsOverLimitProvider), {'old2'});
+    });
+
+    test('a wave 1 word changed before its upload keeps the legacy mark', () async {
+      final e = await makeEnv(repo: FakeRepo()..offline = true, words: [word('old1')]);
+      await settle();
+      final gone = await e.words.remove('old1');
+      await e.words.restore(gone!);
+      e.repo.offline = false;
+      await e.words.sync();
+      expect(e.repo.legacyPuts, {'old1'});
     });
   });
 
@@ -104,6 +212,47 @@ void main() {
       await e.words.sync();
       final keys = e.read(savedWordsProvider).map((w) => w.key).toSet();
       expect(keys, {'punctual'});
+    });
+
+    test('changes made while a pull is in flight are not overwritten by it', () async {
+      final e = await makeEnv(now: () => now);
+      await e.words.save(word('commute', savedAt: now));
+      await e.words.save(word('grind', savedAt: now));
+      await e.words.sync();
+      // Another device adds "punctual"; this device's next pull stalls.
+      e.repo.serverPut(word('punctual'));
+      final gate = Completer<void>();
+      e.repo.beforePull = () => gate.future;
+      final pulling = e.words.sync();
+      await settle();
+      // Meanwhile on this device: save, remove and review.
+      await e.words.save(word('swear by', savedAt: now));
+      await e.words.remove('grind');
+      e.words.review('commute', Rating.good);
+      gate.complete();
+      await pulling;
+      final keys = e.read(savedWordsProvider).map((w) => w.key).toSet();
+      expect(keys, {'commute', 'swear by', 'punctual'});
+      expect(e.words.find('commute')!.flashcard.state, CardState.review);
+      e.repo.beforePull = null;
+      await e.words.sync();
+      await settle();
+      expect(e.read(savedWordsProvider).map((w) => w.key).toSet(), {'commute', 'swear by', 'punctual'});
+      expect(e.repo.server['grind'], isNull);
+      expect(e.repo.server['swear by'], isNotNull);
+      expect(e.words.pendingChanges, 0);
+    });
+
+    test('a full pull in flight does not drop a word saved meanwhile', () async {
+      final e = await makeEnv();
+      final gate = Completer<void>();
+      e.repo.beforePull = () => gate.future;
+      final pulling = e.words.sync(); // first sync: cursor 0, a full pull
+      await settle();
+      await e.words.save(word('fresh'));
+      gate.complete();
+      await pulling;
+      expect(e.words.contains('fresh'), isTrue);
     });
 
     test('pulled cards replace local scheduling state', () async {
@@ -142,6 +291,48 @@ void main() {
       await e2.words.sync();
       expect(e2.read(savedWordsProvider), isEmpty);
       expect(account.server.keys, containsAll(['commute', 'punctual']));
+    });
+
+    test('changes an account had not sent when it signed out are sent when it signs in again', () async {
+      final e = await makeEnv(
+        auth: FakeAuth(state: const AuthState(AuthKind.account, uid: 'acct-1')),
+        now: () => now,
+      );
+      await e.words.save(word('commute', savedAt: now));
+      await e.words.sync();
+      // Offline: a new word, a deleted one and a flashcard answer stay queued.
+      e.repo.offline = true;
+      await e.words.save(word('grind', savedAt: now));
+      await e.words.remove('commute');
+      await e.words.save(word('punctual', savedAt: now));
+      e.words.review('punctual', Rating.good);
+      expect(e.words.pendingChanges, 4);
+      // Sign out (still offline): the next guest sees none of it.
+      e.auth.switchTo(const AuthState(AuthKind.guest, uid: 'guest-9'));
+      await settle();
+      await e.words.sync();
+      expect(e.read(savedWordsProvider), isEmpty);
+      expect(e.words.pendingChanges, 0);
+      // Kept across a restart too.
+      final restarted = await makeEnv(
+        repo: e.repo,
+        auth: e.auth,
+        now: () => now,
+        prefs: {'saved_words': _raw(e, 'saved_words'), 'words_sync': _raw(e, 'words_sync')},
+      );
+      await settle();
+      expect(restarted.read(savedWordsProvider), isEmpty);
+      // The account signs in again, online: its changes go out first.
+      e.repo.offline = false;
+      e.auth.switchTo(const AuthState(AuthKind.account, uid: 'acct-1'));
+      await settle();
+      await restarted.words.sync();
+      await settle();
+      expect(e.repo.server['grind'], isNotNull);
+      expect(e.repo.server['commute'], isNull);
+      expect(e.repo.reviews.map((r) => r['lemma']), ['punctual']);
+      expect(restarted.read(savedWordsProvider).map((w) => w.key).toSet(), {'grind', 'punctual'});
+      expect(restarted.words.pendingChanges, 0);
     });
   });
 
@@ -246,8 +437,8 @@ String _raw(Env e, String key) => switch (key) {
 
 class _RejectingRepo extends FakeRepo {
   @override
-  Future<void> putWord(w, String lang) async {
+  Future<void> putWord(w, String lang, {bool legacy = false}) async {
     if (w.key == 'bad') throw httpError(400);
-    return super.putWord(w, lang);
+    return super.putWord(w, lang, legacy: legacy);
   }
 }

@@ -12,7 +12,9 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,12 +63,30 @@ type Client interface {
 // ErrTransient marks errors worth retrying (rate limits, overload, timeouts).
 var ErrTransient = errors.New("transient llm error")
 
+// ErrQuotaExhausted marks a quota that will not come back soon: Gemini's per-day
+// request limit (the free tier's daily cap), or a rate limit whose retry delay is
+// longer than LongRetryDelay. Retrying within a run is pointless, so the client stops
+// at once and fails every call fast for a cool-down (see Gemini.call); batch jobs stop.
+var ErrQuotaExhausted = errors.New("llm quota exhausted")
+
+// LongRetryDelay is the longest retry delay a rate limit may ask for and still be
+// waited out; a longer one counts as an exhausted quota.
+const LongRetryDelay = 5 * time.Minute
+
+// quotaCoolDown is how long calls fail fast after a per-day quota error that gave no
+// retry delay (the server keeps serving, and checks again after it).
+const quotaCoolDown = 10 * time.Minute
+
 // Gemini talks to the Generative Language API.
 type Gemini struct {
 	APIKey     string
 	BaseURL    string
 	HTTP       *http.Client
 	MaxRetries int
+
+	mu             sync.Mutex
+	exhaustedUntil time.Time
+	exhaustedErr   error
 }
 
 // NewGemini returns a Gemini client with retry and timeouts set.
@@ -213,18 +233,119 @@ func normalize(v []float32) []float32 {
 	return out
 }
 
+// quotaError returns the error of a recent exhausted quota while its cool-down lasts.
+func (g *Gemini) quotaError(now time.Time) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if now.Before(g.exhaustedUntil) {
+		return g.exhaustedErr
+	}
+	return nil
+}
+
+func (g *Gemini) markExhausted(err error, retry time.Duration, now time.Time) {
+	if retry <= 0 {
+		retry = quotaCoolDown
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.exhaustedUntil, g.exhaustedErr = now.Add(retry), err
+}
+
+// gemError is the body of a Gemini API error (google.rpc.Status).
+type gemError struct {
+	Error struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+		Status  string `json:"status"`
+		Details []struct {
+			Type       string `json:"@type"`
+			RetryDelay string `json:"retryDelay"`
+			Violations []struct {
+				QuotaMetric string `json:"quotaMetric"`
+				QuotaID     string `json:"quotaId"`
+			} `json:"violations"`
+		} `json:"details"`
+	} `json:"error"`
+}
+
+// RateLimit is what a 429 response says about when to try again.
+type RateLimit struct {
+	RetryAfter time.Duration // 0 = not given
+	Exhausted  bool          // per-day quota, or a retry delay over LongRetryDelay
+	Reason     string        // short description for logs and errors
+}
+
+// ClassifyRateLimit reads a Gemini 429: the retry delay (RetryInfo or Retry-After)
+// and whether the quota hit is a per-day one (QuotaFailure quotaId/quotaMetric such
+// as "GenerateRequestsPerDayPerProjectPerModel-FreeTier", or a message naming a daily
+// limit).
+func ClassifyRateLimit(body []byte, h http.Header) RateLimit {
+	var rl RateLimit
+	var e gemError
+	_ = json.Unmarshal(body, &e)
+	daily := ""
+	for _, d := range e.Error.Details {
+		if d.RetryDelay != "" {
+			if v, err := time.ParseDuration(d.RetryDelay); err == nil && v > 0 {
+				rl.RetryAfter = v
+			}
+		}
+		for _, v := range d.Violations {
+			if daily == "" && (perDay(v.QuotaID) || perDay(v.QuotaMetric)) {
+				daily = v.QuotaID
+				if daily == "" {
+					daily = v.QuotaMetric
+				}
+			}
+		}
+	}
+	if daily == "" && perDay(e.Error.Message) {
+		daily = "daily limit"
+	}
+	if rl.RetryAfter == 0 && h != nil {
+		if v, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After"))); err == nil && v > 0 {
+			rl.RetryAfter = time.Duration(v) * time.Second
+		}
+	}
+	switch {
+	case daily != "":
+		rl.Exhausted, rl.Reason = true, "per-day quota exhausted ("+daily+")"
+	case rl.RetryAfter > LongRetryDelay:
+		rl.Exhausted, rl.Reason = true, "quota exhausted, retry in "+rl.RetryAfter.Round(time.Second).String()
+	default:
+		rl.Reason = "rate limited"
+	}
+	return rl
+}
+
+// perDay reports whether a quota id, metric or message names a daily limit.
+func perDay(s string) bool {
+	l := strings.ToLower(s)
+	return strings.Contains(l, "perday") || strings.Contains(l, "per_day") || strings.Contains(l, "per day") ||
+		strings.Contains(l, "per-day") || strings.Contains(l, "daily")
+}
+
 func (g *Gemini) call(ctx context.Context, path string, body any, out any) error {
+	if err := g.quotaError(time.Now()); err != nil {
+		return err
+	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
 	var lastErr error
+	var hint time.Duration // retry delay asked for by the last 429
 	for attempt := 0; attempt <= g.MaxRetries; attempt++ {
 		if attempt > 0 {
-			// Exponential backoff with jitter: 2s, 4s, 8s ... capped at 60s.
+			// Exponential backoff with jitter: 2s, 4s, 8s ... capped at 60s, or the
+			// delay the server asked for.
 			d := time.Duration(1<<attempt) * time.Second
 			if d > 60*time.Second {
 				d = 60 * time.Second
+			}
+			if hint > 0 {
+				d = hint
 			}
 			d += time.Duration(rand.Int64N(int64(time.Second)))
 			select {
@@ -256,7 +377,18 @@ func (g *Gemini) call(ctx context.Context, path string, body any, out any) error
 		switch {
 		case resp.StatusCode == http.StatusOK:
 			return json.Unmarshal(raw, out)
-		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		case resp.StatusCode == http.StatusTooManyRequests:
+			rl := ClassifyRateLimit(raw, resp.Header)
+			if rl.Exhausted {
+				err := fmt.Errorf("%w: gemini %s: %s", ErrQuotaExhausted, rl.Reason, clip(gemMessage(raw), 300))
+				g.markExhausted(err, rl.RetryAfter, time.Now())
+				return err
+			}
+			hint = rl.RetryAfter
+			lastErr = fmt.Errorf("%w: gemini HTTP 429 (%s): %s", ErrTransient, rl.Reason, clip(gemMessage(raw), 200))
+			continue
+		case resp.StatusCode >= 500:
+			hint = 0
 			lastErr = fmt.Errorf("%w: gemini HTTP %d: %s", ErrTransient, resp.StatusCode, clip(string(raw), 200))
 			continue
 		default:
@@ -264,6 +396,15 @@ func (g *Gemini) call(ctx context.Context, path string, body any, out any) error
 		}
 	}
 	return lastErr
+}
+
+// gemMessage is the message of a Gemini error body, or the raw body.
+func gemMessage(raw []byte) string {
+	var e gemError
+	if json.Unmarshal(raw, &e) == nil && e.Error.Message != "" {
+		return e.Error.Message
+	}
+	return string(raw)
 }
 
 func clip(s string, n int) string {

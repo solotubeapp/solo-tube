@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/words.dart';
@@ -53,6 +55,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('rất tin dùng (cái gì)'), findsOneWidget);
     expect(find.text('đúng giờ'), findsNothing);
+  });
+
+  testWidgets('words the account could not take are listed as kept on this device', (tester) async {
+    await pumpApp(
+      tester,
+      now: now,
+      prefs: {
+        'saved_words': jsonEncode([for (final w in sample()) w.toJson()]),
+        'words_sync': jsonEncode({
+          'outbox': <Object>[],
+          'cursor': '0',
+          'over_limit': ['swear by', 'punctual'],
+        }),
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('All 4'), findsOneWidget, reason: 'no word is dropped');
+    expect(find.text('2 words are only on this device'), findsOneWidget);
+    expect(find.byTooltip('Only on this device'), findsNWidgets(2));
+    await tester.tap(find.text('2 words are only on this device'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unlimited saved words', findRichText: true), findsWidgets);
   });
 
   testWidgets('speaker plays the word', (tester) async {

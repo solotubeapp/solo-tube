@@ -191,12 +191,16 @@ func TestExplainFreeLifetimeAndCache(t *testing.T) {
 		}
 		out = r
 	}
-	if out.Quota.FreeLeft != 0 || out.Quota.FreeUsed != 5 || out.Focus != "bye" {
-		t.Fatalf("after 5: %+v focus=%q", out.Quota, out.Focus)
+	// A word of a line already explained is the same use.
+	if out.Quota.FreeLeft != 1 || out.Quota.FreeUsed != 4 || out.Focus != "bye" {
+		t.Fatalf("after 4 lines + a word: %+v focus=%q", out.Quota, out.Focus)
+	}
+	if code, r := use("vid00000003", 1, ""); code != 200 || r.Quota.FreeLeft != 0 || r.Quota.FreeUsed != 5 {
+		t.Fatalf("fifth line: %d %+v", code, r.Quota)
 	}
 	// Sixth line: refused, nothing generated.
 	before := f.first.Load()
-	if code, r := use("vid00000003", 1, ""); code != 403 || r.Error.Code != "explain_limit" {
+	if code, r := use("vid00000003", 2, ""); code != 403 || r.Error.Code != "explain_limit" {
 		t.Fatalf("sixth: %d %+v", code, r.Error)
 	}
 	if f.first.Load() != before {
@@ -233,6 +237,128 @@ func TestExplainFocusReusesSentenceAnswer(t *testing.T) {
 	b["focus"] = "bye"
 	if code := e.do("POST", "/v1/explain", "dev:bob", b, &out); code != 200 || out.Answer.Points[0].Term != "bye" {
 		t.Fatalf("new focus: %d %+v", code, out.Answer)
+	}
+}
+
+// One Free use = one line + its follow-ups, whatever word was tapped: asking about
+// another word of the same line reuses the session (its answer is generated or taken
+// from the shared cache, never charged), and follow-ups are counted per line.
+func TestExplainOneUsePerSentence(t *testing.T) {
+	e := setup(t)
+	f := &explainLLM{}
+	explainServer(t, e, f)
+	const alice = "dev:alice"
+	ask := func(focus, key string) explainResp {
+		t.Helper()
+		b := explainBody("vid00000002", 2, key)
+		b["focus"] = focus
+		var r explainResp
+		if code := e.do("POST", "/v1/explain", alice, b, &r); code != 200 {
+			t.Fatalf("focus %q: %d %+v", focus, code, r.Error)
+		}
+		return r
+	}
+	first := ask("now", "key-s-0001")
+	if first.Quota.FreeUsed != 1 || first.Focus != "now" {
+		t.Fatalf("first: %+v focus=%q", first.Quota, first.Focus)
+	}
+	calls := f.first.Load()
+	bye := ask("Bye", "key-s-0002")
+	if bye.ID != first.ID || bye.Quota.FreeUsed != 1 || bye.Focus != "bye" || bye.Answer.Points[0].Term != "bye" {
+		t.Fatalf("another word: id %s vs %s, %+v focus=%q answer=%+v", bye.ID, first.ID, bye.Quota, bye.Focus, bye.Answer)
+	}
+	if f.first.Load() != calls+1 {
+		t.Fatalf("model calls for another word = %d, want 1", f.first.Load()-calls)
+	}
+	// Asking about it again: stored in the session, no model call.
+	again := ask("bye", "key-s-0003")
+	if again.ID != first.ID || again.Answer.Meaning != bye.Answer.Meaning || f.first.Load() != calls+1 {
+		t.Fatalf("same word again: %+v calls=%d", again, f.first.Load())
+	}
+	// The first word still shows its own answer; a word not in the line explains the line.
+	if r := ask("now", "key-s-0004"); r.Answer.Meaning != first.Answer.Meaning || r.Focus != "now" {
+		t.Fatalf("first word again: %+v", r)
+	}
+	if r := ask("zebra", "key-s-0005"); r.ID != first.ID || r.Focus != "" || r.Quota.FreeUsed != 1 {
+		t.Fatalf("word not in the line: focus=%q %+v", r.Focus, r.Quota)
+	}
+	// Two follow-ups per line, shared by every word of it, asked in the context of the
+	// answer on screen.
+	follow := func(key string) (int, explainResp) {
+		var r explainResp
+		code := e.do("POST", "/v1/explain/"+first.ID+"/followup", alice, map[string]any{"question": "Why?", "idempotency_key": key, "focus": "bye"}, &r)
+		return code, r
+	}
+	if code, r := follow("key-f-0001"); code != 200 || r.FollowupsLeft != 1 || r.Focus != "bye" || r.Answer.Meaning != bye.Answer.Meaning {
+		t.Fatalf("follow-up 1: %d left=%d focus=%q", code, r.FollowupsLeft, r.Focus)
+	}
+	if code, r := follow("key-f-0002"); code != 200 || r.FollowupsLeft != 0 {
+		t.Fatalf("follow-up 2: %d %+v", code, r)
+	}
+	if code, r := follow("key-f-0003"); code != 403 || r.Error.Code != "followup_limit" {
+		t.Fatalf("follow-up 3: %d %+v", code, r.Error)
+	}
+	if r := ask("now", "key-s-0006"); r.FollowupsLeft != 0 || len(r.Followups) != 2 {
+		t.Fatalf("follow-ups not shared by the line: %+v", r)
+	}
+	var q explainQuota
+	if e.do("GET", "/v1/explain/quota", alice, nil, &q); q.FreeUsed != 1 {
+		t.Fatalf("uses for one line = %d, want 1", q.FreeUsed)
+	}
+	// Bob asking about "bye" in that line is served from the shared cache.
+	calls = f.first.Load()
+	b := explainBody("vid00000002", 2, "key-b-0001")
+	b["focus"] = "bye"
+	if code := e.do("POST", "/v1/explain", "dev:bob", b, nil); code != 200 || f.first.Load() != calls {
+		t.Fatalf("bob: %d, model calls %d", code, f.first.Load()-calls)
+	}
+}
+
+// Concurrent requests about two words of one line, before any session exists: one
+// session, one use, both answers kept.
+func TestExplainConcurrentWordsOneSession(t *testing.T) {
+	e := setup(t)
+	f := &explainLLM{delay: 100 * time.Millisecond}
+	explainServer(t, e, f)
+	var wg sync.WaitGroup
+	outs := make([]explainResp, 2)
+	for i, focus := range []string{"now", "bye"} {
+		wg.Go(func() {
+			b := explainBody("vid00000002", 2, fmt.Sprintf("key-c-000%d", i))
+			b["focus"] = focus
+			e.do("POST", "/v1/explain", "dev:carol", b, &outs[i])
+		})
+	}
+	wg.Wait()
+	if outs[0].ID == "" || outs[0].ID != outs[1].ID || outs[0].Focus != "now" || outs[1].Focus != "bye" {
+		t.Fatalf("sessions: %+v / %+v", outs[0], outs[1])
+	}
+	var q explainQuota
+	if e.do("GET", "/v1/explain/quota", "dev:carol", nil, &q); q.FreeUsed != 1 {
+		t.Fatalf("uses = %d, want 1", q.FreeUsed)
+	}
+}
+
+// A session keeps at most max word answers; a word already kept stays.
+func TestExplainFocusStoreLimit(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	uid, err := e.st.UpsertUser(ctx, store.Identity{FirebaseUID: "focuslimit", Provider: "google.com"})
+	must(t, err)
+	sess, _, err := e.st.CreateExplainSession(ctx, store.ExplainSession{ID: ids.New(), UserID: uid, IdempotencyKey: "key-l-0001",
+		VideoID: "vid00000001", CueID: 1, Lang: "vi", Sentence: "Hello zebra.", Answer: json.RawMessage(`{"meaning":"a"}`), Free: true}, 5)
+	must(t, err)
+	for _, w := range []string{"hello", "zebra"} {
+		if _, err := e.st.AddExplainFocus(ctx, uid, sess.ID, w, json.RawMessage(`{"meaning":"`+w+`"}`), 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.st.AddExplainFocus(ctx, uid, sess.ID, "third", json.RawMessage(`{}`), 2); !errors.Is(err, store.ErrFocusLimit) {
+		t.Fatalf("third word: %v", err)
+	}
+	got, err := e.st.AddExplainFocus(ctx, uid, sess.ID, "hello", json.RawMessage(`{"meaning":"other"}`), 2)
+	if err != nil || string(got.FocusAnswers["hello"]) != `{"meaning": "hello"}` {
+		t.Fatalf("kept word: %v %s", err, got.FocusAnswers["hello"])
 	}
 }
 
@@ -474,12 +600,12 @@ func TestDictation(t *testing.T) {
 		Error   struct{ Code string }
 	}
 	var d day
-	if code := e.do("GET", "/v1/dictation/today?day="+today, alice, nil, &d); code != 200 || d.Used != 0 || d.Limit != 5 {
+	if code := e.do("GET", "/v1/dictation/today?tz_offset=0&day="+today, alice, nil, &d); code != 200 || d.Used != 0 || d.Limit != 5 || d.Day != today {
 		t.Fatalf("today: %d %+v", code, d)
 	}
 	done := func(key string) (int, day) {
 		var r day
-		return e.do("POST", "/v1/dictation/done", alice, map[string]any{"day": today, "key": key, "correct": 8, "total": 10}, &r), r
+		return e.do("POST", "/v1/dictation/done", alice, map[string]any{"day": today, "tz_offset": 0, "key": key, "correct": 8, "total": 10}, &r), r
 	}
 	for i := 1; i <= 5; i++ {
 		if code, r := done(fmt.Sprintf("vid00000001:%d", i)); code != 200 || r.Used != i {
@@ -492,24 +618,35 @@ func TestDictation(t *testing.T) {
 	if code, r := done("vid00000001:6"); code != 403 || r.Error.Code != "dictation_limit" {
 		t.Fatalf("sixth: %d %+v", code, r)
 	}
+	// Claiming tomorrow's sentences counts on today, which is full.
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	if code := e.do("POST", "/v1/dictation/done", alice, map[string]any{"day": tomorrow, "tz_offset": 0, "key": "vid00000001:7", "correct": 1, "total": 1}, nil); code != 403 {
+		t.Fatalf("tomorrow: %d", code)
+	}
+	// Another time zone right away does not open another day either.
+	if code := e.do("POST", "/v1/dictation/done", alice, map[string]any{"tz_offset": 840, "key": "vid00000001:8", "correct": 1, "total": 1}, nil); code != 403 {
+		t.Fatalf("time zone switch: %d", code)
+	}
 	for name, body := range map[string]map[string]any{
-		"bad key":   {"day": today, "key": "nope", "correct": 1, "total": 1},
-		"old day":   {"day": "2020-01-01", "key": "vid00000001:1", "correct": 1, "total": 1},
-		"bad score": {"day": today, "key": "vid00000001:1", "correct": 5, "total": 1},
+		"bad key":   {"day": today, "tz_offset": 0, "key": "nope", "correct": 1, "total": 1},
+		"old day":   {"day": "2020-01-01", "tz_offset": 0, "key": "vid00000001:1", "correct": 1, "total": 1},
+		"bad score": {"day": today, "tz_offset": 0, "key": "vid00000001:1", "correct": 5, "total": 1},
+		"no tz":     {"day": today, "key": "vid00000001:1", "correct": 1, "total": 1},
+		"bad tz":    {"day": today, "tz_offset": 900, "key": "vid00000001:1", "correct": 1, "total": 1},
 	} {
 		if code := e.do("POST", "/v1/dictation/done", alice, body, nil); code != 400 {
 			t.Errorf("%s: %d", name, code)
 		}
 	}
-	if code := e.do("GET", "/v1/dictation/today?day=bad", alice, nil, nil); code != 400 {
-		t.Errorf("bad day: %d", code)
+	if code := e.do("GET", "/v1/dictation/today?day="+today, alice, nil, nil); code != 400 {
+		t.Errorf("no tz: %d", code)
 	}
 	// Premium: unlimited.
 	const pam = "dev:pam"
 	setPremium(t, e, pam)
 	for i := 1; i <= 7; i++ {
 		var r day
-		if code := e.do("POST", "/v1/dictation/done", pam, map[string]any{"day": today, "key": fmt.Sprintf("vid00000002:%d", i), "correct": 1, "total": 1}, &r); code != 200 || !r.Premium || r.Limit != 0 {
+		if code := e.do("POST", "/v1/dictation/done", pam, map[string]any{"day": today, "tz_offset": 0, "key": fmt.Sprintf("vid00000002:%d", i), "correct": 1, "total": 1}, &r); code != 200 || !r.Premium || r.Limit != 0 {
 			t.Fatalf("premium %d: %d %+v", i, code, r)
 		}
 	}
@@ -533,17 +670,78 @@ func TestDictationMerge(t *testing.T) {
 	must(t, err)
 	acct, err := e.st.UpsertUser(ctx, store.Identity{FirebaseUID: "a1", Provider: "google.com"})
 	must(t, err)
-	day := time.Now().UTC().Truncate(24 * time.Hour)
+	now := time.Now()
+	day := store.LocalDate(now, 420)
 	for i := range 3 {
-		_, err := e.st.RecordDictation(ctx, guest, day, fmt.Sprintf("vid00000001:%d", i), 1, 1, 5)
+		_, _, err := e.st.RecordDictation(ctx, guest, now, 420, time.Time{}, fmt.Sprintf("vid00000001:%d", i), 1, 1, 5)
 		must(t, err)
 	}
-	_, err = e.st.RecordDictation(ctx, acct, day, "vid00000001:0", 1, 1, 5)
+	_, _, err = e.st.RecordDictation(ctx, acct, now, 420, time.Time{}, "vid00000001:0", 1, 1, 5)
 	must(t, err)
 	must(t, e.st.MergeUsers(ctx, guest, acct))
 	n, err := e.st.DictationUsed(ctx, acct, day)
 	must(t, err)
 	if n != 3 {
 		t.Fatalf("after merge used = %d, want 3", n)
+	}
+}
+
+// One local day takes new sentences at any moment: the day comes from the learner's
+// stored UTC offset, which changes at most every 20 hours; a late (offline) completion
+// may still count on yesterday; a day after today counts as today.
+func TestDictationDayFromStoredOffset(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	u, err := e.st.UpsertUser(ctx, store.Identity{FirebaseUID: "tz1", Provider: "google.com"})
+	must(t, err)
+	d := func(s string) time.Time { t, _ := time.Parse(time.DateOnly, s); return t }
+	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC) // 03:00 on the 19th in Hanoi (UTC+7)
+	rec := func(at time.Time, off int, reported, key string) (string, int, error) {
+		var rd time.Time
+		if reported != "" {
+			rd = d(reported)
+		}
+		day, used, err := e.st.RecordDictation(ctx, u, at, off, rd, key, 1, 1, 5)
+		return day.Format(time.DateOnly), used, err
+	}
+	if day, used, err := rec(now, 420, "", "vid00000001:1"); err != nil || day != "2026-12-19" || used != 1 {
+		t.Fatalf("first: %s %d %v", day, used, err)
+	}
+	// An hour later the device says UTC-10 (the 18th there): the stored offset stands.
+	if day, _, err := rec(now.Add(time.Hour), -600, "", "vid00000001:2"); err != nil || day != "2026-12-19" {
+		t.Fatalf("offset switch adopted at once: %s %v", day, err)
+	}
+	if day, _, _ := e.st.DictationToday(ctx, u, now.Add(time.Hour), -600); day.Format(time.DateOnly) != "2026-12-19" {
+		t.Fatalf("today after a quick offset switch: %s", day)
+	}
+	// Tomorrow counts as today.
+	if day, used, err := rec(now.Add(time.Hour), 840, "2026-12-20", "vid00000001:3"); err != nil || day != "2026-12-19" || used != 3 {
+		t.Fatalf("tomorrow: %s %d %v", day, used, err)
+	}
+	// Yesterday (sent late) counts on yesterday; older days are refused.
+	if day, used, err := rec(now.Add(time.Hour), 420, "2026-12-18", "vid00000001:4"); err != nil || day != "2026-12-18" || used != 1 {
+		t.Fatalf("yesterday: %s %d %v", day, used, err)
+	}
+	if _, _, err := rec(now.Add(time.Hour), 420, "2026-12-17", "vid00000001:5"); !errors.Is(err, store.ErrDictationDay) {
+		t.Fatalf("two days ago: %v", err)
+	}
+	// Today fills up at the Free limit whatever day is claimed.
+	for i := 6; i <= 7; i++ {
+		must(t, func() error {
+			_, _, err := rec(now.Add(2*time.Hour), 420, "", fmt.Sprintf("vid00000001:%d", i))
+			return err
+		}())
+	}
+	if _, used, err := rec(now.Add(2*time.Hour), 420, "2026-12-20", "vid00000001:8"); !errors.Is(err, store.ErrDictationLimit) || used != 5 {
+		t.Fatalf("over the limit via tomorrow: %d %v", used, err)
+	}
+	// After 20 hours a new offset (travel) is adopted: still the (full) 19th at UTC-10.
+	later := now.Add(21 * time.Hour) // 17:00 UTC on the 19th = 07:00 on the 19th at UTC-10
+	if day, used, err := rec(later, -600, "", "vid00000002:1"); !errors.Is(err, store.ErrDictationLimit) || day != "2026-12-19" || used != 5 {
+		t.Fatalf("travel: %s %d %v", day, used, err)
+	}
+	// 12 hours later it is the 20th in Hanoi but still the 19th at the adopted UTC-10.
+	if day, _, _ := e.st.DictationToday(ctx, u, later.Add(12*time.Hour), 420); day.Format(time.DateOnly) != "2026-12-19" {
+		t.Fatalf("today in the new offset: %s", day)
 	}
 }

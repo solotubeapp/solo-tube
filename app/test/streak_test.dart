@@ -120,5 +120,31 @@ void main() {
       await settle();
       expect(e.read(streakProvider).days, isEmpty);
     });
+
+    test('days an account had not sent when it signed out are sent when it signs in again', () async {
+      final now = DateTime(2026, 12, 18, 9);
+      final e = await makeEnv(
+        now: () => now,
+        auth: FakeAuth(state: const AuthState(AuthKind.account, uid: 'acct')),
+      );
+      e.container.listen(streakProvider, (_, _) {});
+      await settle();
+      e.repo.offline = true;
+      await e.streak.recordActivity(ActivityKind.dictation);
+      await settle();
+      e.auth.switchTo(const AuthState(AuthKind.guest, uid: 'guest-9'));
+      await settle();
+      expect(e.read(streakProvider).days, isEmpty, reason: 'the guest does not get the account\'s days');
+      expect(e.repo.activity, isEmpty);
+      // The guest is active too, then the account signs in again (online).
+      await e.streak.recordActivity(ActivityKind.review);
+      e.repo.offline = false;
+      e.auth.switchTo(const AuthState(AuthKind.account, uid: 'acct'));
+      await settle();
+      await e.streak.sync();
+      expect(e.repo.activity['2026-12-18']!.dictation, 1);
+      expect(e.repo.activity['2026-12-18']!.reviews, 1);
+      expect(e.read(streakProvider).days, {'2026-12-18'});
+    });
   });
 }

@@ -26,6 +26,13 @@ func printStats(label string, st explain.BatchStats) {
 		label, st.Lines, st.Cached, st.Generated, st.Failed, st.Usage.Prompt, st.Usage.Output, st.Usage.Thoughts)
 }
 
+// quotaStop is the error a batch run ends with when the model's quota is exhausted.
+func quotaStop(err error) error {
+	return fmt.Errorf("stopped early: %w\n"+
+		"Answers made so far are saved; run the same command again to continue where it stopped once the quota "+
+		"resets (Gemini's per-day limits reset at midnight Pacific time) or with a key on a higher tier", err)
+}
+
 // explainBatch fills the shared answer cache for every line of one or all ready
 // videos. Lines that already have a current answer are skipped, so it can be stopped
 // (Ctrl-C) and run again.
@@ -61,6 +68,10 @@ func explainBatch(ctx context.Context, d *app.Deps, args []string) error {
 		printStats(fmt.Sprintf("[%d/%d] %s", i+1, len(ids), id), st)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, llm.ErrQuotaExhausted) {
+			printStats(fmt.Sprintf("total so far (%d of %d videos)", i+1, len(ids)), total)
+			return quotaStop(err)
 		}
 		if err != nil {
 			logf("%s: %v", id, err)
@@ -150,6 +161,10 @@ func explainStatic(ctx context.Context, args []string) error {
 		printStats(in.VideoID, st)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, llm.ErrQuotaExhausted) {
+			printStats(fmt.Sprintf("total so far (%d videos)", n), total)
+			return quotaStop(err)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", in.VideoID, err))

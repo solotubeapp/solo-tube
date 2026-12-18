@@ -19,8 +19,11 @@ CREATE TABLE explain_cache (
     PRIMARY KEY (video_id, lang, prompt_version, cue_id, focus)
 );
 
--- One learner explanation = one Free "use" (a sentence plus its follow-ups).
--- Opening the same sentence again returns the same session and costs nothing.
+-- One learner explanation = one Free "use": a sentence (video, cue, language) plus
+-- its follow-ups, whatever word was tapped. Opening the same sentence again, or
+-- asking about another word in it, returns the same session and costs nothing; the
+-- other words' answers are kept in focus_answers. focus is the word of the first
+-- answer ('' = the whole sentence).
 CREATE TABLE explain_sessions (
     id              uuid        PRIMARY KEY,
     user_id         uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -33,10 +36,11 @@ CREATE TABLE explain_sessions (
     translation     text        NOT NULL DEFAULT '',
     answer          jsonb       NOT NULL,
     followups       jsonb       NOT NULL DEFAULT '[]', -- [{key, q, answer, at}]
+    focus_answers   jsonb       NOT NULL DEFAULT '{}', -- {word: answer} for other words asked about
     free            boolean     NOT NULL,              -- consumed a Free use
     created_at      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id, idempotency_key),
-    UNIQUE (user_id, video_id, cue_id, focus, lang)
+    UNIQUE (user_id, video_id, cue_id, lang)
 );
 CREATE INDEX explain_sessions_user_time ON explain_sessions (user_id, created_at DESC);
 
@@ -58,7 +62,19 @@ CREATE TABLE dictation_log (
     PRIMARY KEY (user_id, day, item_key)
 );
 
+-- The UTC offset (minutes east) dictation days are counted in, per learner. The
+-- server derives "today" from it, so a learner has one local day at any moment (no
+-- claiming tomorrow's sentences early); it can change at most once every 20 hours
+-- (store/dictation.go), which is enough for travel and closes the loophole of
+-- switching time zones back and forth.
+CREATE TABLE dictation_tz (
+    user_id    uuid        PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    offset_min smallint    NOT NULL CHECK (offset_min BETWEEN -720 AND 840),
+    changed_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- +goose Down
+DROP TABLE dictation_tz;
 DROP TABLE dictation_log;
 DROP TABLE explain_usage;
 DROP TABLE explain_sessions;

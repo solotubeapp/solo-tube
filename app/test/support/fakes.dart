@@ -80,6 +80,12 @@ class FakeRepo extends Fake implements SoloRepository {
   final activity = <String, ActivityTotals>{};
   Set<String> putRejections = {};
 
+  /// Words uploaded with the legacy (wave 1) flag.
+  final legacyPuts = <String>{};
+
+  /// Called at the start of every wordsSince; a test can make the pull wait on it.
+  Future<void> Function()? beforePull;
+
   void _check() {
     if (offline) throw offlineError();
   }
@@ -99,6 +105,7 @@ class FakeRepo extends Fake implements SoloRepository {
 
   @override
   Future<WordsDelta> wordsSince(String cursor) async {
+    await beforePull?.call();
     _check();
     calls.add('get $cursor');
     final since = int.parse(cursor);
@@ -106,14 +113,21 @@ class FakeRepo extends Fake implements SoloRepository {
       for (final e in revs.entries)
         if (e.value > since) RemoteWord(lemma: e.key, deleted: server[e.key] == null, rev: e.value, word: server[e.key] ?? word(e.key)),
     ]..sort((a, b) => a.rev.compareTo(b.rev));
-    return WordsDelta(items: items, cursor: '${items.isEmpty ? since : items.last.rev}', hasMore: false, limit: limit);
+    return WordsDelta(
+      items: items,
+      cursor: '${items.isEmpty ? since : items.last.rev}',
+      hasMore: false,
+      limit: limit,
+      count: server.values.where((w) => w != null).length,
+    );
   }
 
   @override
-  Future<void> putWord(SavedWord w, String lang) async {
+  Future<void> putWord(SavedWord w, String lang, {bool legacy = false}) async {
     _check();
     calls.add('put ${w.key}');
     if (putRejections.contains(w.key)) throw const WordLimitException();
+    if (legacy) legacyPuts.add(w.key);
     final old = server[w.key];
     serverPut(old == null ? w : w.withCard(old.flashcard));
   }

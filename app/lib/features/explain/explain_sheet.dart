@@ -17,8 +17,10 @@ import '../../widgets/common.dart';
 import '../dictation/dictation_controller.dart' show showFreeCounter;
 import '../dictation/limit_sheet.dart';
 
-/// The learner's AI explain uses (refreshed after every explanation).
+/// The learner's AI explain uses (refreshed after every explanation, and whenever
+/// the signed-in identity changes, so another account never sees these numbers).
 final explainQuotaProvider = FutureProvider<ExplainQuota>((ref) async {
+  ref.watch(authStateProvider.select((s) => (s.value?.uid, s.value?.kind)));
   final ent = ref.watch(entitlementProvider);
   try {
     final q = await ref.read(repositoryProvider).explainQuota();
@@ -262,7 +264,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
     });
     _scrollToEnd();
     try {
-      final next = await ref.read(repositoryProvider).explainFollowup(r.id, q, key);
+      final next = await ref.read(repositoryProvider).explainFollowup(r.id, q, key, focus: r.focus);
       if (!mounted) return;
       ref.read(eventsProvider).log('ai_explain_followup', videoId: widget.videoId, props: {'cue': r.cue});
       setState(() {
@@ -287,6 +289,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
             followupsLeft: 0,
             quota: r.quota,
             followupsSupported: r.followupsSupported,
+            focus: r.focus,
           );
         }
       });

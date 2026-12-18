@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -109,6 +110,20 @@ func NormalizeFocus(w string) string {
 		}
 	}
 	return w
+}
+
+// InSentence reports whether focus (a NormalizeFocus result) is one of the words of
+// sentence. Answers about a word are only made for words of the line explained.
+func InSentence(focus, sentence string) bool {
+	if focus == "" {
+		return false
+	}
+	for _, w := range strings.Fields(sentence) {
+		if NormalizeFocus(w) == focus {
+			return true
+		}
+	}
+	return false
 }
 
 // First returns the shared first explanation of in.Line() (focus in.Focus): the
@@ -253,10 +268,14 @@ func Pending(in Input, done map[int]string, size int, force bool) (chunks [][]in
 
 // RunChunks explains every chunk with at most concurrency calls in flight and hands
 // each answer to save as soon as its chunk is done (so an interrupted run keeps what
-// it paid for). It stops early only when ctx ends.
+// it paid for), logging a progress line per finished call. It stops early when ctx
+// ends, or as soon as the model's quota is exhausted (llm.ErrQuotaExhausted, e.g.
+// Gemini's per-day limit): calls still in flight are cancelled and the error is
+// returned, so a batch job fails fast instead of retrying for hours.
 func (e *Explainer) RunChunks(ctx context.Context, in Input, chunks [][]int, concurrency int, save func(Line, Answer, Meta) error, logf func(string, ...any)) (BatchStats, error) {
 	var st BatchStats
 	var mu sync.Mutex
+	var finished atomic.Int32
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(1, concurrency))
 	for _, chunk := range chunks {
@@ -264,9 +283,10 @@ func (e *Explainer) RunChunks(ctx context.Context, in Input, chunks [][]int, con
 			break
 		}
 		g.Go(func() error {
+			began := time.Now()
 			answers, meta, err := e.ExplainMany(gctx, in, chunk)
-			if gctx.Err() != nil {
-				return gctx.Err()
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 			var local BatchStats
 			local.Usage = meta.Usage
@@ -274,6 +294,7 @@ func (e *Explainer) RunChunks(ctx context.Context, in Input, chunks [][]int, con
 			share := meta
 			n := len(chunk)
 			share.Usage = llm.Usage{Prompt: meta.Usage.Prompt / n, Output: meta.Usage.Output / n, Thoughts: meta.Usage.Thoughts / n, CachedRead: meta.Usage.CachedRead / n}
+			// Answers got before the run was stopped were paid for: keep them.
 			for _, x := range chunk {
 				l := in.Lines[x]
 				a, ok := answers[l.ID]
@@ -288,12 +309,23 @@ func (e *Explainer) RunChunks(ctx context.Context, in Input, chunks [][]int, con
 				}
 				local.Generated++
 			}
-			if err != nil {
-				logf("lines %d-%d: %v", in.Lines[chunk[0]].ID, in.Lines[chunk[len(chunk)-1]].ID, err)
-			}
+			first, last := in.Lines[chunk[0]].ID, in.Lines[chunk[len(chunk)-1]].ID
 			mu.Lock()
 			st.Add(local)
 			mu.Unlock()
+			if errors.Is(err, llm.ErrQuotaExhausted) {
+				logf("%s: lines %d-%d: %v", in.VideoID, first, last, err)
+				return err // cancels the calls in flight
+			}
+			if gctx.Err() != nil {
+				return gctx.Err()
+			}
+			if err != nil {
+				logf("%s: lines %d-%d: %v", in.VideoID, first, last, err)
+			}
+			logf("%s: call %d/%d done (lines %d-%d): %d answers, %d failed, %d+%d tokens, %s",
+				in.VideoID, finished.Add(1), len(chunks), first, last, local.Generated, local.Failed,
+				meta.Usage.Prompt, meta.Usage.Output, time.Since(began).Round(100*time.Millisecond))
 			return nil
 		})
 	}

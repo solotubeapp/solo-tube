@@ -26,6 +26,9 @@ const (
 	ExplainFreeFollowups    = 2
 	ExplainPremiumFollowups = 10
 	ExplainPremiumDailyCap  = 100
+	// Words of one line a learner can ask about within one session (one use). Answers
+	// are cached for everybody, so this only bounds model calls per session.
+	ExplainMaxFocusWords = 12
 )
 
 var reIdemKey = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
@@ -74,10 +77,26 @@ func maxFollowups(premium bool) int {
 	return ExplainFreeFollowups
 }
 
-func (s *Server) writeExplain(w http.ResponseWriter, r *http.Request, e store.ExplainSession, q explainQuota) {
-	out := explainOut{ID: e.ID, VideoID: e.VideoID, Cue: e.CueID, Focus: e.Focus, Sentence: e.Sentence, Translation: e.Translation,
+// sessionAnswer is the session's answer about focus, if it has one: the first answer
+// when it was made for focus, or one kept for another word of the line.
+func sessionAnswer(e store.ExplainSession, focus string) (json.RawMessage, bool) {
+	if focus == e.Focus {
+		return e.Answer, true
+	}
+	a, ok := e.FocusAnswers[focus]
+	return a, ok
+}
+
+// writeExplain sends session e showing its answer about focus (the first answer if
+// it has none for focus).
+func (s *Server) writeExplain(w http.ResponseWriter, r *http.Request, e store.ExplainSession, focus string, q explainQuota) {
+	answer, ok := sessionAnswer(e, focus)
+	if !ok {
+		answer, focus = e.Answer, e.Focus
+	}
+	out := explainOut{ID: e.ID, VideoID: e.VideoID, Cue: e.CueID, Focus: focus, Sentence: e.Sentence, Translation: e.Translation,
 		Followups: make([]explainFollowupOut, 0, len(e.Followups)), Quota: q}
-	if err := json.Unmarshal(e.Answer, &out.Answer); err != nil {
+	if err := json.Unmarshal(answer, &out.Answer); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -185,15 +204,19 @@ func (s *Server) postExplain(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Focus = explain.NormalizeFocus(b.Focus)
 	line := in.Line()
+	if !explain.InSentence(in.Focus, line.EN) {
+		in.Focus = "" // not a word of this line: explain the line
+	}
 
 	q, err := s.explainQuotaOf(ctx, uid)
 	if err != nil {
 		s.internal(w, r, err)
 		return
 	}
-	// A retry, or the same line opened again: return it, nothing is counted or paid.
-	if e, err := s.Store.FindExplainSession(ctx, uid, b.IdempotencyKey, b.VideoID, line.ID, in.Focus, lang); err == nil {
-		s.writeExplain(w, r, e, q)
+	// A retry, the same line opened again, or another word of it: one use = one line
+	// (plus its follow-ups), so nothing is counted.
+	if e, err := s.Store.FindExplainSession(ctx, uid, b.IdempotencyKey, b.VideoID, line.ID, lang); err == nil {
+		s.explainInSession(w, r, e, in, q)
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
 		s.internal(w, r, err)
@@ -215,18 +238,8 @@ func (s *Server) postExplain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	answer, err := s.Explain.First(ctx, in)
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return
-		}
-		s.Log.Error("explain", "err", err, "video", b.VideoID, "cue", line.ID)
-		writeErr(w, http.StatusServiceUnavailable, "explain_unavailable", "AI explain is busy, try again in a moment")
-		return
-	}
-	ab, err := json.Marshal(answer)
-	if err != nil {
-		s.internal(w, r, err)
+	ab, ok := s.firstAnswer(w, r, in)
+	if !ok {
 		return
 	}
 	e, created, err := s.Store.CreateExplainSession(ctx, store.ExplainSession{
@@ -245,7 +258,59 @@ func (s *Server) postExplain(w http.ResponseWriter, r *http.Request) {
 		q.FreeUsed++
 		q.FreeLeft = max(0, q.FreeLimit-q.FreeUsed)
 	}
-	s.writeExplain(w, r, e, q)
+	if !created {
+		// A concurrent request opened this line first (maybe about another word):
+		// keep this answer in that session.
+		if _, ok := sessionAnswer(e, in.Focus); !ok {
+			if e2, err := s.Store.AddExplainFocus(ctx, uid, e.ID, in.Focus, ab, ExplainMaxFocusWords); err == nil {
+				e = e2
+			} else if !errors.Is(err, store.ErrFocusLimit) {
+				s.internal(w, r, err)
+				return
+			}
+		}
+	}
+	s.writeExplain(w, r, e, in.Focus, q)
+}
+
+// firstAnswer returns the shared first answer for in, writing the error response
+// when there is none.
+func (s *Server) firstAnswer(w http.ResponseWriter, r *http.Request, in explain.Input) (json.RawMessage, bool) {
+	answer, err := s.Explain.First(r.Context(), in)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			s.Log.Error("explain", "err", err, "video", in.VideoID, "cue", in.Line().ID)
+			writeErr(w, http.StatusServiceUnavailable, "explain_unavailable", "AI explain is busy, try again in a moment")
+		}
+		return nil, false
+	}
+	ab, err := json.Marshal(answer)
+	if err != nil {
+		s.internal(w, r, err)
+		return nil, false
+	}
+	return ab, true
+}
+
+// explainInSession answers within the learner's existing session on the line: the
+// answer it has about in.Focus, or (another word of the line) a new one kept in the
+// session. No Free use and no Premium daily count: it is the same line. Past
+// ExplainMaxFocusWords words the session's first answer is shown.
+func (s *Server) explainInSession(w http.ResponseWriter, r *http.Request, e store.ExplainSession, in explain.Input, q explainQuota) {
+	if _, ok := sessionAnswer(e, in.Focus); ok || len(e.FocusAnswers) >= ExplainMaxFocusWords {
+		s.writeExplain(w, r, e, in.Focus, q)
+		return
+	}
+	ab, ok := s.firstAnswer(w, r, in)
+	if !ok {
+		return
+	}
+	e2, err := s.Store.AddExplainFocus(r.Context(), e.UserID, e.ID, in.Focus, ab, ExplainMaxFocusWords)
+	if err != nil && !errors.Is(err, store.ErrFocusLimit) {
+		s.internal(w, r, err)
+		return
+	}
+	s.writeExplain(w, r, e2, in.Focus, q)
 }
 
 func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
@@ -257,6 +322,7 @@ func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Question       string `json:"question"`
 		IdempotencyKey string `json:"idempotency_key"`
+		Focus          string `json:"focus"` // the word whose answer the learner is reading
 	}
 	if !decode(w, r, 4<<10, &b) {
 		return
@@ -289,9 +355,16 @@ func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	// Follow-ups belong to the session (the line); they are asked in the context of
+	// the answer on screen.
+	focus := explain.NormalizeFocus(b.Focus)
+	shown, ok := sessionAnswer(e, focus)
+	if !ok {
+		shown, focus = e.Answer, e.Focus
+	}
 	for _, f := range e.Followups {
 		if f.Key == b.IdempotencyKey {
-			s.writeExplain(w, r, e, q) // retry of a stored follow-up
+			s.writeExplain(w, r, e, focus, q) // retry of a stored follow-up
 			return
 		}
 	}
@@ -313,7 +386,7 @@ func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var first explain.Answer
-	if err := json.Unmarshal(e.Answer, &first); err != nil {
+	if err := json.Unmarshal(shown, &first); err != nil {
 		s.internal(w, r, err)
 		return
 	}
@@ -348,5 +421,5 @@ func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e.Followups = fus
-	s.writeExplain(w, r, e, q)
+	s.writeExplain(w, r, e, focus, q)
 }

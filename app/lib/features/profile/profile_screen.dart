@@ -182,6 +182,8 @@ class ProfileScreen extends ConsumerWidget {
                 ListTile(
                   title: const Text('Sign out'),
                   onTap: () async {
+                    // Wave 2: send queued words/answers/streak days while the token works.
+                    await flushLearnerState(ref);
                     await ref.read(authServiceProvider).signOut();
                   },
                 ),
