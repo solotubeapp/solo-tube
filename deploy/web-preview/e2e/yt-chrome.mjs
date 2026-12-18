@@ -78,7 +78,16 @@ async function run(browser, videoId) {
     localStorage.setItem('flutter.topics', '["1","2","3"]');
   });
   const page = await ctx.newPage();
-  page.on('pageerror', (e) => notes.push(`${videoId}: page error ${e.message}`));
+  const seen = new Set();
+  page.on('pageerror', (e) => {
+    const m = `${e.name}: ${e.message} ${(e.stack || '').split('\n').slice(0, 3).join(' | ')}`.slice(0, 400);
+    if (!seen.has(m)) { seen.add(m); notes.push(`${videoId}: page error ${m}`); }
+  });
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    const t = `${m.type()} ${m.text()}`.slice(0, 300);
+    if (!seen.has(t)) { seen.add(t); notes.push(`${videoId}: console ${t}`); }
+  });
   await page.goto(`${BASE}/#/watch/${videoId}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
 
   const ytFrame = async () => page.frames().find((f) => /youtube(-nocookie)?\.com\/embed\//.test(f.url()));
@@ -113,6 +122,7 @@ async function run(browser, videoId) {
     const ui = await yt.evaluate(shownYoutubeUi).catch((e) => { notes.push(`${videoId} ${label}: frame eval failed ${e}`); return []; });
     const fb = await box();
     const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
+    console.log(`${name}: player state ${await state()}, t=${await playerCall('Math.round(player.getCurrentTime()*10)/10')}, YouTube UI shown: ${ui.map((u) => u.cls.split(' ')[0] || u.text).slice(0, 8).join(', ') || 'none'}`);
     const aBuf = await page.screenshot({ path: `${OUT}/${name}.png` });
     const logShot = async () => {
       // Small JPEG in the log: CI artifacts are not always reachable for review.
@@ -189,6 +199,7 @@ for (const n of notes) console.log('note:', n);
 if (failures.length) {
   console.log(`\nFAILED (${failures.length}):`);
   for (const f of failures) console.log(' -', f);
-  process.exit(1);
+  process.exitCode = 1; // not process.exit(): it can cut off buffered log output
+} else {
+  console.log(`\nPASSED: no YouTube UI visible over the player in ${VIDEOS.length} videos.`);
 }
-console.log(`\nPASSED: no YouTube UI visible over the player in ${VIDEOS.length} videos.`);
