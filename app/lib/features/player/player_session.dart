@@ -218,8 +218,13 @@ class PlayerSession extends ChangeNotifier {
   void _onValue(YoutubePlayerValue v) {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
+      // YouTube shows its title bar for a few seconds whenever playback starts or
+      // resumes; on the very first start some videos also show a "paid promotion"
+      // label in the top-left for up to ~10 s. Mask both (see recentlySeeked).
+      if (nowPlaying) _markSeek(firstStart: !started);
       playerState = v.playerState;
       if (nowPlaying) started = true;
+      if (kIsWeb) ytLockInput(videoId);
       notifyListeners();
     }
     if (v.error != YoutubeError.none && v.error != playerError) {
@@ -348,9 +353,18 @@ class PlayerSession extends ChangeNotifier {
   bool get recentlySeeked => _seekMaskTimer?.isActive ?? false;
   Timer? _seekMaskTimer;
 
-  void _markSeek() {
+  /// True for the first ~10 s of the first playback: the top strip stays masked
+  /// (YouTube's "includes paid promotion" label sits there).
+  bool get firstStartTop => _firstStartTimer?.isActive ?? false;
+  Timer? _firstStartTimer;
+
+  void _markSeek({bool firstStart = false}) {
     _seekMaskTimer?.cancel();
-    _seekMaskTimer = Timer(const Duration(milliseconds: 3200), () => notifyListeners());
+    _seekMaskTimer = Timer(const Duration(milliseconds: 3500), () => notifyListeners());
+    if (firstStart) {
+      _firstStartTimer?.cancel();
+      _firstStartTimer = Timer(const Duration(seconds: 11), () => notifyListeners());
+    }
     notifyListeners();
   }
 
@@ -458,6 +472,7 @@ class PlayerSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _seekMaskTimer?.cancel();
+    _firstStartTimer?.cancel();
     if (pseudoFullscreen) exitBrowserFullscreen();
     _saveTimer?.cancel();
     unawaited(saveProgress());

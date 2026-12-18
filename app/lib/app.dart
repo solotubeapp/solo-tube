@@ -90,12 +90,21 @@ class SoloTubeApp extends ConsumerWidget {
       routerConfig: ref.watch(routerProvider),
       builder: kIsWeb
           // On a wide browser window, show the app at phone width.
-          ? (context, child) => ColoredBox(
-              color: Colors.black,
-              child: Center(
-                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: child),
-              ),
-            )
+          ? (context, child) {
+              // A phone held sideways (short height) uses the full width so the
+              // landscape player fills the screen. Same widget tree either way, so
+              // rotating never rebuilds the page (or reloads the video).
+              final phoneLandscape = MediaQuery.sizeOf(context).height < 560;
+              return ColoredBox(
+                color: Colors.black,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: phoneLandscape ? double.infinity : 480),
+                    child: child,
+                  ),
+                ),
+              );
+            }
           : null,
     );
   }

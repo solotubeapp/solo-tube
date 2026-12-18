@@ -40,3 +40,31 @@ JSAny? _js(Object a) => switch (a) {
   final String s => s.toJS,
   _ => a.jsify(),
 };
+
+/// Makes the YouTube iframe of [videoId] ignore every touch and mouse event, so
+/// YouTube never shows its own title bar, "More videos" row or logo in response to a
+/// tap or hover (on iPhone Safari a tap otherwise reaches the iframe even under
+/// Flutter's overlay). All input is handled by the app's own player overlay.
+void ytLockInput(String videoId) {
+  try {
+    final frames = web.document.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      final frame = frames.item(i);
+      if (frame == null || !frame.isA<web.HTMLIFrameElement>()) continue;
+      final f = frame as web.HTMLIFrameElement;
+      final doc = f.contentDocument;
+      if (doc == null) continue;
+      final inner = doc.getElementById('youtube_$videoId');
+      if (inner == null) continue;
+      f.style.pointerEvents = 'none';
+      if (inner.isA<web.HTMLElement>()) (inner as web.HTMLElement).style.pointerEvents = 'none';
+      final kids = doc.querySelectorAll('iframe');
+      for (var j = 0; j < kids.length; j++) {
+        final k = kids.item(j);
+        if (k != null && k.isA<web.HTMLElement>()) (k as web.HTMLElement).style.pointerEvents = 'none';
+      }
+      final body = doc.body;
+      if (body != null) body.style.pointerEvents = 'none';
+    }
+  } catch (_) {}
+}

@@ -18,3 +18,5 @@ app/**/GoogleService-Info.plist.bak
 .DS_Store
 .idea/
 deploy/web-preview/public/
+deploy/web-preview/e2e/node_modules/
+deploy/web-preview/e2e/out/

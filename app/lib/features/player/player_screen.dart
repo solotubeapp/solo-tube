@@ -154,6 +154,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     const rates = [0.5, 0.75, 1.0, 1.25];
     final r = await showModalBottomSheet<double>(
       context: context,
+      isScrollControlled: true, // size to content: every speed fits above the home bar
+      useSafeArea: true,
       builder: (ctx) => _SheetFrame(
         title: 'Playback speed',
         child: Column(
@@ -1124,7 +1126,11 @@ class _SheetFrame extends StatelessWidget {
 /// up-next list are already on the page (Quoc, 2026-12-18). Before the first play and
 /// at the end the video's thumbnail covers the player; while paused, black bands
 /// cover the top and bottom strips where YouTube draws, so the paused frame stays
-/// visible for context (e.g. during a word lookup).
+/// visible for context (e.g. during a word lookup). The bands also stay for a few
+/// seconds after every start, resume and seek, and the top band for the first ~11 s
+/// of the first play. Taps never reach YouTube (ytLockInput), so it has no reason to
+/// show its chrome while playing. A WebKit iPhone test guards this before every
+/// deploy (deploy/web-preview/e2e).
 class _YoutubeChromeMask extends StatelessWidget {
   const _YoutubeChromeMask({required this.session});
   final PlayerSession session;
@@ -1134,7 +1140,8 @@ class _YoutubeChromeMask extends StatelessWidget {
     final s = session;
     final state = s.playerState;
     // YouTube also flashes its title bar and logo while buffering after a seek.
-    if (state == PlayerState.playing && !s.recentlySeeked) return const SizedBox.shrink();
+    final clean = state == PlayerState.playing && !s.recentlySeeked;
+    if (clean && !s.firstStartTop) return const SizedBox.shrink();
     final thumb = s.detail?.card.thumbnailUrl ?? '';
     if (!s.started || state == PlayerState.ended) {
       return IgnorePointer(
@@ -1155,13 +1162,14 @@ class _YoutubeChromeMask extends StatelessWidget {
               height: c.maxHeight * 0.24,
               child: const ColoredBox(color: Colors.black),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: c.maxHeight * 0.28,
-              child: const ColoredBox(color: Colors.black),
-            ),
+            if (!clean)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: c.maxHeight * 0.28,
+                child: const ColoredBox(color: Colors.black),
+              ),
           ],
         ),
       ),

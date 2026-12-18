@@ -251,6 +251,11 @@ func (s *Service) Generate(ctx context.Context, forms []string, lang string) err
 			if !want[form] || !it.IsWord || lemma == "" || strings.TrimSpace(it.Meaning) == "" {
 				continue
 			}
+			// A contraction ("you're", "I'd", "that'll") gets an entry of its own: under
+			// its lemma ("you") it would overwrite the entry of the plain word.
+			if strings.Contains(form, "'") {
+				lemma = strings.TrimSpace(it.Form)
+			}
 			// Keep the model's casing: it capitalises names, days and months ("Wednesday").
 			e := store.DictEntry{
 				Lemma: lemma, Lang: lang, POS: strings.TrimSpace(it.POS),
