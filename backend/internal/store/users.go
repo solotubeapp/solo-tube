@@ -217,6 +217,10 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 				return err
 			}
 		}
+		// Wave 2: saved words, flashcard reviews and streak days (words.go).
+		if err := mergeLearnerState(ctx, tx, from, into); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, from)
 		return err
 	})
