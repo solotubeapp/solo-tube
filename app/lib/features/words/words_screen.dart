@@ -1,126 +1,416 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/providers.dart';
+import '../../core/entitlements.dart';
+import '../../core/words.dart';
+import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../translate/pronouncer.dart';
+import 'word_detail_sheet.dart';
 
-/// Saved words. Wave 1: list + pronunciation + jump back to the moment in the
-/// video. Flashcards and review arrive in wave 2.
-class WordsScreen extends ConsumerWidget {
+/// My words: what is due, the saved list by learning stage, and the way into
+/// flashcards and dictation.
+class WordsScreen extends ConsumerStatefulWidget {
   const WordsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WordsScreen> createState() => _WordsScreenState();
+}
+
+class _WordsScreenState extends ConsumerState<WordsScreen> {
+  WordBucket? _filter; // null = All
+
+  @override
+  void initState() {
+    super.initState();
+    // Pick up words saved or reviewed on other devices.
+    Future.microtask(() => mounted ? ref.read(savedWordsProvider.notifier).sync() : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.pal;
+    final now = ref.watch(minuteClockProvider);
     final words = ref.watch(savedWordsProvider);
+    final buckets = {for (final w in words) w.key: bucketOf(w, now)};
+    int count(WordBucket b) => buckets.values.where((x) => x == b).length;
+    final sorted = [...words]
+      ..sort((a, b) {
+        final c = buckets[a.key]!.index.compareTo(buckets[b.key]!.index);
+        return c != 0 ? c : a.flashcard.due.compareTo(b.flashcard.due);
+      });
+    final shown = _filter == null ? sorted : sorted.where((w) => buckets[w.key] == _filter).toList();
+
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
               child: Row(
                 children: [
                   const Expanded(
-                    child: Text('Words', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                    child: Text('My words', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
                   ),
-                  if (words.isNotEmpty) Text('${words.length} saved', style: TextStyle(fontSize: 13, color: p.muted)),
+                  if (words.isNotEmpty)
+                    IconButton(
+                      onPressed: () => _export(context),
+                      icon: const Icon(Icons.file_download_outlined),
+                      tooltip: 'Export to PDF (Premium)',
+                    ),
                 ],
               ),
             ),
-            Expanded(
-              child: words.isEmpty
-                  ? const MessageView(
-                      icon: Icons.bookmark_border_rounded,
-                      title: 'No saved words yet',
-                      body: 'Tap any word in the subtitles, then Save word. Flashcards to review them are coming in the next update.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: words.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) {
-                        final w = words[i];
-                        return Dismissible(
-                          key: ValueKey(w.entry.lemma),
-                          direction: DismissDirection.endToStart,
-                          background: Container(
-                            alignment: Alignment.centerRight,
-                            padding: const EdgeInsets.only(right: 20),
-                            decoration: BoxDecoration(color: const Color(0xFF5A1F1F), borderRadius: BorderRadius.circular(16)),
-                            child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+            if (words.isEmpty)
+              Expanded(
+                child: MessageView(
+                  icon: Icons.library_books_outlined,
+                  title: 'No saved words yet',
+                  body: 'While watching, tap any word in the subtitles, then tap Save. It shows up here for review with the sentence you heard.',
+                  action: 'Find a video',
+                  onAction: () => context.go('/home'),
+                ),
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: _SummaryCard(due: count(WordBucket.review), saved: words.length),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Row(
+                  children: [
+                    _Chip(label: 'All ${words.length}', selected: _filter == null, onTap: () => setState(() => _filter = null)),
+                    for (final (b, label) in [(WordBucket.review, 'Review'), (WordBucket.learning, 'Learning'), (WordBucket.mastered, 'Mastered')])
+                      _Chip(label: '$label ${count(b)}', selected: _filter == b, onTap: () => setState(() => _filter = b)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: shown.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Text(
+                            switch (_filter) {
+                              WordBucket.review => 'Nothing to review right now. Nice work!',
+                              WordBucket.mastered => 'Words you know well for weeks show up here.',
+                              _ => 'No words here yet.',
+                            },
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
                           ),
-                          onDismissed: (_) => ref.read(savedWordsProvider.notifier).remove(w.entry.lemma),
-                          child: Material(
-                            color: p.surface,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(color: p.border),
-                            ),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: w.videoId.isEmpty ? null : () => context.push('/watch/${w.videoId}?t=${w.at}'),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text.rich(
-                                            TextSpan(
-                                              children: [
-                                                TextSpan(
-                                                  text: w.entry.lemma,
-                                                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                                                ),
-                                                TextSpan(
-                                                  text: '  ${w.entry.ipaUs}',
-                                                  style: TextStyle(fontSize: 13, color: p.muted),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            w.entry.meaning,
-                                            style: TextStyle(fontSize: 14, color: p.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00)),
-                                          ),
-                                          if (w.sentence.isNotEmpty) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              w.sentence,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(fontSize: 13, color: p.muted, height: 1.4),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      onPressed: () => ref.read(pronouncerProvider).speak(w.entry.lemma, Voice.us),
-                                      icon: Icon(Icons.volume_up_rounded, color: p.text2),
-                                      tooltip: 'Play pronunciation',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(2, 0, 2, 24),
+                        itemCount: shown.length,
+                        itemBuilder: (context, i) => _WordRow(word: shown[i], now: now),
+                      ),
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _export(BuildContext context) async {
+    if (!ref.read(entitlementProvider).isPremium) return showPremium(context, feature: 'Export to PDF');
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export to PDF arrives in the next update.')));
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({required this.due, required this.saved});
+  final int due, saved;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ready to review',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.muted),
+                    ),
+                    const SizedBox(height: 2),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$due ',
+                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
+                          ),
+                          TextSpan(
+                            text: due == 1 ? 'word' : 'words',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('Saved', style: TextStyle(fontSize: 13, color: p.muted)),
+                  Text(
+                    '$saved ${saved == 1 ? 'word' : 'words'}',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _PillButton(
+                  label: 'Review flashcards',
+                  primary: true,
+                  onTap: () => context.push('/flashcards'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _PillButton(
+                  label: 'Dictation',
+                  icon: Icons.headphones_rounded,
+                  onTap: () => context.push('/dictation'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PillButton extends StatelessWidget {
+  const _PillButton({required this.label, required this.onTap, this.primary = false, this.icon});
+  final String label;
+  final VoidCallback onTap;
+  final bool primary;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return SizedBox(
+      height: 48,
+      child: FilledButton(
+        onPressed: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        style: FilledButton.styleFrom(
+          backgroundColor: primary ? p.primaryFill : p.raised,
+          foregroundColor: primary ? p.primaryInk : p.text,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? p.primaryFill : p.surface,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? p.primaryInk : p.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "n.", "adj.", "phr. v." as in the design.
+String shortPos(String pos) {
+  final p = pos.trim().toLowerCase();
+  return switch (p) {
+    'noun' => 'n.',
+    'verb' => 'v.',
+    'adjective' => 'adj.',
+    'adverb' => 'adv.',
+    'phrasal verb' => 'phr. v.',
+    'preposition' => 'prep.',
+    'conjunction' => 'conj.',
+    'pronoun' => 'pron.',
+    'interjection' => 'interj.',
+    'determiner' => 'det.',
+    _ => p,
+  };
+}
+
+/// Meaning colour: gold on dark, a darker gold that reads on light backgrounds.
+Color meaningColor(BuildContext context) => context.pal.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00);
+
+class _WordRow extends ConsumerWidget {
+  const _WordRow({required this.word, required this.now});
+  final SavedWord word;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.pal;
+    final label = dueLabel(word, now);
+    final pos = shortPos(word.entry.pos);
+    final lemma = word.entry.lemma.isNotEmpty ? word.entry.lemma : word.word;
+    return Dismissible(
+      key: ValueKey('word-${word.key}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        color: const Color(0xFF5A1F1F),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+      ),
+      onDismissed: (_) => _delete(context, ref),
+      child: InkWell(
+        onTap: () => showWordDetailSheet(context, word),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: p.raised)),
+          ),
+          child: Row(
+            children: [
+              Material(
+                color: p.raised,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  onPressed: () => ref.read(pronouncerProvider).speak(lemma, Voice.us),
+                  icon: Icon(Icons.volume_up_outlined, size: 20, color: p.text),
+                  tooltip: 'Play pronunciation of $lemma',
+                  constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: lemma,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                          if (pos.isNotEmpty)
+                            TextSpan(
+                              text: ' $pos',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.muted),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      word.entry.meaning,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, color: meaningColor(context)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: switch (label) {
+                    'Mastered' => StColors.green,
+                    'Due today' => p.text,
+                    _ => p.muted,
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final messenger = ScaffoldMessenger.of(context);
+    final notifier = ref.read(savedWordsProvider.notifier);
+    final removed = await notifier.remove(word.key);
+    if (removed == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Removed “${removed.entry.lemma}”'),
+          action: SnackBarAction(label: 'Undo', onPressed: () => notifier.restore(removed)),
+        ),
+      );
   }
 }
 

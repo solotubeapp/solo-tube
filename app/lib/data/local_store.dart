@@ -76,5 +76,17 @@ class LocalStore {
     }
   }
 
+  // Wave 2: words sync (outbox, cursor) and streak days. Opaque JSON documents owned
+  // by core/words.dart and core/streak.dart.
+  Map<String, dynamic>? get wordsSync => _json('words_sync');
+  Future<void> setWordsSync(Map<String, dynamic> v) => _p.setString('words_sync', jsonEncode(v));
+  Map<String, dynamic>? get streak => _json('streak');
+  Future<void> setStreak(Map<String, dynamic> v) => _p.setString('streak', jsonEncode(v));
+
+  Map<String, dynamic>? _json(String key) {
+    final raw = _p.getString(key);
+    return raw == null ? null : (jsonDecode(raw) as Map).cast<String, dynamic>();
+  }
+
   Future<void> clearAll() => _p.clear();
 }

@@ -10,6 +10,7 @@ import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
+import '../words/word_limit_sheet.dart';
 import 'pronouncer.dart';
 
 final _lookupProvider = FutureProvider.autoDispose.family<DictEntry, (String, String)>((ref, key) {
@@ -252,9 +253,13 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             onPressed: () async {
               HapticFeedback.mediumImpact();
               final wasSaved = saved;
-              await ref
+              final result = await ref
                   .read(savedWordsProvider.notifier)
                   .toggle(SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()));
+              if (result == SaveResult.limitReached) {
+                if (mounted) await showWordLimitSheet(context, ref); // wave 2: Free list is full
+                return;
+              }
               ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
               if (!wasSaved && mounted) await showGuestPrompt(context, ref);
             },

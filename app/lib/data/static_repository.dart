@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../core/config.dart';
+import '../models/learning.dart';
 import '../models/models.dart';
 import 'local_store.dart';
 import 'repository.dart';
@@ -11,9 +12,12 @@ import 'repository.dart';
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.
 class StaticRepository implements SoloRepository {
-  StaticRepository(this._local, {Dio? dio, String? base}) : _dio = dio ?? Dio(), _base = base ?? AppConfig.staticBase;
+  StaticRepository(this._local, {Dio? dio, String? base, this.onWatched}) : _dio = dio ?? Dio(), _base = base ?? AppConfig.staticBase;
 
   final LocalStore _local;
+
+  /// Streak (wave 2): seconds of video watched.
+  final void Function(double seconds)? onWatched;
   final Dio _dio;
   final String _base;
 
@@ -128,7 +132,10 @@ class StaticRepository implements SoloRepository {
   }
 
   @override
-  Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0}) => _local.saveProgress(id, positionSec, durationSec);
+  Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0}) async {
+    await _local.saveProgress(id, positionSec, durationSec);
+    if (watchedDelta > 0) onWatched?.call(watchedDelta);
+  }
 
   @override
   Future<void> setFollow(String channelId, bool follow) {
@@ -157,6 +164,30 @@ class StaticRepository implements SoloRepository {
 
   @override
   Future<void> deleteAccount() => _local.clearAll();
+
+  // Wave 2: saved words, flashcards and streak stay on the device (LocalStore) -------
+
+  @override
+  bool get syncsLearnerState => false;
+
+  @override
+  Future<WordsDelta> wordsSince(String cursor) async => WordsDelta(items: const [], cursor: cursor, hasMore: false, limit: null);
+
+  @override
+  Future<void> putWord(SavedWord w, String lang) async {}
+
+  @override
+  Future<void> deleteWord(String lemma) async {}
+
+  @override
+  Future<void> postReviews(List<Map<String, Object?>> reviews) async {}
+
+  @override
+  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days) async =>
+      const StreakSnapshot(current: 0, best: 0, days: []);
+
+  @override
+  Future<void> updateSettings(Map<String, Object?> patch) async {}
 }
 
 /// Same normalisation as the server: lower case, strip punctuation and a trailing 's.

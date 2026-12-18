@@ -3,9 +3,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../core/streak.dart';
+import '../../core/words.dart';
 import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
+import '../streak/streak_screen.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -99,6 +102,8 @@ class ProfileScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 12),
+            const ProfileStatsRow(), // wave 2: streak + saved words
             section('LEARNING', [
               ListTile(
                 title: const Text('My level'),
@@ -120,6 +125,22 @@ class ProfileScreen extends ConsumerWidget {
               ListTile(
                 title: const Text('Native language'),
                 subtitle: Text('Vietnamese', style: TextStyle(color: p.muted)),
+              ),
+              // Wave 2: which side of a flashcard shows first.
+              ListTile(
+                title: const Text('Flashcard front side'),
+                subtitle: Text('Word or meaning first', style: TextStyle(color: p.muted)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      ref.watch(flashcardFrontProvider) == FlashcardFront.native ? 'Tiếng Việt' : 'English',
+                      style: TextStyle(fontSize: 14, color: p.muted),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: p.muted),
+                  ],
+                ),
+                onTap: () => _pickFlashcardFront(context, ref),
               ),
             ]),
             section('SUBTITLES', [
@@ -211,6 +232,44 @@ class ProfileScreen extends ConsumerWidget {
     await ref.read(profileProvider.notifier).syncToServer();
   }
 
+  Future<void> _pickFlashcardFront(BuildContext context, WidgetRef ref) async {
+    final cur = ref.read(flashcardFrontProvider);
+    final picked = await showModalBottomSheet<FlashcardFront>(
+      context: context,
+      builder: (ctx) {
+        final p = ctx.pal;
+        return Container(
+          decoration: BoxDecoration(
+            color: p.bg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: EdgeInsets.fromLTRB(8, 16, 8, 16 + MediaQuery.paddingOf(ctx).bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Text('Flashcard front side', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              for (final (v, title, sub) in [
+                (FlashcardFront.english, 'English word', 'See the word, recall the meaning'),
+                (FlashcardFront.native, 'Tiếng Việt meaning', 'See the meaning, recall the English word'),
+              ])
+                ListTile(
+                  title: Text(title),
+                  subtitle: Text(sub, style: TextStyle(color: p.muted)),
+                  trailing: v == cur ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                  onTap: () => Navigator.pop(ctx, v),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked != null) await ref.read(flashcardFrontProvider.notifier).set(picked);
+  }
+
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -233,6 +292,8 @@ class ProfileScreen extends ConsumerWidget {
     await ref.read(authServiceProvider).signOut().catchError((_) {});
     await ref.read(profileProvider.notifier).reset();
     ref.invalidate(savedWordsProvider);
+    ref.invalidate(streakProvider);
+    ref.invalidate(flashcardFrontProvider);
     ref.invalidate(playerPrefsProvider);
     if (context.mounted) context.go('/welcome');
   }

@@ -1,3 +1,4 @@
+import '../models/learning.dart';
 import '../models/models.dart';
 
 enum FeedTab { forYou, following, trending }
@@ -40,4 +41,27 @@ abstract interface class SoloRepository {
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events);
   Future<void> mergeGuest(String guestToken);
   Future<void> deleteAccount();
+
+  // Wave 2: saved words, flashcards, streak --------------------------------------
+  // The app keeps these on the device first (offline-first) and syncs them through
+  // the calls below when [syncsLearnerState]; the static preview keeps them local.
+
+  /// False when there is no backend: learner state then stays on the device.
+  bool get syncsLearnerState;
+
+  /// Words changed after [cursor] ('0' = everything), tombstones included.
+  Future<WordsDelta> wordsSince(String cursor);
+
+  /// Saves (or refreshes) a word. Throws [WordLimitException] when the Free list is full.
+  Future<void> putWord(SavedWord w, String lang);
+  Future<void> deleteWord(String lemma);
+
+  /// Flashcard answers with client-generated ids (resending is safe).
+  Future<void> postReviews(List<Map<String, Object?>> reviews);
+
+  /// Daily activity totals (keys YYYY-MM-DD in the learner's time zone).
+  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days);
+
+  /// Mirrors app preferences to the account settings.
+  Future<void> updateSettings(Map<String, Object?> patch);
 }

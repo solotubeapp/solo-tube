@@ -1,3 +1,4 @@
+import 'fsrs.dart';
 import 'level.dart';
 
 double _d(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
@@ -201,22 +202,41 @@ class FeedPage {
   final String? nextCursor;
 }
 
-/// A word the learner saved, with the sentence it came from.
+/// A word the learner saved, with the sentence it came from and (wave 2) its FSRS
+/// flashcard state.
 class SavedWord {
-  const SavedWord({required this.word, required this.entry, required this.sentence, required this.videoId, required this.at, required this.savedAt});
+  const SavedWord({
+    required this.word,
+    required this.entry,
+    required this.sentence,
+    required this.videoId,
+    required this.at,
+    required this.savedAt,
+    this.card,
+  });
   final String word;
   final DictEntry entry;
   final String sentence, videoId;
   final double at;
   final DateTime savedAt;
 
+  /// Null until first reviewed or synced: [flashcard] is then a new card due at once.
+  final FsrsCard? card;
+
+  /// Identity of a saved word (the server keys words by lemma too).
+  String get key => entry.lemma.toLowerCase();
+  FsrsCard get flashcard => card ?? FsrsCard.fresh(savedAt);
+
+  SavedWord withCard(FsrsCard c) => SavedWord(word: word, entry: entry, sentence: sentence, videoId: videoId, at: at, savedAt: savedAt, card: c);
+
   factory SavedWord.fromJson(Map<String, dynamic> j) => SavedWord(
-    word: j['word'] as String,
+    word: j['word'] as String? ?? '',
     entry: DictEntry.fromJson((j['entry'] as Map).cast<String, dynamic>()),
     sentence: j['sentence'] as String? ?? '',
     videoId: j['video_id'] as String? ?? '',
     at: _d(j['at']),
     savedAt: DateTime.tryParse(j['saved_at'] as String? ?? '') ?? DateTime.now(),
+    card: j['card'] is Map ? FsrsCard.fromJson((j['card'] as Map).cast<String, dynamic>()) : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -225,6 +245,7 @@ class SavedWord {
     'sentence': sentence,
     'video_id': videoId,
     'at': at,
-    'saved_at': savedAt.toIso8601String(),
+    'saved_at': savedAt.toUtc().toIso8601String(),
+    if (card != null) 'card': card!.toJson(),
   };
 }

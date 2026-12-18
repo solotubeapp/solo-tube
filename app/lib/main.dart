@@ -12,6 +12,7 @@ import 'auth/firebase_auth_service.dart';
 import 'auth/local_auth.dart';
 import 'core/config.dart';
 import 'core/providers.dart';
+import 'core/streak.dart';
 import 'data/api_repository.dart';
 import 'data/local_store.dart';
 import 'data/repository.dart';
@@ -21,19 +22,22 @@ import 'firebase_options.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final local = await LocalStore.open();
+  // Streak (wave 2): watch time is counted when the player's progress is saved.
+  late final ProviderContainer container;
+  void onWatched(double seconds) => container.read(streakProvider.notifier).recordActivity(ActivityKind.watch, seconds: seconds);
 
   AuthService auth;
   SoloRepository repo;
   if (AppConfig.isStatic) {
     auth = LocalAuthService(local);
-    repo = StaticRepository(local);
+    repo = StaticRepository(local, onWatched: onWatched);
   } else {
     final options = DefaultFirebaseOptions.currentPlatform;
     if (options != null) {
       await Firebase.initializeApp(options: options);
       late final ApiRepository api;
       auth = FirebaseAuthService(onMerge: (guestToken) => mergeGuestReliably(api, local, guestToken));
-      api = ApiRepository(auth);
+      api = ApiRepository(auth, onWatched: onWatched);
       repo = api;
       final pending = local.pendingMerge;
       if (pending != null) {
@@ -46,12 +50,12 @@ Future<void> main() async {
     } else {
       // Platform not registered with Firebase yet: dev backend with guest tokens.
       auth = LocalAuthService(local);
-      repo = ApiRepository(auth);
+      repo = ApiRepository(auth, onWatched: onWatched);
       if (kReleaseMode) debugPrint('Firebase is not configured for this platform; running as guest.');
     }
   }
 
-  final container = ProviderContainer(
+  container = ProviderContainer(
     overrides: [localStoreProvider.overrideWithValue(local), authServiceProvider.overrideWithValue(auth), repositoryProvider.overrideWithValue(repo)],
   );
   // Returning users: make sure the guest identity exists and the profile is synced.
