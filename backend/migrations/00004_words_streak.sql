@@ -61,6 +61,12 @@ CREATE TABLE activity_days (
     PRIMARY KEY (user_id, day)
 );
 
+-- Words saved on a device before sync existed (wave 1) are uploaded once when the
+-- app first syncs, and a Free account keeps them even past the Free cap. The window
+-- for that one-time upload opens at the account's first such upload (words.go).
+ALTER TABLE users ADD COLUMN legacy_words_at timestamptz;
+
 -- +goose Down
+ALTER TABLE users DROP COLUMN IF EXISTS legacy_words_at;
 DROP TABLE IF EXISTS activity_days, word_reviews, user_words;
 DROP SEQUENCE IF EXISTS user_words_rev_seq;

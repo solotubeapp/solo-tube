@@ -101,6 +101,9 @@ type putWordBody struct {
 	VideoID  string          `json:"video_id"`
 	At       float32         `json:"at"`
 	SavedAt  *time.Time      `json:"saved_at"`
+	// Legacy: the app's one-time upload of a word saved before sync existed
+	// (grandfathered past the Free cap, see store.LegacyWordsWindow).
+	Legacy bool `json:"legacy"`
 }
 
 func (s *Server) putWord(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +147,7 @@ func (s *Server) putWord(w http.ResponseWriter, r *http.Request) {
 	}
 	word, err := s.Store.SaveWord(r.Context(), caller(r).ID, store.WordInput{
 		Lemma: lemma, Lang: b.Lang, Word: b.Word, Entry: b.Entry, Sentence: b.Sentence, VideoID: b.VideoID, At: b.At, SavedAt: savedAt,
+		Legacy: b.Legacy,
 	}, limit)
 	if errors.Is(err, store.ErrWordLimit) {
 		writeErr(w, http.StatusForbidden, "word_limit", "Free accounts can keep "+strconv.Itoa(store.FreeSavedWords)+" words")
