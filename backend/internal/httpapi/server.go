@@ -47,11 +47,10 @@ type Server struct {
 	// nil (no YouTube API key) = suggestions wait for an admin's review.
 	Vetter ChannelVetter
 
-	users      userCache
-	deviceSeen userCache  // user|device|key whose last use was recorded recently
-	// user|device|key refused recently: the device is bound to another install key
-	deviceBadKey userCache
-	theme      themeCache // rendered GET /v1/config/theme (wave 3)
+	users        userCache
+	deviceSeen   userCache  // user|device|key whose last use was recorded recently
+	deviceBadKey userCache  // user|device|key refused recently (bound to another install key)
+	theme        themeCache // rendered GET /v1/config/theme (wave 3)
 }
 
 // Router builds the HTTP handler.

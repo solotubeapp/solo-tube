@@ -304,4 +304,3 @@ func (s *Store) AddBonusTranslations(ctx context.Context, user uuid.UUID, n int)
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET bonus_translations = bonus_translations + $2 WHERE id = $1`, user, n)
 	return err
 }
-
