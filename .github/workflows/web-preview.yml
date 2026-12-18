@@ -44,7 +44,7 @@ jobs:
   gate:
     needs: build
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -85,12 +85,16 @@ jobs:
           lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           echo "enabling safaridriver"; lim 120 sudo safaridriver --enable </dev/null; echo "enable exit $?"
           safaridriver -p 4444 --diagnose >/tmp/safaridriver.log 2>&1 &
-          xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari || true
+          # No `simctl launch` of Safari here: with Safari pre-launched, the session
+          # started but its first navigation never returned (runs 3 and 4).
           sleep 10; echo "safaridriver started"
-          lim 1500 node sim-gate.mjs http://127.0.0.1:8080
+          lim 3300 node sim-gate.mjs http://127.0.0.1:8080
       - name: Driver log
         if: always()
-        run: tail -n 80 /tmp/safaridriver.log || true
+        run: |
+          tail -n 40 /tmp/safaridriver.log || true
+          # --diagnose writes its protocol log here
+          for f in ~/Library/Logs/com.apple.WebDriver/*; do echo "== $f"; tail -n 60 "$f"; done 2>/dev/null || true
       - name: Keep gate screenshots
         if: always()
         uses: actions/upload-artifact@v4

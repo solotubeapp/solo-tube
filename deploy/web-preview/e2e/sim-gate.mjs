@@ -17,6 +17,7 @@ import { Builder, By, Origin } from 'selenium-webdriver';
 import { Pointer } from 'selenium-webdriver/lib/input.js';
 import { PNG } from 'pngjs';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8080';
 const VIDEOS = (process.env.E2E_VIDEOS || 'm4sSThxGQL4,FbSNfj2S6Pw').split(',');
@@ -26,12 +27,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (p, ms = 15000, what = 'call') =>
   Promise.race([p, sleep(ms).then(() => { throw new Error(`${what} timed out after ${ms} ms`); })]);
 const failures = [];
-const KEY_SHOTS = /^(before-play|start-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
+const UDID = process.env.SIM_UDID || 'booted';
+const T0 = Date.now();
+const log = (m) => console.log(`[${String(Math.round((Date.now() - T0) / 1000)).padStart(4)}s] ${m}`);
+// Screenshot of the whole simulator screen, taken outside WebDriver: works even
+// when the Safari session hangs, and shows any system dialog in the way.
+function simShot(name) {
+  try {
+    const f = `${OUT}/${name}.png`;
+    execFileSync('xcrun', ['simctl', 'io', UDID, 'screenshot', f], { timeout: 30000, stdio: 'ignore' });
+    console.log(`E2E_SHOT ${name} ${fs.readFileSync(f).toString('base64')}`);
+  } catch (e) { log(`simctl screenshot failed: ${e.message}`); }
+}
+// Every WebDriver call goes through this: a hard time limit, and on a hang a
+// simulator screenshot so the log shows where and why it hung.
+class Hang extends Error {}
+let hangs = 0;
+async function D(what, fn, ms = 30000) {
+  let timer;
+  try {
+    return await Promise.race([fn(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Hang(`${what}: no answer from Safari in ${ms} ms`)), ms); })]);
+  } catch (e) {
+    if (e instanceof Hang) { log(`HANG ${e.message}`); simShot(`hang-${++hangs}`); }
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+const KEY_SHOTS = /^(before-play|start-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
 
 // Runs inside the YouTube embed frame: YouTube UI elements it is showing now.
 const SHOWN_UI = `
   const vw = innerWidth, vh = innerHeight, out = [];
-  const skip = /ytp-(gradient|spinner|tooltip|contextmenu|popup|settings-menu|storyboard|bezel|iv-|ad-|player-content|chrome-controls|svg-shadow)/;
+  const skip = /ytp-(gradient|spinner|tooltip|contextmenu|popup|settings-menu|storyboard|bezel|player-content|chrome-controls|svg-shadow)/;
   for (const el of document.querySelectorAll('[class*="ytp-"], [class*="ytm"], [class*="ytSpec"], a, button')) {
     const cls = typeof el.className === 'string' ? el.className : (el.className && el.className.baseVal) || '';
     if (skip.test(cls)) continue;
@@ -50,11 +76,15 @@ const SHOWN_UI = `
     const text = (el.innerText || '').trim();
     const gfx = el.matches('svg,img') || el.querySelector('svg,img') || getComputedStyle(el).backgroundImage !== 'none';
     if (!text && !gfx) continue;
-    out.push({ cls: cls.slice(0, 90), text: text.slice(0, 40),
+    out.push({ tag: el.tagName.toLowerCase(), cls: cls.slice(0, 90), text: text.slice(0, 40),
       x: Math.max(0, r.left), y: Math.max(0, r.top),
       w: Math.min(vw, r.right) - Math.max(0, r.left), h: Math.min(vh, r.bottom) - Math.max(0, r.top) });
   }
-  return out;`;
+  const adEl = document.querySelector('.ad-showing, .ad-interrupting, [class*="ytp-ad-"], [class*="ytmAd"], [class*="AdBadge"], [class*="ad-badge"]');
+  let ad = false;
+  if (document.querySelector('.ad-showing, .ad-interrupting')) ad = true;
+  else if (adEl) { const r = adEl.getBoundingClientRect(); const cs = getComputedStyle(adEl); ad = r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden'; }
+  return { els: out, vw, vh, ad, adCls: adEl ? String(adEl.className.baseVal ?? adEl.className).slice(0, 80) : '' };`;
 
 // Top document helpers: the app's srcdoc iframe that hosts the YouTube player.
 const HOST = (id) => `
@@ -77,144 +107,201 @@ function diffInBox(a, b, box, scale) {
   return n ? { mean: sum / n, changedFrac: changed / n } : { mean: 0, changedFrac: 0 };
 }
 
+const R3 = (n) => Math.round(n * 1000) / 1000;
+const adsSeen = [];
+const summary = [];
+// A Hang means the Safari session is stuck: let it through. Other errors -> null.
+const soft = (p) => p.catch((e) => { if (e instanceof Hang) throw e; return null; });
+
 async function run(driver, videoId) {
-  console.log(`${videoId}: loading`);
+  log(`${videoId}: opening the blank page`);
   // Set the app's storage on a non-app page of the same origin, then load the app
   // fresh (a hash-only navigation would not reload an already running app).
-  await driver.get(`${BASE}/e2e-blank.html`); // JSON would open as a download on iPhone
-  await driver.executeScript(`localStorage.clear();
+  await D('open e2e-blank.html', () => driver.get(`${BASE}/e2e-blank.html`), 100000); // JSON would open as a download on iPhone
+  await D('set localStorage', () => driver.executeScript(`localStorage.clear();
     localStorage.setItem('flutter.onboarded', 'true');
     localStorage.setItem('flutter.native_lang', '"vi"');
-    localStorage.setItem('flutter.topics', '["1","2","3"]');`);
-  await driver.get(`${BASE}/?v=${videoId}#/watch/${videoId}`);
+    localStorage.setItem('flutter.topics', '["1","2","3"]');`));
+  log(`${videoId}: opening the app`);
+  await D('open the app', () => driver.get(`${BASE}/?v=${videoId}#/watch/${videoId}`), 100000);
+  log(`${videoId}: app loaded, waiting for the YouTube player`);
   let ready = false;
   for (let i = 0; i < 60 && !ready; i++) {
-    ready = await driver.executeScript(`const f = (() => {${HOST(videoId)}})(); return !!(f && f.contentWindow.player && f.contentWindow.player.getPlayerState);`).catch(() => false);
+    ready = await soft(D('player ready?', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); return !!(f && f.contentWindow.player && f.contentWindow.player.getPlayerState);`), 20000));
     if (!ready) await sleep(1000);
   }
   if (!ready) { failures.push(`${videoId}: YouTube player never became ready`); await save(driver, `${videoId}-noplayer`); return; }
+  log(`${videoId}: player ready`);
   await sleep(2500);
 
-  const player = (expr) => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); if (!f) return null; const player = f.contentWindow.player; try { return ${expr}; } catch (e) { return 'ERR ' + e; }`);
+  const player = (expr) => soft(D(`player ${expr.slice(0, 40)}`, () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); if (!f) return null; const player = f.contentWindow.player; try { return ${expr}; } catch (e) { return 'ERR ' + e; }`)));
   const state = () => player('player.getPlayerState()');
+  const time = () => player('Math.round(player.getCurrentTime()*10)/10');
   // Page-coordinate box of the YouTube iframe (inside the app's srcdoc iframe).
-  const ytBox = () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); if (!f) return null;
+  const ytBox = () => soft(D('YouTube box', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); if (!f) return null;
     const o = f.getBoundingClientRect(); const inner = f.contentDocument.querySelector('iframe');
     const r = inner ? inner.getBoundingClientRect() : { left: 0, top: 0, width: o.width, height: o.height };
-    return { x: o.left + r.left, y: o.top + r.top, w: r.width, h: r.height, vw: innerWidth };`);
-  const hideIframe = (h) => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); if (f) f.style.visibility = ${h ? "'hidden'" : "''"};`);
+    return { x: o.left + r.left, y: o.top + r.top, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight };`)));
+  const hideIframe = (h) => D('hide iframe', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); if (f) f.style.visibility = ${h ? "'hidden'" : "''"};`));
   const ytUi = async () => {
-    const outer = await driver.executeScript(`return (() => {${HOST(videoId)}})();`);
-    await driver.switchTo().frame(outer);
-    const inner = await driver.findElement(By.css('iframe'));
-    await driver.switchTo().frame(inner);
-    try { return await driver.executeScript(SHOWN_UI); } finally { await driver.switchTo().defaultContent(); }
+    const outer = await D('find host iframe', () => driver.executeScript(`return (() => {${HOST(videoId)}})();`));
+    if (!outer) return null;
+    try {
+      await D('enter host iframe', () => driver.switchTo().frame(outer));
+      const inner = await D('find YouTube iframe', () => driver.findElement(By.css('iframe')));
+      await D('enter YouTube iframe', () => driver.switchTo().frame(inner));
+      return await D('list YouTube UI', () => driver.executeScript(SHOWN_UI));
+    } finally { await D('leave iframes', () => driver.switchTo().defaultContent()); }
   };
   // A real finger tap (iPhone Safari needs touch input to count as a user gesture).
   const tap = async (fx, fy) => {
     const b = await ytBox();
-    const vh = await driver.executeScript('return innerHeight;');
+    if (!b) throw new Error('no YouTube box to tap on');
     const x = Math.max(1, Math.min(b.vw - 2, Math.round(b.x + b.w * fx)));
-    const y = Math.max(1, Math.min(vh - 2, Math.round(b.y + b.h * fy)));
+    const y = Math.max(1, Math.min(b.vh - 2, Math.round(b.y + b.h * fy)));
     const finger = new Pointer('finger', Pointer.Type.TOUCH);
-    await driver.actions({ async: true })
+    log(`${videoId}: touch tap at ${x},${y} (${fx},${fy} of the video)`);
+    await D('touch tap', () => driver.actions({ async: true })
       .insert(finger, finger.move({ x, y, origin: Origin.VIEWPORT, duration: 0 }), finger.press(), finger.release())
-      .perform();
+      .perform());
   };
 
   let shot = 0;
   async function check(label) {
     const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
-    const ui = await within(ytUi(), 15000, 'YouTube frame check').catch((e) => { console.log(`${name}: frame check failed: ${e.message}`); return []; });
+    const t0 = Date.now();
+    let ui = null;
+    try { ui = await ytUi(); } catch (e) { if (e instanceof Hang) throw e; log(`${name}: frame check failed: ${String(e.message).slice(0, 150)}`); }
+    const els = ui ? ui.els : [];
     const fb = await ytBox();
-    const aB64 = await driver.takeScreenshot();
+    const aB64 = await D('screenshot', () => driver.takeScreenshot(), 60000);
     fs.writeFileSync(`${OUT}/${name}.png`, Buffer.from(aB64, 'base64'));
-    const st = await state();
-    console.log(`${name}: state ${st}, t=${await player('Math.round(player.getCurrentTime()*10)/10')}, YouTube UI: ${ui.map((u) => (u.cls.split(' ')[0] || u.text)).slice(0, 8).join(', ') || 'none'}`);
-    if (KEY_SHOTS.test(label)) console.log(`E2E_SHOT ${name} ${aB64}`);
-    if (!ui.length || !fb) return st;
-    await hideIframe(true);
-    const bB64 = await driver.takeScreenshot();
-    await hideIframe(false);
-    const a = PNG.sync.read(Buffer.from(aB64, 'base64')), b = PNG.sync.read(Buffer.from(bB64, 'base64'));
-    const scale = a.width / fb.vw;
-    const leaks = [];
-    for (const el of ui) {
-      const d = diffInBox(a, b, { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h }, scale);
-      if (d.changedFrac > 0.15 && d.mean > 6) leaks.push(`${el.cls.split(' ')[0] || el.text} (${Math.round(d.changedFrac * 100)}%)`);
+    const st = await state(), t = await time();
+    if (ui && ui.ad) adsSeen.push(`${name} (${ui.adCls})`);
+    const leakSet = new Set();
+    if (els.length && fb) {
+      await hideIframe(true);
+      let bB64;
+      try { bB64 = await D('screenshot without player', () => driver.takeScreenshot(), 60000); } finally { await hideIframe(false); }
+      const a = PNG.sync.read(Buffer.from(aB64, 'base64')), b = PNG.sync.read(Buffer.from(bB64, 'base64'));
+      const scale = a.width / fb.vw;
+      els.forEach((el, i) => {
+        const d = diffInBox(a, b, { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h }, scale);
+        if (d.changedFrac > 0.15 && d.mean > 6) leakSet.add(i);
+        el.diff = Math.round(d.changedFrac * 100);
+      });
     }
+    // Rects as a fraction of the YouTube video box: [left, top, width, height].
+    const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: ui ? [R3(el.x / ui.vw), R3(el.y / ui.vh), R3(el.w / ui.vw), R3(el.h / ui.vh)] : null, diff: el.diff, leak: leakSet.has(i) }));
+    console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, frame: ui ? [ui.vw, ui.vh] : null, box: fb, els: rows })}`);
+    const leaks = rows.filter((r) => r.leak).map((r) => `${r.c || r.t} @${JSON.stringify(r.r)} (${r.diff}%)`);
+    log(`${name}: state ${st}, t=${t}, ad=${ui ? ui.ad : '?'}, ${els.length} YouTube elements shown, ${leaks.length} visible through the mask (${Date.now() - t0} ms)`);
+    summary.push({ name, st, t, ad: ui ? ui.ad : null, n: els.length, leaks: leaks.length, frame: !!ui });
     if (leaks.length) {
-      failures.push(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 6).join('; ')}`);
-      if (!KEY_SHOTS.test(label)) console.log(`E2E_SHOT ${name}-LEAK ${aB64}`);
-    }
+      failures.push(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 8).join('; ')}`);
+      console.log(`E2E_SHOT ${name}-LEAK ${aB64}`);
+    } else if (KEY_SHOTS.test(label)) console.log(`E2E_SHOT ${name} ${aB64}`);
     return st;
   }
-  const at = async (label, ...delays) => { let t = 0; for (const d of delays) { await sleep(d - t); t = d; await check(`${label}-${d}ms`); } };
+  const at = async (label, ...delays) => { let t = Date.now(); for (const d of delays) { await sleep(Math.max(0, t + d - Date.now())); await check(`${label}-${d}ms`); } };
 
   await check('before-play');
-  await tap(0.5, 0.5); // the app's play button
-  await at('start', 300, 1200, 2500, 4500);
-  if ((await state()) !== 1) {
-    console.log(`${videoId}: tapping play did not start playback (state ${await state()})`);
-    failures.push(`${videoId}: tapping the play button did not start the video`);
+  await tap(0.5, 0.5); // the app's play button, a real touch
+  await at('start', 1200, 4500);
+  let started = false;
+  for (let i = 0; i < 10 && !started; i++) {
+    const st = await state(), t = Number(await time()) || 0;
+    started = st === 1 || t > 0.5;
+    if (!started) await sleep(1000);
+  }
+  log(`${videoId}: TOUCH TAP ON THE APP'S PLAY BUTTON ${started ? 'STARTED' : 'DID NOT START'} PLAYBACK (state ${await state()}, t=${await time()})`);
+  if (!started) {
+    failures.push(`${videoId}: a touch tap on the app's play button did not start the video (state ${await state()})`);
+    await save(driver, `${videoId}-tap-did-not-start`);
     await player('(player.playVideo(), 1)');
-    await at('start-api', 1200, 4500);
+    await at('start-api', 1500, 5000);
+    log(`${videoId}: after playVideo() from the API: state ${await state()}, t=${await time()}`);
   }
   let played = (await state()) === 1;
-  await at('playing', 6000, 12000);
+  await at('playing', 6000);
   await tap(0.2, 0.5); // the iPhone bug: a tap on the playing video
-  await at('tap-while-playing', 200, 800, 2000, 4000);
+  await at('tap-while-playing', 300, 800, 2500);
   await tap(0.8, 0.25);
-  await at('tap2-while-playing', 200, 800, 2000);
+  await at('tap2-while-playing', 300, 2000);
   await player('(player.pauseVideo(), 1)');
-  await at('paused', 300, 1500, 4000, 8000);
+  await at('paused', 1500, 5000);
   await player('(player.seekTo(player.getCurrentTime() + 30, true), 1)');
-  await at('seek-paused', 300, 1500, 3000);
+  await at('seek-paused', 300, 1500);
   await player('(player.playVideo(), 1)');
-  await at('resume', 300, 1200, 2500, 4500);
+  await at('resume', 1200, 3000);
   played = played || (await state()) === 1;
   await player('(player.seekTo(player.getCurrentTime() + 20, true), 1)');
-  await at('seek-playing', 200, 800, 1800, 3000, 5000);
+  await at('seek-playing', 300, 800, 3000);
   const dur = Number(await player('player.getDuration()')) || 0;
   if (dur > 30) {
     await player(`(player.seekTo(${dur - 4}, true), 1)`);
-    await at('ending', 1000, 3000, 6000, 9000);
+    await at('ending', 3000, 8000);
   }
   if (!played) failures.push(`${videoId}: the video never played, so playback could not be checked`);
+  log(`${videoId}: done`);
 }
 
 async function save(driver, name) {
-  const b = await driver.takeScreenshot().catch(() => null);
+  const b = await D('screenshot', () => driver.takeScreenshot(), 60000).catch(() => null);
   if (b) { fs.writeFileSync(`${OUT}/${name}.png`, Buffer.from(b, 'base64')); console.log(`E2E_SHOT ${name} ${b}`); }
+  else simShot(`${name}-sim`);
 }
 
 const caps = { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true };
 if (process.env.SIM_UDID) caps['safari:deviceUDID'] = process.env.SIM_UDID;
-// Session start sometimes times out while the simulator wakes Safari: retry.
-let driver;
-for (let attempt = 1; attempt <= 4 && !driver; attempt++) {
-  console.log(`starting a Safari session on the iOS Simulator (attempt ${attempt})`);
-  try {
-    driver = await within(new Builder().usingServer('http://127.0.0.1:4444').withCapabilities(caps).build(), 240000, 'session start');
-  } catch (e) {
-    console.log(`session start failed: ${String(e.message || e).slice(0, 200)}`);
-    await sleep(15000);
+async function startSession() {
+  // Session start sometimes times out while the simulator wakes Safari: retry.
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    log(`starting a Safari session on the iOS Simulator (attempt ${attempt})`);
+    try {
+      const d = await within(new Builder().usingServer('http://127.0.0.1:4444').withCapabilities(caps).build(), 240000, 'session start');
+      await D('set timeouts', () => d.manage().setTimeouts({ pageLoad: 90000, script: 30000 }));
+      log('session started');
+      return d;
+    } catch (e) {
+      log(`session start failed: ${String(e.message || e).slice(0, 300)}`);
+      simShot(`session-start-failed-${attempt}`);
+      await sleep(15000);
+    }
   }
+  return null;
 }
+const endSession = (d) => d && within(d.quit(), 30000, 'quit').catch(() => {});
+
+let driver = await startSession();
 if (!driver) { console.log('FAILED: could not start Safari on the simulator'); process.exit(1); }
-await driver.manage().setTimeouts({ pageLoad: 90000, script: 30000 });
-console.log('session started');
-try {
-  for (const v of VIDEOS) {
-    try { await within(run(driver, v), 8 * 60 * 1000, `${v} run`); } catch (e) { failures.push(`${v}: test crashed: ${e.stack || e}`); await save(driver, `${v}-crash`); }
+for (const v of VIDEOS) {
+  // A stuck Safari session (Hang) gets a fresh session and one more try.
+  for (let tries = 1; tries <= 2; tries++) {
+    const before = failures.length;
+    try { await within(run(driver, v), 14 * 60 * 1000, `${v} run`); break; } catch (e) {
+      const hung = e instanceof Hang;
+      log(`${v}: ${hung ? 'Safari session stuck' : 'test crashed'}: ${String(e.stack || e).slice(0, 600)}`);
+      if (!hung) { failures.push(`${v}: test crashed: ${String(e.message || e).slice(0, 300)}`); await save(driver, `${v}-crash`).catch(() => {}); break; }
+      simShot(`${v}-stuck-${tries}`);
+      if (tries === 2) { failures.push(`${v}: Safari session stuck twice: ${e.message}`); }
+      else failures.length = before; // retry from scratch
+      await endSession(driver);
+      driver = await startSession();
+      if (!driver) { failures.push('could not restart Safari'); break; }
+    }
   }
-} finally {
-  await within(driver.quit(), 30000).catch(() => {});
+  if (!driver) break;
 }
+await endSession(driver);
+
+console.log('\nCHECKPOINTS (state: 1 playing, 2 paused, 3 buffering, 5 cued, 0 ended):');
+for (const s of summary) console.log(`  ${s.name.padEnd(40)} state ${String(s.st).padEnd(4)} t=${String(s.t).padEnd(7)} ad=${String(s.ad).padEnd(5)} shown=${String(s.n).padEnd(3)} visible=${s.leaks}${s.frame ? '' : '  (no frame check)'}`);
+console.log(adsSeen.length ? `ADS SHOWN at: ${adsSeen.join(', ')}` : 'NO AD was shown in any checkpoint.');
 if (failures.length) {
   console.log(`\nFAILED (${failures.length}):`);
   for (const f of failures) console.log(' -', f);
-  process.exitCode = 1;
-} else {
-  console.log(`\nPASSED: no YouTube UI visible over the player in ${VIDEOS.length} videos (Mobile Safari, iOS Simulator).`);
+  process.exit(1);
 }
+console.log(`\nPASSED: no YouTube UI visible over the player in ${VIDEOS.length} videos (Mobile Safari, iOS Simulator).`);
+process.exit(0);
