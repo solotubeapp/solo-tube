@@ -61,10 +61,10 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     final e = entry.value;
     return Container(
       constraints: BoxConstraints(maxHeight: mq.size.height * 0.62),
-      decoration: const BoxDecoration(
-        color: StColors.sheet,
+      decoration: BoxDecoration(
+        color: context.pal.sheet,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(top: BorderSide(color: StColors.border)),
+        border: Border(top: BorderSide(color: context.pal.border)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -76,7 +76,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
               child: Container(
                 width: 40,
                 height: 5,
-                decoration: BoxDecoration(color: const Color(0xFF5A5A5A), borderRadius: BorderRadius.circular(3)),
+                decoration: BoxDecoration(color: context.pal.handle, borderRadius: BorderRadius.circular(3)),
               ),
             ),
           ),
@@ -93,7 +93,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                   children: [
                     _header(null),
                     const SizedBox(height: 16),
-                    Text(_errorText(err), style: const TextStyle(fontSize: 14, color: StColors.muted)),
+                    Text(_errorText(err), style: TextStyle(fontSize: 14, color: context.pal.muted)),
                     if (_retryable(err))
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -135,12 +135,12 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             children: [
               Text(
                 e?.lemma.isNotEmpty == true ? e!.lemma : widget.word,
-                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: StColors.text),
+                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: context.pal.text),
               ),
-              if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: const TextStyle(fontSize: 15, color: StColors.muted))],
+              if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: TextStyle(fontSize: 15, color: context.pal.muted))],
               if (loading) ...[
                 const SizedBox(height: 12),
-                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: StColors.muted)),
+                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.pal.muted)),
               ],
             ],
           ),
@@ -149,7 +149,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           offset: const Offset(10, -4),
           child: IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, color: StColors.muted),
+            icon: Icon(Icons.close_rounded, color: context.pal.muted),
             tooltip: 'Close and resume video',
           ),
         ),
@@ -190,22 +190,22 @@ class _WordSheetState extends ConsumerState<WordSheet> {
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(color: StColors.surface, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: context.pal.surface, borderRadius: BorderRadius.circular(16)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'TIẾNG VIỆT',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.muted, letterSpacing: 0.4),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.pal.muted, letterSpacing: 0.4),
               ),
               const SizedBox(height: 8),
               Text(
                 e.meaning,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: StColors.gold, height: 1.35),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.pal.native, height: 1.35),
               ),
               if (e.definition.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text(e.definition, style: const TextStyle(fontSize: 14, color: StColors.text2, height: 1.5)),
+                Text(e.definition, style: TextStyle(fontSize: 14, color: context.pal.text2, height: 1.5)),
               ],
             ],
           ),
@@ -215,7 +215,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: StColors.border),
+            border: Border.all(color: context.pal.border),
           ),
           child: Row(
             children: [
@@ -225,7 +225,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                   children: [
                     Text(
                       'IN THIS VIDEO · ${formatDuration(widget.at)}',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.muted),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.pal.muted),
                     ),
                     const SizedBox(height: 4),
                     _sentence(),
@@ -235,14 +235,14 @@ class _WordSheetState extends ConsumerState<WordSheet> {
               if (widget.onReplay != null) ...[
                 const SizedBox(width: 12),
                 Material(
-                  color: StColors.raised,
+                  color: context.pal.raised,
                   shape: const CircleBorder(),
                   child: IconButton(
                     onPressed: () {
                       Navigator.of(context).pop();
                       widget.onReplay!();
                     },
-                    icon: const Icon(Icons.replay_rounded, color: StColors.text),
+                    icon: Icon(Icons.replay_rounded, color: context.pal.text),
                     tooltip: 'Replay this sentence',
                   ),
                 ),
@@ -282,9 +282,9 @@ class _WordSheetState extends ConsumerState<WordSheet> {
               icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
               label: Text(saved ? 'Saved' : 'Save word'),
               style: FilledButton.styleFrom(
-                backgroundColor: saved ? StColors.raised2 : StColors.text,
-                foregroundColor: saved ? StColors.green : StColors.bg,
-                side: const BorderSide(color: StColors.text),
+                backgroundColor: saved ? context.pal.raised2 : context.pal.primaryFill,
+                foregroundColor: saved ? context.pal.accent : context.pal.primaryInk,
+                side: BorderSide(color: context.pal.text),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
@@ -317,7 +317,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   Widget _sentence() {
     final s = widget.sentence;
     final r = tappedWordRange(s, widget.word, widget.wordIndex);
-    const base = TextStyle(fontSize: 14, height: 1.45, color: StColors.text);
+    final base = TextStyle(fontSize: 14, height: 1.45, color: context.pal.text);
     if (r == null) return Text(s, style: base);
     return Text.rich(
       TextSpan(
@@ -326,7 +326,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           TextSpan(text: s.substring(0, r.start)),
           TextSpan(
             text: s.substring(r.start, r.end),
-            style: const TextStyle(fontWeight: FontWeight.w700, color: StColors.green),
+            style: TextStyle(fontWeight: FontWeight.w700, color: context.pal.accent),
           ),
           TextSpan(text: s.substring(r.end)),
         ],
@@ -346,11 +346,11 @@ class _VoiceChip extends StatelessWidget {
     button: true,
     label: 'Play $label pronunciation',
     child: Material(
-      color: selected ? StColors.raised2 : StColors.surface,
+      color: selected ? context.pal.raised2 : context.pal.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: selected ? StColors.text : StColors.border),
+        side: BorderSide(color: selected ? context.pal.text : context.pal.border),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -361,11 +361,11 @@ class _VoiceChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.volume_down_rounded, size: 16, color: selected ? StColors.green : StColors.text2),
+              Icon(Icons.volume_down_rounded, size: 16, color: selected ? context.pal.accent : context.pal.text2),
               const SizedBox(width: 6),
               Text(
                 label,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: selected ? StColors.green : StColors.text2),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: selected ? context.pal.accent : context.pal.text2),
               ),
             ],
           ),
@@ -386,9 +386,9 @@ class PronunciationTip extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Padding(
+      Padding(
         padding: EdgeInsets.only(top: 2),
-        child: Icon(Icons.lightbulb_outline_rounded, size: 14, color: StColors.muted),
+        child: Icon(Icons.lightbulb_outline_rounded, size: 14, color: context.pal.muted),
       ),
       const SizedBox(width: 6),
       Expanded(
@@ -398,11 +398,11 @@ class PronunciationTip extends StatelessWidget {
               for (final (text, stressed) in splitStress(tip))
                 TextSpan(
                   text: text,
-                  style: stressed ? const TextStyle(fontWeight: FontWeight.w700, color: StColors.text2) : null,
+                  style: stressed ? TextStyle(fontWeight: FontWeight.w700, color: context.pal.text2) : null,
                 ),
             ],
           ),
-          style: const TextStyle(fontSize: 13, height: 1.4, color: StColors.muted),
+          style: TextStyle(fontSize: 13, height: 1.4, color: context.pal.muted),
         ),
       ),
     ],

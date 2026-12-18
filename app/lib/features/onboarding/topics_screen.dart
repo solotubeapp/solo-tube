@@ -133,7 +133,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                Icon(topicIcons[t.id], size: 22, color: on ? StColors.green : p.muted),
+                Icon(topicIcons[t.id], size: 22, color: on ? p.accent : p.muted),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(t.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.25)),

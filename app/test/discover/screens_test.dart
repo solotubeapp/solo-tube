@@ -48,10 +48,11 @@ class ScreensRepo extends FakeRepo {
 Future<(ProviderContainer, GoRouter)> pump(
   WidgetTester t,
   String location,
-  ScreensRepo repo, {
+  FakeRepo repo, {
   LocalStore? local,
   PushMessaging? push,
   bool link = false,
+  Brightness brightness = Brightness.dark,
 }) async {
   final store = local ?? await memoryStore();
   final c = ProviderContainer(
@@ -94,7 +95,7 @@ Future<(ProviderContainer, GoRouter)> pump(
   await t.pumpWidget(
     UncontrolledProviderScope(
       container: c,
-      child: MaterialApp.router(theme: buildTheme(Brightness.dark), routerConfig: router),
+      child: MaterialApp.router(theme: buildTheme(brightness), routerConfig: router),
     ),
   );
   link ? router.go(location) : router.push(location);

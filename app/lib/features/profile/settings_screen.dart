@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/appearance.dart';
 import '../../core/entitlements.dart';
 import '../../core/providers.dart';
 import '../../core/streak.dart';
@@ -10,11 +11,12 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
+import 'appearance_tile.dart';
 import 'profile_providers.dart';
 import 'saved_videos.dart';
 import 'video_list_screens.dart' show ProfilePageHeader;
 
-/// Profile > Settings (design: Settings): account, learning, subtitles, notifications.
+/// Profile > Settings (design: Settings): account, learning, subtitles, app, notifications.
 /// Moved out of Profile (wave 2, QA #10); Profile opens it from the gear.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -169,6 +171,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                   ]),
+                  section('APP', const [AppearanceTile()]),
                   // New-video notifications + Following channels (wave 2)
                   section('NOTIFICATIONS', const [NotificationSettingsTiles()]),
                   section('DATA', [
@@ -182,7 +185,7 @@ class SettingsScreen extends ConsumerWidget {
                         },
                       ),
                     ListTile(
-                      title: Text('Delete account and data', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      title: Text('Delete account and data', style: TextStyle(color: p.danger)),
                       onTap: () => _confirmDelete(context, ref),
                     ),
                   ]),
@@ -266,7 +269,7 @@ class SettingsScreen extends ConsumerWidget {
                   ListTile(
                     title: Text(title),
                     subtitle: Text(sub, style: TextStyle(color: p.muted)),
-                    trailing: v == cur ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                    trailing: v == cur ? Icon(Icons.check_rounded, color: p.accent) : null,
                     onTap: () => Navigator.pop(ctx, v),
                   ),
               ],
@@ -288,7 +291,7 @@ class SettingsScreen extends ConsumerWidget {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Delete', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+            child: Text('Delete', style: TextStyle(color: ctx.pal.danger)),
           ),
         ],
       ),
@@ -303,6 +306,7 @@ class SettingsScreen extends ConsumerWidget {
     ref.invalidate(streakProvider);
     ref.invalidate(flashcardFrontProvider);
     ref.invalidate(playerPrefsProvider);
+    ref.invalidate(themeModeProvider);
     ref.invalidate(savedVideosProvider);
     ref.invalidate(serverWatchTimeProvider);
     if (context.mounted) context.go('/welcome');

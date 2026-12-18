@@ -356,7 +356,7 @@ class _CardFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final dark = p.bg == StColors.bg;
+    final dark = p.isDark;
     final englishSide = (front == FlashcardFront.english) != showBack;
     return Container(
       decoration: BoxDecoration(
@@ -431,7 +431,7 @@ class _CardFace extends StatelessWidget {
     );
   }
 
-  Color _gold(BuildContext context) => context.pal.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00);
+  Color _gold(BuildContext context) => context.pal.native;
 
   Widget _front(BuildContext context, bool english) {
     final p = context.pal;
@@ -705,7 +705,7 @@ class _Summary extends ConsumerWidget {
               width: 72,
               height: 72,
               decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle),
-              child: const Icon(Icons.check_rounded, size: 38, color: StColors.green),
+              child: Icon(Icons.check_rounded, size: 38, color: p.accent),
             ),
           ),
           const SizedBox(height: 16),
@@ -722,7 +722,7 @@ class _Summary extends ConsumerWidget {
             style: TextStyle(fontSize: 15, height: 1.5, color: p.muted),
           ),
           const SizedBox(height: 20),
-          Row(children: [tile('Got it', session.gotIt, StColors.green), const SizedBox(width: 10), tile('Study again', session.studyAgain, p.text)]),
+          Row(children: [tile('Got it', session.gotIt, p.accent), const SizedBox(width: 10), tile('Study again', session.studyAgain, p.text)]),
           const Spacer(),
           if (dueLeft > 0) ...[
             SecondaryButton(label: 'Review $dueLeft more', onPressed: () => context.pushReplacement('/flashcards')),

@@ -63,7 +63,7 @@ Future<void> showPremium(BuildContext context, {required String feature}) {
                 height: 56,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
-                child: const Icon(Icons.workspace_premium_outlined, color: StColors.gold, size: 28),
+                child: Icon(Icons.workspace_premium_outlined, color: p.native, size: 28),
               ),
             ),
             const SizedBox(height: 16),

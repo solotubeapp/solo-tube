@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/core/appearance.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/core/streak.dart';
 import 'package:solo_tube/core/words.dart';
@@ -72,6 +73,7 @@ Future<Harness> pumpApp(
   DateTime? now,
   bool light = false,
   bool syncs = false,
+  bool followAppearance = false, // themeMode from Settings > Appearance instead of [light]
   FakeRepo? repo,
 }) async {
   await tester.runAsync(loadFonts);
@@ -135,11 +137,13 @@ Future<Harness> pumpApp(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
-        themeMode: light ? ThemeMode.light : ThemeMode.dark,
-        routerConfig: router,
+      child: Consumer(
+        builder: (_, ref, _) => MaterialApp.router(
+          theme: buildTheme(Brightness.light),
+          darkTheme: buildTheme(Brightness.dark),
+          themeMode: followAppearance ? ref.watch(themeModeProvider) : (light ? ThemeMode.light : ThemeMode.dark),
+          routerConfig: router,
+        ),
       ),
     ),
   );

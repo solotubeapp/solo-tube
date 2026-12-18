@@ -46,10 +46,10 @@ class AiExplainButton extends ConsumerWidget {
               if (counter)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: StColors.green.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
+                  decoration: BoxDecoration(color: context.pal.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
                   child: Text(
                     '$left FREE',
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: StColors.green),
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: context.pal.accent),
                   ),
                 )
               else

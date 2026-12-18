@@ -133,7 +133,7 @@ class PremiumBanner extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
             child: Row(
               children: [
-                const Icon(Icons.workspace_premium_outlined, color: StColors.green, size: 26),
+                Icon(Icons.workspace_premium_outlined, color: p.accent, size: 26),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -166,7 +166,7 @@ class ProfileStats extends ConsumerWidget {
     final streak = ref.watch(streakProvider).at(now).current;
     final week = ref.watch(weekWatchProvider).fold<int>(0, (a, d) => a + d.seconds);
     final saved = ref.watch(savedWordsProvider).length;
-    final dark = p.bg == StColors.bg;
+    final dark = p.isDark;
     Widget tile({required IconData icon, required Color color, required String value, required String label, VoidCallback? onTap}) => Expanded(
       child: Semantics(
         button: onTap != null,
@@ -218,7 +218,7 @@ class ProfileStats extends ConsumerWidget {
           const SizedBox(width: 8),
           tile(icon: Icons.schedule_rounded, color: p.muted, value: formatWatchTime(week), label: 'This week'),
           const SizedBox(width: 8),
-          tile(icon: Icons.library_books_outlined, color: StColors.green, value: '$saved', label: 'Words saved', onTap: () => context.go('/words')),
+          tile(icon: Icons.library_books_outlined, color: p.accent, value: '$saved', label: 'Words saved', onTap: () => context.go('/words')),
         ],
       ),
     );
@@ -275,7 +275,9 @@ class MinutesWatchedCard extends ConsumerWidget {
                               width: 18,
                               height: maxSec == 0 ? barMin : (barMin + (barMax - barMin) * d.seconds / maxSec),
                               decoration: BoxDecoration(
-                                color: d.isToday ? StColors.green : (d.seconds > 0 ? p.raised : p.raised.withValues(alpha: 0.5)),
+                                color: d.isToday
+                                    ? StColors.green
+                                    : (p.isDark ? (d.seconds > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (d.seconds > 0 ? p.faint : p.track)),
                                 borderRadius: BorderRadius.circular(5),
                               ),
                             ),

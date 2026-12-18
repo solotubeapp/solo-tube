@@ -35,7 +35,7 @@ Future<void> showGuestPrompt(BuildContext context, WidgetRef ref) async {
               width: 52,
               height: 52,
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.bookmark_rounded, color: StColors.green),
+              child: Icon(Icons.bookmark_rounded, color: p.accent),
             ),
             const SizedBox(height: 12),
             const Text('Sign in to keep your words', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)),

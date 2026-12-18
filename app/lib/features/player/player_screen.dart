@@ -11,6 +11,7 @@ import '../../core/events.dart';
 import '../../core/providers.dart';
 import '../../models/level.dart';
 import '../../models/models.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../home/feed_controller.dart';
@@ -108,9 +109,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           child: SizedBox(
             width: (MediaQuery.sizeOf(c).width * 0.45).clamp(300.0, 440.0),
             height: double.infinity,
-            child: Material(
-              color: Colors.transparent,
-              child: SingleChildScrollView(child: sheet(c)),
+            // The fullscreen player is always dark, so is its word sheet.
+            child: Theme(
+              data: buildTheme(Brightness.dark),
+              child: Material(
+                color: Colors.transparent,
+                child: SingleChildScrollView(child: sheet(c)),
+              ),
             ),
           ),
         ),
@@ -156,9 +161,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               ListTile(
                 title: Text(
                   r == 1.0 ? 'Normal (1x)' : '${_fmtRate(r)}x',
-                  style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: ctx.pal.text, fontWeight: FontWeight.w600),
                 ),
-                trailing: s.rate == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                trailing: s.rate == r ? Icon(Icons.check_rounded, color: ctx.pal.accent) : null,
                 onTap: () => Navigator.pop(ctx, r),
               ),
           ],
@@ -187,22 +192,29 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               listenable: s,
               builder: (context, _) {
                 if (s.loadError != null && s.detail == null) {
-                  return Column(
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home')),
+                  // Drawn on the player's black page, so dark in both themes.
+                  return Theme(
+                    data: buildTheme(Brightness.dark),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Column(
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home')),
+                          ),
+                          Expanded(
+                            child: MessageView(
+                              icon: Icons.error_outline_rounded,
+                              title: "This video can't be played",
+                              body: 'It may have been removed, or you are offline.',
+                              action: 'Try again',
+                              onAction: s.retry,
+                            ),
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: MessageView(
-                          icon: Icons.error_outline_rounded,
-                          title: "This video can't be played",
-                          body: 'It may have been removed, or you are offline.',
-                          action: 'Try again',
-                          onAction: s.retry,
-                        ),
-                      ),
-                    ],
+                    ),
                   );
                 }
                 return _portrait(context, player, prefs);
@@ -762,7 +774,7 @@ class _ProgressBarState extends State<_ProgressBar> {
         data: SliderThemeData(
           trackHeight: 3,
           activeTrackColor: StColors.green,
-          inactiveTrackColor: widget.dark ? Colors.white.withValues(alpha: 0.3) : const Color(0xFF4A4A4A),
+          inactiveTrackColor: widget.dark ? Colors.white.withValues(alpha: 0.3) : context.pal.track,
           thumbColor: StColors.green,
           overlayShape: SliderComponentShape.noOverlay,
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
@@ -888,17 +900,17 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final active = toggle && on;
-    final fg = active ? StColors.green : (toggle && strikeWhenOff ? p.muted : p.text);
+    final fg = active ? p.accent : (toggle && strikeWhenOff ? p.muted : p.text);
     return Semantics(
       button: true,
       toggled: toggle ? on : null,
       label: label,
       excludeSemantics: true,
       child: Material(
-        color: active ? StColors.greenDeep : p.surface,
+        color: active ? p.accentSoft : p.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: active ? StColors.green : p.border),
+          side: BorderSide(color: active ? p.accent : p.border),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
@@ -1051,7 +1063,7 @@ class _SheetFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     // A Material (not a decorated box) so the rows' ink shows.
-    color: StColors.sheet,
+    color: context.pal.sheet,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     child: Padding(
       padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(context).bottom),
@@ -1063,7 +1075,7 @@ class _SheetFrame extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
               title,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.pal.text),
             ),
           ),
           child,

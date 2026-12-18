@@ -67,7 +67,7 @@ Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef
         ),
         LimitOption(
           icon: Icons.style_outlined,
-          iconColor: StColors.green,
+          iconColor: context.pal.accent,
           title: 'Review your words instead',
           subtitle: saved == 0
               ? 'Save words from videos to review them'
@@ -407,7 +407,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _check(item),
         style: TextStyle(fontSize: 17, height: 1.6, color: p.text),
-        cursorColor: StColors.green,
+        cursorColor: context.pal.accent,
         decoration: InputDecoration(
           border: InputBorder.none,
           isCollapsed: true,
@@ -532,7 +532,7 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final fg = selected ? StColors.green : p.text;
+    final fg = selected ? context.pal.accent : p.text;
     return Semantics(
       button: true,
       selected: selected,
@@ -568,8 +568,8 @@ class _Chip extends StatelessWidget {
 
 /// Wrong word red (struck through), the right word green, missing words green and
 /// underlined, as in the design.
-Color _red(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFF8A80) : const Color(0xFFC62828);
-Color _green(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? StColors.green : const Color(0xFF15803D);
+Color _red(BuildContext context) => context.pal.danger;
+Color _green(BuildContext context) => context.pal.accent;
 
 class _ResultView extends StatelessWidget {
   const _ResultView({required this.result});
@@ -630,9 +630,8 @@ class _Feedback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final good = result.score >= 0.8;
-    final bg = good ? (dark ? StColors.greenDeep : const Color(0xFFE3F6EA)) : p.surface;
+    final bg = good ? p.accentSoft : p.surface;
     return Container(
       key: const ValueKey('dictation-feedback'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -671,7 +670,7 @@ class _Feedback extends StatelessWidget {
                             TextSpan(text: ' “${hit.$1}” here means '),
                             TextSpan(
                               text: _short(hit.$2.meaning),
-                              style: const TextStyle(color: StColors.gold),
+                              style: TextStyle(color: context.pal.native),
                             ),
                             const TextSpan(text: '.'),
                           ],
@@ -680,7 +679,7 @@ class _Feedback extends StatelessWidget {
                     ),
                     if (translation.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Text(translation, style: const TextStyle(fontSize: 14, height: 1.45, color: StColors.gold)),
+                      Text(translation, style: TextStyle(fontSize: 14, height: 1.45, color: context.pal.native)),
                     ],
                   ],
                 );
@@ -724,7 +723,7 @@ class _MissedWordCard extends ConsumerWidget {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
-                  child: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 18, color: saved ? StColors.green : p.text),
+                  child: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 18, color: saved ? context.pal.accent : p.text),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -751,7 +750,7 @@ class _MissedWordCard extends ConsumerWidget {
                         e.meaning,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, color: StColors.gold),
+                        style: TextStyle(fontSize: 13, color: context.pal.native),
                       ),
                     ],
                   ),
@@ -770,7 +769,7 @@ class _MissedWordCard extends ConsumerWidget {
                     },
                     style: FilledButton.styleFrom(
                       backgroundColor: saved ? p.raised : p.primaryFill,
-                      foregroundColor: saved ? StColors.green : p.primaryInk,
+                      foregroundColor: saved ? context.pal.accent : p.primaryInk,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       shape: const StadiumBorder(),
                       textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),

@@ -26,7 +26,7 @@ class NotificationSettingsTiles extends ConsumerWidget {
           title: const Text('New video alerts'),
           subtitle: Text(
             denied ? 'Turned off in your phone settings' : 'From channels you follow, max 3 a day',
-            style: TextStyle(color: denied ? const Color(0xFFFF8A80) : p.muted, fontSize: 13),
+            style: TextStyle(color: denied ? p.danger : p.muted, fontSize: 13),
           ),
           value: s.enabled,
           onChanged: ctrl.setEnabled,

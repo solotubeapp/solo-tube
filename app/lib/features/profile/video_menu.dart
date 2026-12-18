@@ -42,7 +42,7 @@ Future<void> showVideoMenu(BuildContext context, VideoCard video, {bool showChan
         final saved = ref.watch(savedVideosProvider.select((l) => l.any((v) => v.video.id == video.id)));
         return Container(
           decoration: BoxDecoration(
-            color: p.surface,
+            color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border(top: BorderSide(color: p.border)),
           ),
@@ -57,7 +57,7 @@ Future<void> showVideoMenu(BuildContext context, VideoCard video, {bool showChan
                   child: Container(
                     width: 40,
                     height: 5,
-                    decoration: BoxDecoration(color: p.border, borderRadius: BorderRadius.circular(3)),
+                    decoration: BoxDecoration(color: p.handle, borderRadius: BorderRadius.circular(3)),
                   ),
                 ),
                 const SizedBox(height: 14),

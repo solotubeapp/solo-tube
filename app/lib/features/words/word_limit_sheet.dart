@@ -20,7 +20,6 @@ class WordLimitSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
-    final dark = p.bg == StColors.bg;
     final words = ref.watch(savedWordsProvider);
     final now = ref.read(clockProvider)();
     final mastered = words.where((w) => bucketOf(w, now) == WordBucket.mastered).length;
@@ -29,7 +28,7 @@ class WordLimitSheet extends ConsumerWidget {
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
       decoration: BoxDecoration(
-        color: dark ? StColors.sheet : p.surface,
+        color: p.sheet,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border(top: BorderSide(color: p.border)),
       ),
@@ -43,7 +42,7 @@ class WordLimitSheet extends ConsumerWidget {
               child: Container(
                 width: 40,
                 height: 5,
-                decoration: BoxDecoration(color: const Color(0xFF5A5A5A), borderRadius: BorderRadius.circular(3)),
+                decoration: BoxDecoration(color: p.handle, borderRadius: BorderRadius.circular(3)),
               ),
             ),
             const SizedBox(height: 14),
@@ -51,7 +50,7 @@ class WordLimitSheet extends ConsumerWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.library_books_outlined, color: StColors.green),
+              child: Icon(Icons.library_books_outlined, color: p.accent),
             ),
             const SizedBox(height: 14),
             const Text('Your word list is full', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -0.3)),
@@ -90,7 +89,7 @@ class WordLimitSheet extends ConsumerWidget {
             const SizedBox(height: 8),
             _Option(
               icon: Icons.check_rounded,
-              iconColor: StColors.green,
+              iconColor: p.accent,
               title: 'Remove mastered words',
               subtitle: mastered == 0 ? 'No mastered words yet' : '$mastered mastered word${mastered == 1 ? '' : 's'} can be cleared',
               onTap: mastered == 0
@@ -123,7 +122,7 @@ class _Option extends StatelessWidget {
     final p = context.pal;
     final bg = highlighted ? p.primaryFill : p.raised;
     final fg = highlighted ? p.primaryInk : p.text;
-    final sub = highlighted ? const Color(0xFF4A4A4A) : p.muted;
+    final sub = highlighted ? (p.isDark ? const Color(0xFF4A4A4A) : const Color(0xFFD0D0D0)) : p.muted;
     return Opacity(
       opacity: onTap == null ? 0.5 : 1,
       child: Material(
@@ -139,8 +138,11 @@ class _Option extends StatelessWidget {
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: BoxDecoration(color: highlighted ? const Color(0xFFE6E6E6) : p.surface, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(icon, size: 22, color: iconColor ?? (highlighted ? const Color(0xFF212121) : p.muted)),
+                  decoration: BoxDecoration(
+                    color: highlighted ? (p.isDark ? const Color(0xFFE6E6E6) : const Color(0xFF424242)) : p.surface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 22, color: iconColor ?? (highlighted ? (p.isDark ? StColors.bg : StColors.lBg) : p.muted)),
                 ),
                 const SizedBox(width: 14),
                 Expanded(

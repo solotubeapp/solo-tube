@@ -39,13 +39,12 @@ class FreeLimitSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final mq = MediaQuery.of(context);
     return PointerInterceptor(
       child: Container(
         constraints: BoxConstraints(maxHeight: mq.size.height * 0.85),
         decoration: BoxDecoration(
-          color: dark ? StColors.sheet : p.bg,
+          color: p.sheet,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           border: Border(top: BorderSide(color: p.border)),
         ),
@@ -58,7 +57,7 @@ class FreeLimitSheet extends StatelessWidget {
                 child: Container(
                   width: 40,
                   height: 5,
-                  decoration: BoxDecoration(color: dark ? const Color(0xFF5A5A5A) : p.border, borderRadius: BorderRadius.circular(3)),
+                  decoration: BoxDecoration(color: p.handle, borderRadius: BorderRadius.circular(3)),
                 ),
               ),
               const SizedBox(height: 14),
@@ -114,10 +113,10 @@ class _OptionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final bg = o.primary ? p.primaryFill : (dark ? StColors.raised : p.surface);
+    final bg = o.primary ? p.primaryFill : (dark ? p.raised : p.surface);
     final fg = o.primary ? p.primaryInk : p.text;
     final sub = o.primary ? (dark ? const Color(0xFF4A4A4A) : const Color(0xFFD0D0D0)) : p.muted;
-    final iconBg = o.primary ? (dark ? const Color(0xFFE6E6E6) : const Color(0xFF424242)) : (dark ? StColors.surface : p.raised);
+    final iconBg = o.primary ? (dark ? const Color(0xFFE6E6E6) : const Color(0xFF424242)) : (dark ? p.surface : p.raised);
     return Semantics(
       button: true,
       child: Material(

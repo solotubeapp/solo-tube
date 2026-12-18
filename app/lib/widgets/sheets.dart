@@ -47,7 +47,7 @@ class SheetSurface extends StatelessWidget {
   final bool handle;
 
   /// The sheet color for the current theme.
-  static Color colorOf(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? StColors.sheet : context.pal.surface;
+  static Color colorOf(BuildContext context) => context.pal.sheet;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +91,7 @@ class SheetHandle extends StatelessWidget {
       child: Container(
         width: 40,
         height: 5,
-        decoration: BoxDecoration(color: const Color(0xFF5A5A5A), borderRadius: BorderRadius.circular(3)),
+        decoration: BoxDecoration(color: context.pal.handle, borderRadius: BorderRadius.circular(3)),
       ),
     ),
   );
