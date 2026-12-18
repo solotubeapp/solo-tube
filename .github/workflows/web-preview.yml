@@ -9,6 +9,8 @@
 name: web-preview
 on:
   workflow_dispatch:
+    inputs:
+      deploy: {description: "Deploy to solotube-preview if the gate passes", type: boolean, default: false}
   push:
     branches: ["claude/project-thread-pg79ng"]
     paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
@@ -96,6 +98,9 @@ jobs:
 
   deploy:
     needs: gate
+    # While wave-1 fixes are in flight, deploy only on a manual run (workflow_dispatch
+    # with deploy=true); pushes still build and run the gate.
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
