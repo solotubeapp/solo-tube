@@ -44,6 +44,7 @@ func main() {
 	srv := &httpapi.Server{
 		Cfg: d.Cfg, Store: d.Store, Redis: d.Redis, Verifier: verifier, Log: log,
 		Feed: &feed.Service{Store: d.Store, Redis: d.Redis}, Dict: d.Dict, Pipeline: d.Pipeline,
+		Notify: d.Notify,
 	}
 	if withCreds {
 		var mailer auth.Mailer = auth.LogMailer{Log: log}

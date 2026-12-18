@@ -22,6 +22,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
 	"github.com/solotubeapp/solo-tube/backend/internal/feed"
+	"github.com/solotubeapp/solo-tube/backend/internal/notify"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 )
@@ -36,6 +37,7 @@ type Server struct {
 	Feed     *feed.Service
 	Dict     *dict.Service
 	Pipeline *pipeline.Pipeline // used by the edge endpoints to enqueue processing
+	Notify   *notify.Service    // WebSub callback (nil: endpoint off)
 	Log      *slog.Logger
 
 	users userCache
@@ -84,7 +86,30 @@ func (s *Server) Router() http.Handler {
 			r.Delete("/channels/{id}/follow", s.unfollow)
 			r.With(s.rateLimitUser("dict", 120, time.Minute)).Get("/dictionary/{word}", s.lookupWord)
 			r.With(s.rateLimitUser("events", 120, time.Minute)).Post("/events", s.postEvents)
+
+			// Search + new-video notifications (wave 2).
+			r.With(s.rateLimitUser("search", 60, time.Minute)).Get("/search", s.search)
+			r.With(s.rateLimitUser("suggest", 240, time.Minute)).Get("/search/suggest", s.searchSuggest)
+			r.Get("/channels/{id}", s.getChannel)
+			r.Get("/channels/{id}/videos", s.getChannelVideos)
+			r.Put("/channels/{id}/mute", s.setMute(true))
+			r.Delete("/channels/{id}/mute", s.setMute(false))
+			r.Get("/me/following", s.getFollowing)
+			r.With(s.rateLimitUser("push_token", 30, time.Hour)).Put("/me/push-token", s.putPushToken)
+			r.Delete("/me/push-token", s.deletePushToken)
+			r.Get("/me/notification-settings", s.getNotificationSettings)
+			r.Patch("/me/notification-settings", s.patchNotificationSettings)
+			r.Get("/notifications", s.getNotifications)
+			r.Get("/notifications/unread-count", s.getUnreadCount)
+			r.Post("/notifications/read", s.markNotificationsRead)
 		})
+	})
+
+	// YouTube WebSub hub callbacks (public; pushes are HMAC-verified per channel).
+	r.Route("/webhooks/youtube/websub", func(r chi.Router) {
+		r.Use(s.rateLimitIP("websub", 1200, time.Minute))
+		r.Get("/", s.websubVerify)
+		r.Post("/", s.websubPush)
 	})
 
 	// Home-network edge agent (audio + STT). Bearer EDGE_TOKEN.

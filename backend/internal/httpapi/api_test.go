@@ -48,6 +48,7 @@ type env struct {
 	srv *httptest.Server
 	st  *store.Store
 	rdb *redis.Client
+	api *Server
 }
 
 func setup(t *testing.T) *env {
@@ -85,7 +86,7 @@ func setup(t *testing.T) *env {
 	}
 	srv := httptest.NewServer(s.Router())
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, st: st, rdb: rdb}
+	return &env{t: t, srv: srv, st: st, rdb: rdb, api: s}
 }
 
 func seed(t *testing.T, st *store.Store) {

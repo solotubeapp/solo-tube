@@ -55,6 +55,9 @@ type Pipeline struct {
 	Dict       *dict.Service
 	Queue      *asynq.Client
 	Log        *slog.Logger
+	// OnReady, when set, is called once a video becomes ready for the first time
+	// (followers' notifications). Errors are the callee's to log.
+	OnReady func(ctx context.Context, videoID string)
 }
 
 // CrawlPayload is the payload of TaskCrawlChannel.
@@ -319,6 +322,9 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 		return err
 	}
 	published = true
+	if status == "ready" && !wasReady && p.OnReady != nil {
+		p.OnReady(ctx, videoID)
+	}
 	log.Info("video processed", "status", status, "cues", len(cues), "level", an.Level, "qa_en", enQA.Score,
 		"qa_tr", trQA.Score, "fixes", len(res.Fixes), "missing", len(res.Missing), "tokens_in", res.Usage.Prompt, "tokens_out", res.Usage.Output)
 	return nil

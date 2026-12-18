@@ -197,7 +197,14 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 			return fmt.Errorf("refusing to merge a non-anonymous account")
 		}
 		stmts := []string{
-			`INSERT INTO follows (user_id, channel_id, created_at) SELECT $2, channel_id, created_at FROM follows WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			`INSERT INTO follows (user_id, channel_id, created_at, muted_at) SELECT $2, channel_id, created_at, muted_at FROM follows WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			// Search + notifications (wave 2): the guest's inbox and push settings come along.
+			`INSERT INTO notifications (user_id, kind, channel_id, video_id, created_at, read_at, push_state, pushed_at)
+			   SELECT $2, kind, channel_id, video_id, created_at, read_at, push_state, pushed_at FROM notifications WHERE user_id = $1
+			   ON CONFLICT DO NOTHING`,
+			`INSERT INTO notification_prefs (user_id, enabled, active_start_min, active_end_min, utc_offset_min)
+			   SELECT $2, enabled, active_start_min, active_end_min, utc_offset_min FROM notification_prefs WHERE user_id = $1
+			   ON CONFLICT DO NOTHING`,
 			`INSERT INTO watch_progress (user_id, video_id, position_sec, watched_sec, completed, updated_at)
 			   SELECT $2, video_id, position_sec, watched_sec, completed, updated_at FROM watch_progress WHERE user_id = $1
 			   ON CONFLICT (user_id, video_id) DO UPDATE SET

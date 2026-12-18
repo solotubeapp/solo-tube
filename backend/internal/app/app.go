@@ -15,6 +15,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/db"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
+	"github.com/solotubeapp/solo-tube/backend/internal/notify"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/translate"
@@ -33,6 +34,7 @@ type Deps struct {
 	LLM      llm.Client
 	Pipeline *pipeline.Pipeline
 	Dict     *dict.Service
+	Notify   *notify.Service // new-video detection, fan-out and push (Sender set by the worker)
 }
 
 // NewLogger returns the JSON stdout logger used everywhere (12-factor logs).
@@ -82,6 +84,18 @@ func Open(ctx context.Context, service string, migrate bool) (*Deps, error) {
 	d.Pipeline = &pipeline.Pipeline{
 		Cfg: cfg, Store: st, LLM: gem, YT: youtube.New(cfg.YouTubeAPIKey), Dict: d.Dict, Queue: d.Queue, Log: log,
 		Translator: translate.New(gem, translate.Options{Model: cfg.TranslateModel, ReviewModel: cfg.ReviewModel}),
+	}
+	ncfg := notify.DefaultConfig()
+	ncfg.HubURL = cfg.WebSubHub
+	if cfg.PublicBaseURL != "" && cfg.WebSubSecret != "" {
+		ncfg.CallbackURL = cfg.PublicBaseURL + "/webhooks/youtube/websub"
+		ncfg.Secret = []byte(cfg.WebSubSecret)
+	}
+	d.Notify = &notify.Service{Store: st, Queue: d.Queue, Ingest: d.Pipeline, Cfg: ncfg, Log: log}
+	d.Pipeline.OnReady = func(ctx context.Context, videoID string) {
+		if err := d.Notify.EnqueueFanOut(ctx, videoID); err != nil {
+			log.Warn("enqueue fan-out (the sweep retries)", "video", videoID, "err", err)
+		}
 	}
 	return d, nil
 }

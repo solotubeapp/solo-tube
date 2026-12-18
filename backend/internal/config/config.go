@@ -45,6 +45,14 @@ type Config struct {
 
 	PublicCacheMaxAge time.Duration // Cache-Control max-age for public JSON (subtitles, dictionary)
 	CORSOrigins       []string
+	// New-video notifications (wave 2). PublicBaseURL is where YouTube's WebSub hub
+	// reaches /webhooks/youtube/websub; empty (or no WebSubSecret) = RSS polling only.
+	PublicBaseURL string
+	WebSubSecret  string
+	WebSubHub     string
+	// PushEnabled sends pushes through FCM (needs service-account credentials).
+	PushEnabled bool
+
 	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
 	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
 	// per-IP rate limits cannot be dodged by setting a header.
@@ -76,6 +84,10 @@ func Load() (Config, error) {
 		MailFrom:          get("MAIL_FROM", "Solo Tube <no-reply@watchsolotube.com>"),
 		PublicCacheMaxAge: getDuration("PUBLIC_CACHE_MAX_AGE", 10*time.Minute),
 		CORSOrigins:       getList("CORS_ORIGINS", nil),
+		PublicBaseURL:     strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"),
+		WebSubSecret:      os.Getenv("WEBSUB_SECRET"),
+		WebSubHub:         get("WEBSUB_HUB", "https://pubsubhubbub.appspot.com/subscribe"),
+		PushEnabled:       getBool("PUSH_ENABLED", false),
 	}
 	for _, cidr := range getList("TRUSTED_PROXY_CIDRS", nil) {
 		_, n, err := net.ParseCIDR(cidr)
@@ -86,6 +98,9 @@ func Load() (Config, error) {
 	}
 	if c.Env != "dev" && c.AuthDevBypass {
 		return c, fmt.Errorf("AUTH_DEV_BYPASS is only allowed when APP_ENV=dev")
+	}
+	if c.PublicBaseURL != "" && c.WebSubSecret != "" && len(c.WebSubSecret) < 32 {
+		return c, fmt.Errorf("WEBSUB_SECRET must be at least 32 characters")
 	}
 	if c.DatabaseURL == "" || c.RedisURL == "" {
 		return c, fmt.Errorf("DATABASE_URL and REDIS_URL are required")
