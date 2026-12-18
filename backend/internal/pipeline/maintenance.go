@@ -27,6 +27,9 @@ func (p *Pipeline) RunMaintenance(ctx context.Context, budget time.Duration) err
 	if err := p.premiumUpkeep(ctx, start); err != nil {
 		return err
 	}
+	if err := p.referralUpkeep(ctx, start); err != nil {
+		return err
+	}
 	if err := p.Store.BuildPartitionIndexes(ctx, func(ix store.PartitionIndex) {
 		p.Log.Info("partition index built", "index", ix.Index, "partition", ix.Partition, "parent", ix.Parent)
 	}); err != nil {
@@ -116,4 +119,27 @@ func (p *Pipeline) premiumUpkeep(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
+}
+
+// referralBatch is how many pending invite rewards one release call looks at.
+const referralBatch = 500
+
+// referralUpkeep (wave 3) pays inviters whose friends have started using the app, lets
+// rewards of friends who never did lapse, and forgets claim IP hashes after two days.
+func (p *Pipeline) referralUpkeep(ctx context.Context, now time.Time) error {
+	paid, expired := 0, 0
+	for {
+		n, x, err := p.Store.ReleaseReferralRewards(ctx, nil, now, referralBatch)
+		paid, expired = paid+n, expired+x
+		if err != nil {
+			return err
+		}
+		if n+x == 0 {
+			break
+		}
+	}
+	if paid+expired > 0 {
+		p.Log.Info("invite rewards settled", "paid", paid, "lapsed", expired)
+	}
+	return p.Store.PruneReferralIPs(ctx, now)
 }

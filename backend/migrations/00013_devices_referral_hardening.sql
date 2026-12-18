@@ -14,7 +14,7 @@
 --  * referral_codes.pending / referral_redemptions.inviter_paid_at: the inviter's +100
 --    is paid once the friend has really used the app (store.ReleaseReferralRewards);
 --    until then the redemption is pending. ip_hash: a hash of the claiming IP, for the
---    one-reward-per-IP-per-day rule (never the IP itself).
+--    one-reward-per-IP-per-day rule (never the IP itself), cleared after two days.
 --
 -- Runs outside a transaction: ALTERs give up after lock_timeout instead of queueing all
 -- traffic behind a long query (run the migration again), the CHECK is added NOT VALID
@@ -72,14 +72,23 @@ BEGIN
                  AND c.relname = 'referral_redemptions_pending_idx') THEN
         DROP INDEX referral_redemptions_pending_idx;
     END IF;
+    IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+               WHERE NOT i.indisvalid AND c.relnamespace = current_schema()::regnamespace
+                 AND c.relname = 'referral_redemptions_ip_idx') THEN
+        DROP INDEX referral_redemptions_ip_idx;
+    END IF;
 END $$;
 -- +goose StatementEnd
 
 -- Pending inviter rewards, oldest first (the hourly release job).
 CREATE INDEX CONCURRENTLY IF NOT EXISTS referral_redemptions_pending_idx ON referral_redemptions (created_at)
     WHERE inviter_bonus > 0 AND inviter_paid_at IS NULL;
+-- Claims whose IP hash is still kept (cleared after two days).
+CREATE INDEX CONCURRENTLY IF NOT EXISTS referral_redemptions_ip_idx ON referral_redemptions (created_at)
+    WHERE ip_hash IS NOT NULL;
 
 -- +goose Down
+DROP INDEX CONCURRENTLY IF EXISTS referral_redemptions_ip_idx;
 DROP INDEX CONCURRENTLY IF EXISTS referral_redemptions_pending_idx;
 ALTER TABLE referral_redemptions DROP COLUMN IF EXISTS ip_hash, DROP COLUMN IF EXISTS inviter_paid_at;
 ALTER TABLE referral_codes DROP COLUMN IF EXISTS pending;

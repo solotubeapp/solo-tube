@@ -18,6 +18,7 @@ type referralResp struct {
 	URL         string                `json:"url"`
 	Joined      int                   `json:"joined"`
 	Rewarded    int                   `json:"rewarded"`
+	Pending     int                   `json:"pending"` // friends whose +100 for the inviter waits for their first real use
 	BonusEarned int                   `json:"bonus_earned"`
 	Reward      int                   `json:"reward"`
 	MaxRewarded int                   `json:"max_rewarded"`
@@ -45,6 +46,10 @@ func (s *Server) getReferral(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "sign_in_required", "sign in to get an invite link")
 		return
 	}
+	// Pay what friends earned since the hourly job last ran, so the screen is current.
+	if _, _, err := s.Store.ReleaseReferralRewards(r.Context(), &c.ID, time.Now(), maxFriendsListed); err != nil {
+		s.Log.Warn("release referral rewards", "err", err)
+	}
 	rc, err := s.Store.EnsureReferralCode(r.Context(), c.ID)
 	if err != nil {
 		s.internal(w, r, err)
@@ -61,7 +66,7 @@ func (s *Server) getReferral(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := referralResp{
-		Code: rc.Code, URL: s.inviteURL(rc.Code), Joined: rc.Joined, Rewarded: rc.Rewarded,
+		Code: rc.Code, URL: s.inviteURL(rc.Code), Joined: rc.Joined, Rewarded: rc.Rewarded, Pending: rc.Pending,
 		BonusEarned: rc.Rewarded * store.ReferralBonus, Reward: store.ReferralBonus, MaxRewarded: store.ReferralMaxRewarded,
 		Friends: friends, BonusTranslations: bonus,
 	}
@@ -95,11 +100,13 @@ var redeemErrors = []struct {
 	{store.ErrInviteSameDevice, http.StatusConflict, "same_device"},
 	{store.ErrInviteDeviceUsed, http.StatusConflict, "device_used"},
 	{store.ErrInviteReciprocate, http.StatusConflict, "reciprocal"},
+	{store.ErrInviteNoDevice, http.StatusBadRequest, "device_required"},
 }
 
 // postRedeem serves POST /v1/referral/redeem {code}: a new account claims an invite.
-// The install id (X-Device-Id) is checked against the inviter's devices. Claiming the
-// same code again answers 200 with "already": true and grants nothing.
+// The install id (X-Device-Id, required) is checked against the inviter's devices, the
+// client IP against the inviter's other claims of the day. Claiming the same code again
+// answers 200 with "already": true and grants nothing.
 func (s *Server) postRedeem(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Code string `json:"code"`
@@ -112,7 +119,7 @@ func (s *Server) postRedeem(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "sign_in_required", store.ErrInviteSignIn.Error())
 		return
 	}
-	red, already, err := s.Store.RedeemInvite(r.Context(), c.ID, b.Code, c.DeviceID, time.Now())
+	red, already, err := s.Store.RedeemInvite(r.Context(), c.ID, b.Code, c.DeviceID, clientIP(r), time.Now())
 	for _, e := range redeemErrors {
 		if errors.Is(err, e.err) {
 			writeErr(w, e.status, e.code, e.err.Error())

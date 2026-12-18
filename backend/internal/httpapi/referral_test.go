@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,6 +23,7 @@ type referralBody struct {
 	URL               string `json:"url"`
 	Joined            int    `json:"joined"`
 	Rewarded          int    `json:"rewarded"`
+	Pending           int    `json:"pending"`
 	BonusEarned       int    `json:"bonus_earned"`
 	Reward            int    `json:"reward"`
 	MaxRewarded       int    `json:"max_rewarded"`
@@ -29,6 +33,7 @@ type referralBody struct {
 	Friends           []struct {
 		Name     string `json:"name"`
 		Rewarded bool   `json:"rewarded"`
+		Pending  bool   `json:"pending"`
 	} `json:"friends"`
 	Redeemed *struct {
 		Code            string `json:"code"`
@@ -147,14 +152,15 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 		out.Redeemed.InviterName != "Alice Nguyen" || out.BonusTranslations != 100 {
 		t.Fatalf("redeem: %d %+v", status, out)
 	}
-	if e.bonus(alice) != 100 || e.bonus(bob) != 100 {
+	// The inviter's +100 waits until Bob really uses the app.
+	if e.bonus(alice) != 0 || e.bonus(bob) != 100 {
 		t.Fatalf("bonuses: alice %d bob %d", e.bonus(alice), e.bonus(bob))
 	}
 	// Retrying is harmless.
 	if status, out := e.redeem("dev:bob", "dev-bob", code); status != 200 || !out.Already || out.BonusTranslations != 100 {
 		t.Fatalf("retry: %d %+v", status, out)
 	}
-	if e.bonus(alice) != 100 || e.bonus(bob) != 100 {
+	if e.bonus(alice) != 0 || e.bonus(bob) != 100 {
 		t.Fatalf("retry granted again: alice %d bob %d", e.bonus(alice), e.bonus(bob))
 	}
 
@@ -209,11 +215,12 @@ func TestReferralCodeAndRedeem(t *testing.T) {
 	if status, out := e.redeem("dev:frank", "dev-bob", code); status != 409 || out.Error.Code != "device_used" {
 		t.Fatalf("device reused: %d %+v", status, out)
 	}
-	if e.bonus(alice) != 100 {
+	if e.bonus(alice) != 0 {
 		t.Fatalf("refused claims paid the inviter: %d", e.bonus(alice))
 	}
 
-	// The inviter's screen.
+	// The inviter's screen (Bob has watched enough by now: the reward is released).
+	e.active(bob)
 	if code := e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); code != 200 || ref.Joined != 1 || ref.Rewarded != 1 || ref.BonusEarned != 100 ||
 		ref.BonusTranslations != 100 || len(ref.Friends) != 1 || ref.Friends[0].Name != "Bob Tran" || !ref.Friends[0].Rewarded {
 		t.Fatalf("inviter view: %d %+v", code, ref)
@@ -250,8 +257,9 @@ func TestReferralCapAndConcurrency(t *testing.T) {
 			t.Fatalf("parallel claim %d: %d", i, s)
 		}
 	}
-	if e.bonus(gina) != 100 || e.bonus(alice) != 100 {
-		t.Fatalf("parallel claims: gina %d alice %d", e.bonus(gina), e.bonus(alice))
+	e.active(gina)
+	if _, _, err := e.st.ReleaseReferralRewards(ctx, &alice, time.Now(), 10); err != nil || e.bonus(gina) != 100 || e.bonus(alice) != 100 {
+		t.Fatalf("parallel claims: gina %d alice %d %v", e.bonus(gina), e.bonus(alice), err)
 	}
 
 	// Two new accounts claiming each other's codes at the same time never deadlock.
@@ -318,5 +326,112 @@ func TestNormalizeInviteCode(t *testing.T) {
 		if got := store.NormalizeInviteCode(in); got != want {
 			t.Errorf("NormalizeInviteCode(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// redeemFrom claims code from device at client IP ip (through a trusted proxy).
+func (e *env) redeemFrom(token, device, ip, code string) (int, redeemBody) {
+	e.t.Helper()
+	b, _ := json.Marshal(map[string]string{"code": code})
+	req, _ := http.NewRequest("POST", e.srv.URL+"/v1/referral/redeem", bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	if device != "" {
+		req.Header.Set("X-Device-Id", device)
+	}
+	req.Header.Set("CF-Connecting-IP", ip)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out redeemBody
+	raw, _ := io.ReadAll(resp.Body)
+	if len(raw) > 0 {
+		must(e.t, json.Unmarshal(raw, &out))
+	}
+	return resp.StatusCode, out
+}
+
+// active gives an account the activity that releases its inviter's reward.
+func (e *env) active(id uuid.UUID) {
+	e.t.Helper()
+	_, err := e.st.Pool.Exec(context.Background(), `INSERT INTO watch_days (user_id, day, watch_sec) VALUES ($1, current_date, $2)`,
+		id, store.ReferralActiveWatchSec)
+	must(e.t, err)
+}
+
+// Review #11: invite farming. Claims need an install id; the inviter's +100 waits until
+// the friend really uses the app; one inviter reward per IP per day and a daily cap.
+func TestReferralAntiAbuse(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	_, lo, _ := net.ParseCIDR("127.0.0.0/8")
+	e.api.Cfg.TrustedProxies = []*net.IPNet{lo}
+	alice := e.user("dev:alice", "Alice")
+	var ref referralBody
+	e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref)
+
+	// No install id: refused.
+	e.user("dev:nodev", "No Device")
+	if status, out := e.redeemFrom("dev:nodev", "", "10.0.0.9", ref.Code); status != 400 || out.Error.Code != "device_required" {
+		t.Fatalf("no device: %d %+v", status, out)
+	}
+
+	// The friend gets +100 at once; the inviter's is pending.
+	bob := e.user("dev:bob", "Bob")
+	status, out := e.redeemFrom("dev:bob", "dev-bob", "10.0.0.1", ref.Code)
+	if status != 200 || !out.Redeemed.InviterRewarded || e.bonus(bob) != 100 || e.bonus(alice) != 0 {
+		t.Fatalf("redeem: %d %+v bob %d alice %d", status, out, e.bonus(bob), e.bonus(alice))
+	}
+	if e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); ref.Pending != 1 || ref.Rewarded != 0 || len(ref.Friends) != 1 || !ref.Friends[0].Pending {
+		t.Fatalf("pending view: %+v", ref)
+	}
+	// Bob watches 10 minutes: the inviter's screen releases the reward.
+	e.active(bob)
+	if e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); ref.Pending != 0 || ref.Rewarded != 1 || ref.BonusTranslations != 100 ||
+		ref.Friends[0].Pending || !ref.Friends[0].Rewarded {
+		t.Fatalf("released view: %+v", ref)
+	}
+	if e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); e.bonus(alice) != 100 {
+		t.Fatalf("paid twice: %d", e.bonus(alice))
+	}
+
+	// A second friend from the same IP within a day: the friend's +100 only.
+	carol := e.user("dev:carol", "Carol")
+	if status, out := e.redeemFrom("dev:carol", "dev-carol", "10.0.0.1", ref.Code); status != 200 || out.Redeemed.InviterRewarded || e.bonus(carol) != 100 {
+		t.Fatalf("same IP: %d %+v", status, out)
+	}
+
+	// Daily cap per inviter (pending and paid count).
+	for i := range store.ReferralMaxPerDay + 1 {
+		tok := fmt.Sprintf("dev:f%02d", i)
+		id := e.user(tok, "Friend")
+		status, out := e.redeemFrom(tok, "dev-"+tok, fmt.Sprintf("10.1.0.%d", i+1), ref.Code)
+		rewarded := i < store.ReferralMaxPerDay-1 // Bob counts toward today's cap
+		if status != 200 || out.Redeemed.InviterRewarded != rewarded || e.bonus(id) != 100 {
+			t.Fatalf("friend %d: %d %+v", i, status, out)
+		}
+	}
+
+	// The hourly job pays friends who became active (saved words), and lets rewards
+	// of friends who never did expire.
+	f0, _ := e.st.UserIDByFirebaseUID(ctx, "dev:f00")
+	for _, w := range []string{"one", "two", "three"} {
+		_, err := e.st.Pool.Exec(ctx, `INSERT INTO user_words (user_id, lemma) VALUES ($1, $2)`, f0, w)
+		must(t, err)
+	}
+	_, err := e.st.Pool.Exec(ctx, `UPDATE referral_redemptions SET created_at = now() - interval '31 days'
+		WHERE invitee_id = (SELECT id FROM users WHERE firebase_uid = 'dev:f01')`)
+	must(t, err)
+	paid, expired, err := e.st.ReleaseReferralRewards(ctx, nil, time.Now(), 100)
+	if err != nil || paid != 1 || expired != 1 {
+		t.Fatalf("release job: paid %d expired %d %v", paid, expired, err)
+	}
+	if e.bonus(alice) != 200 {
+		t.Fatalf("alice after job: %d", e.bonus(alice))
+	}
+	if e.doOwn("GET", "/v1/referral", "dev:alice", nil, &ref); ref.Rewarded != 2 || ref.Pending != store.ReferralMaxPerDay-3 {
+		t.Fatalf("after job: %+v", ref)
 	}
 }
