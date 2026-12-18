@@ -14,6 +14,7 @@
 //
 // Usage: node sim-gate.mjs <baseUrl>   (safaridriver listening on :4444)
 import { Builder, By, Origin } from 'selenium-webdriver';
+import { Pointer } from 'selenium-webdriver/lib/input.js';
 import { PNG } from 'pngjs';
 import fs from 'node:fs';
 
@@ -77,12 +78,14 @@ function diffInBox(a, b, box, scale) {
 }
 
 async function run(driver, videoId) {
-  await driver.get(`${BASE}/`);
+  // Set the app's storage on a non-app page of the same origin, then load the app
+  // fresh (a hash-only navigation would not reload an already running app).
+  await driver.get(`${BASE}/data/catalog.json`);
   await driver.executeScript(`localStorage.clear();
     localStorage.setItem('flutter.onboarded', 'true');
     localStorage.setItem('flutter.native_lang', '"vi"');
     localStorage.setItem('flutter.topics', '["1","2","3"]');`);
-  await driver.get(`${BASE}/#/watch/${videoId}`);
+  await driver.get(`${BASE}/?v=${videoId}#/watch/${videoId}`);
   let ready = false;
   for (let i = 0; i < 60 && !ready; i++) {
     ready = await driver.executeScript(`const f = (() => {${HOST(videoId)}})(); return !!(f && f.contentWindow.player && f.contentWindow.player.getPlayerState);`).catch(() => false);
@@ -106,10 +109,16 @@ async function run(driver, videoId) {
     await driver.switchTo().frame(inner);
     try { return await driver.executeScript(SHOWN_UI); } finally { await driver.switchTo().defaultContent(); }
   };
+  // A real finger tap (iPhone Safari needs touch input to count as a user gesture).
   const tap = async (fx, fy) => {
     const b = await ytBox();
-    const x = Math.round(b.x + b.w * fx), y = Math.round(b.y + b.h * fy);
-    await driver.actions({ async: true }).move({ x, y, origin: Origin.VIEWPORT }).press().release().perform();
+    const vh = await driver.executeScript('return innerHeight;');
+    const x = Math.max(1, Math.min(b.vw - 2, Math.round(b.x + b.w * fx)));
+    const y = Math.max(1, Math.min(vh - 2, Math.round(b.y + b.h * fy)));
+    const finger = new Pointer('finger', Pointer.Type.TOUCH);
+    await driver.actions({ async: true })
+      .insert(finger, finger.move({ x, y, origin: Origin.VIEWPORT, duration: 0 }), finger.press(), finger.release())
+      .perform();
   };
 
   let shot = 0;
