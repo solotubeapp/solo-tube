@@ -1,0 +1,366 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+import '../../core/events.dart';
+import '../../data/repository.dart';
+import '../../models/models.dart';
+
+/// Index of the cue playing at [t] (binary search), or -1 before the first cue.
+/// Between two cues the previous one stays current so the subtitle band does not
+/// flicker during short pauses.
+int cueIndexAt(List<Cue> cues, double t) {
+  if (cues.isEmpty || t < cues.first.start) return -1;
+  var lo = 0, hi = cues.length - 1;
+  while (lo < hi) {
+    final mid = (lo + hi + 1) >> 1;
+    if (cues[mid].start <= t) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
+/// Learning-mode playback rules on top of the YouTube player: loop one sentence,
+/// pause after each sentence, previous/next sentence, resume after a word lookup.
+/// Pure logic, unit-tested without a player.
+class SentenceRules {
+  bool loop = false;
+  bool autoPause = false;
+  int _lastIndex = -1;
+  int? _pausedAt; // cue index we auto-paused after; playing again continues
+
+  /// Returns the action to take for a new position.
+  RuleAction onPosition(List<Cue> cues, double t, {required bool playing}) {
+    final i = cueIndexAt(cues, t);
+    if (!playing || i < 0) {
+      _lastIndex = i;
+      return const RuleAction.none();
+    }
+    final cue = cues[i];
+    // Loop: when the current sentence ends (or the next one starts), jump back.
+    if (loop && _lastIndex >= 0 && _lastIndex < cues.length) {
+      final looping = cues[_lastIndex];
+      if (t >= looping.end - 0.05 || i > _lastIndex) {
+        return RuleAction.seek(looping.start);
+      }
+    }
+    // Auto-pause: once per sentence, at its end.
+    if (autoPause && t >= cue.end - 0.08 && _pausedAt != i) {
+      _pausedAt = i;
+      _lastIndex = i;
+      return const RuleAction.pause();
+    }
+    if (autoPause && i > _lastIndex && _lastIndex >= 0 && _pausedAt != _lastIndex) {
+      // Skipped past the end between two ticks (long cue gap): pause at the boundary.
+      _pausedAt = _lastIndex;
+      final prev = _lastIndex;
+      _lastIndex = i;
+      return RuleAction.pauseAndSeek(cues[prev].end - 0.05);
+    }
+    _lastIndex = i;
+    return const RuleAction.none();
+  }
+
+  void resetAfterSeek() {
+    _lastIndex = -1;
+    _pausedAt = null;
+  }
+
+  /// Marks the loop anchor explicitly (when the user enables loop or jumps).
+  void anchor(int i) => _lastIndex = i;
+}
+
+class RuleAction {
+  const RuleAction.none() : kind = 0, to = 0;
+  const RuleAction.pause() : kind = 1, to = 0;
+  const RuleAction.seek(this.to) : kind = 2;
+  const RuleAction.pauseAndSeek(this.to) : kind = 3;
+  final int kind;
+  final double to;
+
+  bool get isNone => kind == 0;
+  bool get pauses => kind == 1 || kind == 3;
+  bool get seeks => kind == 2 || kind == 3;
+}
+
+/// State of one watch session, shared by the portrait and fullscreen layouts.
+class PlayerSession extends ChangeNotifier {
+  PlayerSession({required this.videoId, required this.repo, required this.events, required this.nativeLang, double startAt = 0, double rate = 1.0})
+    // ignore: prefer_initializing_formals
+    : _rate = rate {
+    controller = YoutubePlayerController(
+      params: const YoutubePlayerParams(
+        showControls: false,
+        showFullscreenButton: false,
+        enableCaption: false,
+        showVideoAnnotations: false,
+        strictRelatedVideos: true,
+        playsInline: true,
+        enableKeyboard: false,
+        pointerEvents: PointerEvents.none, // our own gesture layer sits on top
+        interfaceLanguage: 'en',
+      ),
+      key: videoId,
+    );
+    _resumeAt = startAt;
+    _sub = controller.videoStateStream.listen(_onVideoState);
+    _valueSub = controller.stream.listen(_onValue);
+    controller.cueVideoById(videoId: videoId, startSeconds: startAt > 5 ? startAt : null);
+    // Progress is saved every 30 s while playing, on pause and on close: at scale a
+    // timer that also fires while paused would be pure database write load.
+    _saveTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (playing) saveProgress();
+    });
+    _load();
+  }
+
+  final String videoId;
+  final SoloRepository repo;
+  final EventLogger events;
+  final String nativeLang;
+  late final YoutubePlayerController controller;
+
+  final rules = SentenceRules();
+  StreamSubscription<YoutubeVideoState>? _sub;
+  StreamSubscription<YoutubePlayerValue>? _valueSub;
+  Timer? _saveTimer;
+
+  VideoDetail? detail;
+  List<Cue> cues = const [];
+  Object? loadError;
+  bool subtitlesMissing = false;
+
+  /// Playback position, updated several times a second. Widgets that show it listen
+  /// to [positionListenable]; the session itself only notifies on coarser changes
+  /// (cue, play state, errors), so the screen doesn't rebuild on every tick.
+  final positionListenable = ValueNotifier<double>(0);
+  double get position => positionListenable.value;
+  set position(double v) => positionListenable.value = v;
+  double duration = 0;
+  bool _durationAsked = false;
+  bool _disposed = false;
+  double _watched = 0; // seconds actually watched, for watched_delta_sec
+  double _watchedSent = 0;
+  double _lastTick = -1;
+  double _savedAt = -1;
+  int index = -1;
+  bool playing = false;
+  bool ended = false;
+  bool _startLogged = false;
+  bool _endLogged = false;
+  double _rate;
+  double _resumeAt = 0;
+  YoutubeError? playerError;
+
+  double get rate => _rate;
+  Cue? get cue => index >= 0 && index < cues.length ? cues[index] : null;
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([
+        repo.video(videoId),
+        repo.subtitles(videoId, nativeLang).catchError((Object e) {
+          if (e is NotFoundException) {
+            subtitlesMissing = true;
+            return <Cue>[];
+          }
+          throw e;
+        }),
+      ]);
+      if (_disposed) return;
+      detail = results[0] as VideoDetail;
+      cues = results[1] as List<Cue>;
+      if (duration == 0) duration = detail!.card.durationSec.toDouble();
+      // Resume where the user left off, unless they already started watching.
+      if (_resumeAt == 0 && detail!.card.positionSec > 5 && !detail!.card.completed && !playing && position < 1) {
+        _resumeAt = detail!.card.positionSec;
+        unawaited(controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt));
+      }
+    } catch (e) {
+      if (_disposed) return;
+      loadError = e;
+    }
+    notifyListeners();
+  }
+
+  Future<void> retry() async {
+    loadError = null;
+    notifyListeners();
+    await _load();
+  }
+
+  void _onValue(YoutubePlayerValue v) {
+    final nowPlaying = v.playerState == PlayerState.playing;
+    if (v.error != YoutubeError.none && v.error != playerError) {
+      playerError = v.error;
+      notifyListeners();
+    }
+    if (v.playerState == PlayerState.ended && !ended) {
+      ended = true;
+      _logEnd();
+      saveProgress();
+    }
+    if (nowPlaying != playing) {
+      playing = nowPlaying;
+      if (!playing) unawaited(saveProgress());
+      if (playing) {
+        ended = false;
+        if (_rate != 1.0) controller.setPlaybackRate(_rate);
+        if (!_startLogged) {
+          _startLogged = true;
+          events.log('video_start', videoId: videoId, positionSec: position);
+        }
+      }
+      notifyListeners();
+    }
+  }
+
+  void _onVideoState(YoutubeVideoState s) {
+    final t = s.position.inMilliseconds / 1000;
+    if (playing && _lastTick >= 0) {
+      final dt = t - _lastTick;
+      if (dt > 0 && dt < 2) _watched += dt; // ignore seeks
+    }
+    _lastTick = t;
+    position = t;
+    if (duration == 0 && !_durationAsked) {
+      _durationAsked = true;
+      controller.duration.then((d) {
+        if (d > 0) {
+          duration = d;
+        } else {
+          _durationAsked = false; // not known yet; ask again on a later tick
+        }
+      }).ignore();
+    }
+    final action = rules.onPosition(cues, t, playing: playing);
+    if (!action.isNone) {
+      if (action.pauses) controller.pauseVideo();
+      if (action.seeks) controller.seekTo(seconds: action.to, allowSeekAhead: true);
+    }
+    final i = cueIndexAt(cues, t);
+    if (duration > 0 && t >= duration * 0.9) _logEnd();
+    if (i != index) {
+      index = i;
+      notifyListeners();
+    }
+  }
+
+  void _logEnd() {
+    if (_endLogged) return;
+    _endLogged = true;
+    events.log('video_end', videoId: videoId, positionSec: position);
+  }
+
+  // Controls -----------------------------------------------------------------
+
+  Future<void> togglePlay() async {
+    if (playing) {
+      await controller.pauseVideo();
+    } else {
+      if (ended) await controller.seekTo(seconds: 0, allowSeekAhead: true);
+      await controller.playVideo();
+    }
+  }
+
+  Future<void> seekTo(double t) async {
+    final to = t.clamp(0, duration > 0 ? duration - 0.5 : t).toDouble();
+    rules.resetAfterSeek();
+    position = to;
+    index = cueIndexAt(cues, to);
+    rules.anchor(index);
+    notifyListeners();
+    await controller.seekTo(seconds: to, allowSeekAhead: true);
+  }
+
+  Future<void> seekBy(double delta) => seekTo(position + delta);
+
+  Future<void> previousSentence() async {
+    if (cues.isEmpty) return seekBy(-5);
+    // Restart the current sentence if we are more than 1.5 s into it.
+    final i = index < 0 ? 0 : index;
+    final target = (position - cues[i].start > 1.5 || i == 0) ? i : i - 1;
+    await seekTo(cues[target].start);
+    if (!playing) await controller.playVideo();
+  }
+
+  Future<void> nextSentence() async {
+    if (cues.isEmpty) return seekBy(5);
+    final i = index + 1;
+    if (i >= cues.length) return;
+    await seekTo(cues[i].start);
+    if (!playing) await controller.playVideo();
+  }
+
+  Future<void> replaySentence(int i) async {
+    if (i < 0 || i >= cues.length) return;
+    await seekTo(cues[i].start);
+    await controller.playVideo();
+  }
+
+  Future<void> setRate(double r) async {
+    _rate = r;
+    notifyListeners();
+    await controller.setPlaybackRate(r);
+  }
+
+  void setLoop(bool v) {
+    rules.loop = v;
+    rules.anchor(index);
+    notifyListeners();
+  }
+
+  void setAutoPause(bool v) {
+    rules.autoPause = v;
+    notifyListeners();
+  }
+
+  bool _wasPlaying = false;
+
+  /// Pause for a word lookup; [endLookup] resumes only if the video was playing.
+  Future<void> beginLookup() async {
+    _wasPlaying = playing;
+    if (playing) await controller.pauseVideo();
+  }
+
+  Future<void> endLookup() async {
+    if (!_wasPlaying) return;
+    _wasPlaying = false;
+    await controller.seekTo(seconds: (position - 1).clamp(0, double.infinity).toDouble(), allowSeekAhead: true);
+    await controller.playVideo();
+  }
+
+  Future<void> saveProgress() async {
+    if (position < 3 || (position - _savedAt).abs() < 1) return;
+    final dur = duration > 0 ? duration.round() : (detail?.card.durationSec ?? 0);
+    final delta = (_watched - _watchedSent).clamp(0.0, 600.0).toDouble();
+    final at = position;
+    try {
+      await repo.saveProgress(videoId, at, dur, watchedDelta: delta);
+      _savedAt = at;
+      _watchedSent += delta;
+    } catch (_) {}
+  }
+
+  @override
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _saveTimer?.cancel();
+    unawaited(saveProgress());
+    _sub?.cancel();
+    _valueSub?.cancel();
+    unawaited(controller.close());
+    positionListenable.dispose();
+    super.dispose();
+  }
+}

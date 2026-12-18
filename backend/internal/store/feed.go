@@ -63,6 +63,8 @@ type Candidate struct {
 // Candidate sources (plan "Thuật toán feed"): topic match at level, followed channels,
 // nearest by interest vector, plus a slice of exploration.
 func (s *Store) ForYouCandidates(ctx context.Context, user uuid.UUID, level, band float32, limit int) ([]Candidate, error) {
+	// Each source is a small index-backed scan; features are computed only for the
+	// union, so the cost does not grow with the size of the catalog.
 	rows, err := s.Pool.Query(ctx, `
 		WITH ut AS (SELECT topic_id, weight FROM user_topics WHERE user_id = $1),
 		     me AS (SELECT interest FROM users WHERE id = $1),
@@ -71,18 +73,40 @@ func (s *Store) ForYouCandidates(ctx context.Context, user uuid.UUID, level, ban
 		         WHERE f.user_id = $1 AND f.type = 'block_channel'),
 		     excluded AS (
 		         SELECT video_id FROM watch_progress WHERE user_id = $1 AND completed
-		         UNION SELECT video_id FROM video_feedback WHERE user_id = $1 AND type = 'not_interested')
+		         UNION SELECT video_id FROM video_feedback WHERE user_id = $1 AND type = 'not_interested'),
+		     pool AS (
+		         -- topic match: the strongest videos of each of the user's topics
+		         SELECT t.video_id AS id FROM ut, LATERAL (
+		             SELECT vt.video_id FROM video_topics vt JOIN videos v ON v.id = vt.video_id
+		             WHERE vt.topic_id = ut.topic_id AND v.status = 'ready'
+		               AND v.level BETWEEN $2::real - $4::real AND $2::real + $4::real
+		             ORDER BY vt.weight DESC, v.ready_at DESC LIMIT $3 / 4) t
+		         UNION
+		         -- nearest to the interest vector (HNSW)
+		         (SELECT v.id FROM videos v, me
+		          WHERE me.interest IS NOT NULL AND v.status = 'ready' AND v.embedding IS NOT NULL
+		          ORDER BY v.embedding <=> me.interest LIMIT $3 / 2)
+		         UNION
+		         -- followed channels, newest first
+		         (SELECT v.id FROM follows f JOIN videos v ON v.channel_id = f.channel_id AND v.status = 'ready'
+		          WHERE f.user_id = $1 ORDER BY v.published_at DESC LIMIT $3 / 3)
+		         UNION
+		         -- trending in the app
+		         (SELECT t.video_id FROM trending_scores t ORDER BY t.score DESC LIMIT $3 / 3)
+		         UNION
+		         -- fresh catalog (also the cold start when nothing else matches)
+		         (SELECT v.id FROM videos v WHERE v.status = 'ready'
+		            AND v.level BETWEEN $2::real - $4::real AND $2::real + $4::real
+		          ORDER BY v.ready_at DESC LIMIT $3 / 2))
 		SELECT v.id, v.channel_id, COALESCE(v.level, 5), v.popularity, v.published_at,
 		       COALESCE((SELECT sum(vt.weight * ut.weight) FROM video_topics vt JOIN ut USING (topic_id) WHERE vt.video_id = v.id), 0)::real,
 		       COALESCE((SELECT 1 - (v.embedding <=> me.interest) FROM me WHERE me.interest IS NOT NULL AND v.embedding IS NOT NULL), 0)::real,
 		       EXISTS (SELECT 1 FROM follows f WHERE f.user_id = $1 AND f.channel_id = v.channel_id)
-		FROM videos v
+		FROM pool JOIN videos v ON v.id = pool.id
 		WHERE v.status = 'ready'
 		  AND v.level BETWEEN $2::real - $4::real AND $2::real + $4::real
 		  AND v.id NOT IN (SELECT video_id FROM excluded)
-		  AND v.channel_id NOT IN (SELECT channel_id FROM blocked)
-		ORDER BY v.ready_at DESC
-		LIMIT $3`, user, level, limit, band)
+		  AND v.channel_id NOT IN (SELECT channel_id FROM blocked)`, user, level, limit, band)
 	if err != nil {
 		return nil, err
 	}
@@ -157,9 +181,9 @@ func (s *Store) RecomputeTrending(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, `
 			CREATE TEMP TABLE tmp_trend ON COMMIT DROP AS
 			SELECT e.video_id,
-			       (count(*) FILTER (WHERE e.event_type = 'video_end') * 3
+			       (count(DISTINCT e.user_id) FILTER (WHERE e.event_type = 'video_end') * 3
 			        + count(DISTINCT e.user_id) FILTER (WHERE e.event_type = 'word_lookup') * 2
-			        + count(*) FILTER (WHERE e.event_type IN ('save_word', 'save_video')) * 2
+			        + count(DISTINCT e.user_id) FILTER (WHERE e.event_type IN ('save_word', 'save_video')) * 2
 			        + count(DISTINCT COALESCE(e.user_id::text, e.anon_id)) FILTER (WHERE e.event_type = 'play_start'))
 			       / power(extract(epoch FROM now() - min(v.ready_at)) / 3600 + 2, 1.5) AS score
 			FROM events e JOIN videos v ON v.id = e.video_id AND v.status = 'ready'

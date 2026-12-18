@@ -3,11 +3,13 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pgvector/pgvector-go"
 )
 
@@ -253,11 +255,61 @@ func (s *Store) GetTranscript(ctx context.Context, videoID string) (Transcript, 
 	return t, notFound(err)
 }
 
-// ClaimForProcessing moves a transcribed video into 'processing' (idempotency guard for the worker).
-func (s *Store) ClaimForProcessing(ctx context.Context, id string) (bool, error) {
-	tag, err := s.Pool.Exec(ctx, `UPDATE videos SET status = 'processing', updated_at = now()
-		WHERE id = $1 AND status IN ('transcribed', 'processing', 'needs_review', 'failed', 'ready')`, id)
-	return tag.RowsAffected() == 1, err
+// ClaimForProcessing takes the processing lease of a video. A video that is not yet
+// ready moves to 'processing'; a ready video stays ready (and visible) while it is
+// reprocessed, and its new tracks replace the old ones only on success (see
+// PublishProcessed). wasReady reports which case applies.
+func (s *Store) ClaimForProcessing(ctx context.Context, id string, lease time.Duration) (claimed, wasReady bool, err error) {
+	err = s.Pool.QueryRow(ctx, `
+		UPDATE videos SET
+			status = CASE WHEN status = 'ready' THEN status ELSE 'processing' END,
+			process_lease_until = now() + $2::interval, updated_at = now()
+		WHERE id = $1 AND status IN ('transcribed', 'processing', 'needs_review', 'failed', 'ready')
+		  AND (process_lease_until IS NULL OR process_lease_until < now())
+		RETURNING status = 'ready'`, id, fmt.Sprintf("%d seconds", int(lease.Seconds()))).Scan(&wasReady)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, wasReady, err
+}
+
+// ReleaseProcessLease ends a processing run's lease.
+func (s *Store) ReleaseProcessLease(ctx context.Context, id string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE videos SET process_lease_until = NULL WHERE id = $1`, id)
+	return err
+}
+
+// MarkProcessFailed records a failed processing run. A video that is already ready
+// keeps serving its previous subtitles.
+func (s *Store) MarkProcessFailed(ctx context.Context, id, reason string) error {
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE videos SET status = CASE WHEN status = 'ready' THEN status ELSE 'failed' END,
+		       status_reason = $2, process_lease_until = NULL, updated_at = now()
+		WHERE id = $1`, id, reason)
+	return err
+}
+
+// PublishProcessed stores the result of a processing run in one transaction: the
+// tracks, the analysis and the new video status. Readers see either the old version
+// or the new one, never a half-written mix.
+func (s *Store) PublishProcessed(ctx context.Context, videoID string, tracks []Track, a VideoAnalysis, status, reason string) error {
+	return s.Tx(ctx, func(tx pgx.Tx) error {
+		for _, t := range tracks {
+			if err := saveTrack(ctx, tx, t); err != nil {
+				return err
+			}
+		}
+		if err := saveAnalysis(ctx, tx, videoID, a); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE videos SET status = $2, status_reason = $3, lease_owner = NULL, lease_expires_at = NULL,
+			       process_lease_until = NULL,
+			       ready_at = CASE WHEN $2 = 'ready' THEN COALESCE(ready_at, now()) ELSE ready_at END,
+			       updated_at = now()
+			WHERE id = $1`, videoID, status, reason)
+		return err
+	})
 }
 
 // Track is one subtitle track.
@@ -278,10 +330,18 @@ type Track struct {
 
 // SaveTrack upserts a subtitle track, bumping its revision.
 func (s *Store) SaveTrack(ctx context.Context, t Track) error {
+	return saveTrack(ctx, s.Pool, t)
+}
+
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func saveTrack(ctx context.Context, db execer, t Track) error {
 	if t.QAIssues == nil {
 		t.QAIssues = json.RawMessage(`[]`)
 	}
-	_, err := s.Pool.Exec(ctx, `
+	_, err := db.Exec(ctx, `
 		INSERT INTO subtitle_tracks (video_id, lang, kind, source, model_version, cues, cue_count, qa_score, qa_issues, status)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (video_id, lang) DO UPDATE SET kind = EXCLUDED.kind, source = EXCLUDED.source,
@@ -323,50 +383,52 @@ type VideoAnalysis struct {
 
 // SaveAnalysis stores level, topics, tags and embedding in one transaction.
 func (s *Store) SaveAnalysis(ctx context.Context, videoID string, a VideoAnalysis) error {
+	return s.Tx(ctx, func(tx pgx.Tx) error { return saveAnalysis(ctx, tx, videoID, a) })
+}
+
+func saveAnalysis(ctx context.Context, tx pgx.Tx, videoID string, a VideoAnalysis) error {
 	feat, err := json.Marshal(a.Features)
 	if err != nil {
 		return err
 	}
-	return s.Tx(ctx, func(tx pgx.Tx) error {
-		var emb any
-		if len(a.Embedding) > 0 {
-			emb = pgvector.NewVector(a.Embedding)
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE videos SET level = $2, cefr = $3, words_per_minute = $4, features = $5,
-			       embedding = COALESCE($6, embedding), updated_at = now()
-			WHERE id = $1`, videoID, a.Level, a.CEFR, a.WPM, feat, emb); err != nil {
+	var emb any
+	if len(a.Embedding) > 0 {
+		emb = pgvector.NewVector(a.Embedding)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE videos SET level = $2, cefr = $3, words_per_minute = $4, features = $5,
+		       embedding = COALESCE($6, embedding), updated_at = now()
+		WHERE id = $1`, videoID, a.Level, a.CEFR, a.WPM, feat, emb); err != nil {
+		return err
+	}
+	if len(a.Topics) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM video_topics WHERE video_id = $1`, videoID); err != nil {
 			return err
 		}
-		if len(a.Topics) > 0 {
-			if _, err := tx.Exec(ctx, `DELETE FROM video_topics WHERE video_id = $1`, videoID); err != nil {
+		for t, w := range a.Topics {
+			if _, err := tx.Exec(ctx, `INSERT INTO video_topics (video_id, topic_id, weight) VALUES ($1, $2, $3)`, videoID, t, w); err != nil {
 				return err
 			}
-			for t, w := range a.Topics {
-				if _, err := tx.Exec(ctx, `INSERT INTO video_topics (video_id, topic_id, weight) VALUES ($1, $2, $3)`, videoID, t, w); err != nil {
-					return err
-				}
-			}
 		}
-		if len(a.Tags) > 0 {
-			if _, err := tx.Exec(ctx, `DELETE FROM video_tags WHERE video_id = $1`, videoID); err != nil {
+	}
+	if len(a.Tags) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM video_tags WHERE video_id = $1`, videoID); err != nil {
+			return err
+		}
+		for slug, w := range a.Tags {
+			var tagID int
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO tags (slug, name) VALUES ($1, $2)
+				ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug RETURNING id`, slug, slug).Scan(&tagID); err != nil {
 				return err
 			}
-			for slug, w := range a.Tags {
-				var tagID int
-				if err := tx.QueryRow(ctx, `
-					INSERT INTO tags (slug, name) VALUES ($1, $2)
-					ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug RETURNING id`, slug, slug).Scan(&tagID); err != nil {
-					return err
-				}
-				if _, err := tx.Exec(ctx, `INSERT INTO video_tags (video_id, tag_id, weight) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-					videoID, tagID, w); err != nil {
-					return err
-				}
+			if _, err := tx.Exec(ctx, `INSERT INTO video_tags (video_id, tag_id, weight) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				videoID, tagID, w); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // VideoForPipeline is the subset of video+channel data the pipeline needs.

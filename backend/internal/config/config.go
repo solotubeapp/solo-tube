@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -44,12 +45,16 @@ type Config struct {
 
 	PublicCacheMaxAge time.Duration // Cache-Control max-age for public JSON (subtitles, dictionary)
 	CORSOrigins       []string
+	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
+	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
+	// per-IP rate limits cannot be dodged by setting a header.
+	TrustedProxies []*net.IPNet
 }
 
 // Load reads the configuration from the environment and validates required values.
 func Load() (Config, error) {
 	c := Config{
-		Env:               get("APP_ENV", "dev"),
+		Env:               get("APP_ENV", "prod"), // fail safe: dev features need an explicit APP_ENV=dev
 		HTTPAddr:          get("HTTP_ADDR", ":8080"),
 		DatabaseURL:       get("DATABASE_URL", "postgres://solotube:solotube@localhost:5432/solotube?sslmode=disable"),
 		RedisURL:          get("REDIS_URL", "redis://localhost:6379/0"),
@@ -71,6 +76,13 @@ func Load() (Config, error) {
 		MailFrom:          get("MAIL_FROM", "Solo Tube <no-reply@watchsolotube.com>"),
 		PublicCacheMaxAge: getDuration("PUBLIC_CACHE_MAX_AGE", 10*time.Minute),
 		CORSOrigins:       getList("CORS_ORIGINS", nil),
+	}
+	for _, cidr := range getList("TRUSTED_PROXY_CIDRS", nil) {
+		_, n, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return c, fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", err)
+		}
+		c.TrustedProxies = append(c.TrustedProxies, n)
 	}
 	if c.Env != "dev" && c.AuthDevBypass {
 		return c, fmt.Errorf("AUTH_DEV_BYPASS is only allowed when APP_ENV=dev")

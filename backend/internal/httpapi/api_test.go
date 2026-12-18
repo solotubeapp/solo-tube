@@ -47,6 +47,7 @@ type env struct {
 	t   *testing.T
 	srv *httptest.Server
 	st  *store.Store
+	rdb *redis.Client
 }
 
 func setup(t *testing.T) *env {
@@ -80,11 +81,11 @@ func setup(t *testing.T) *env {
 	s := &Server{
 		Cfg: config.Config{Env: "dev", PublicCacheMaxAge: 10 * time.Minute, EdgeToken: "edge-secret"}, Store: st, Redis: rdb,
 		Verifier: auth.DevVerifier{}, Log: log, Feed: &feed.Service{Store: st, Redis: rdb},
-		Dict: &dict.Service{Store: st, LLM: noLLM{}, Model: "fake"},
+		Dict: &dict.Service{Store: st, LLM: noLLM{}, Model: "fake", Redis: rdb},
 	}
 	srv := httptest.NewServer(s.Router())
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, st: st}
+	return &env{t: t, srv: srv, st: st, rdb: rdb}
 }
 
 func seed(t *testing.T, st *store.Store) {
@@ -234,7 +235,7 @@ func TestAPIFlow(t *testing.T) {
 		t.Fatalf("unknown setting accepted: %d", code)
 	}
 
-	ev := map[string]any{"events": []map[string]any{{
+	ev := map[string]any{"batch_id": "0190a3c4-0000-7000-8000-000000000001", "events": []map[string]any{{
 		"event_id": "01a2895a-a1de-73b9-89f0-8cfd6fef56a5", "type": "video_start", "video_id": "vid00000001",
 		"client_ts": time.Now().UTC().Format(time.RFC3339)}}}
 	var acc map[string]int

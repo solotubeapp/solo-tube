@@ -1,0 +1,333 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/events.dart';
+import '../../core/providers.dart';
+import '../../data/repository.dart';
+import '../../models/models.dart';
+import '../../theme/colors.dart';
+import '../../widgets/common.dart';
+import '../auth/guest_prompt.dart';
+import 'pronouncer.dart';
+
+final _lookupProvider = FutureProvider.autoDispose.family<DictEntry, (String, String)>((ref, key) {
+  return ref.read(repositoryProvider).lookup(key.$1, key.$2);
+});
+
+/// Bottom sheet for a tapped word: IPA, pronunciation tip, US/UK/slow audio,
+/// meaning in the native language, the sentence from the video, Save word.
+class WordSheet extends ConsumerStatefulWidget {
+  const WordSheet({super.key, required this.word, required this.sentence, required this.videoId, required this.at, this.onReplay});
+  final String word, sentence, videoId;
+  final double at;
+  final VoidCallback? onReplay;
+
+  @override
+  ConsumerState<WordSheet> createState() => _WordSheetState();
+}
+
+class _WordSheetState extends ConsumerState<WordSheet> {
+  Voice _voice = Voice.us;
+  late final Pronouncer _pronouncer;
+
+  @override
+  void initState() {
+    super.initState();
+    _pronouncer = ref.read(pronouncerProvider);
+    ref.read(eventsProvider).log('word_lookup', videoId: widget.videoId, positionSec: widget.at, props: {'word': widget.word.toLowerCase()});
+  }
+
+  @override
+  void dispose() {
+    _pronouncer.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = ref.watch(profileProvider.select((p) => p.nativeLang));
+    final entry = ref.watch(_lookupProvider((widget.word, lang)));
+    final mq = MediaQuery.of(context);
+    return Container(
+      constraints: BoxConstraints(maxHeight: mq.size.height * 0.62),
+      decoration: const BoxDecoration(
+        color: StColors.sheet,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: StColors.border)),
+      ),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 10, 20, 24 + mq.padding.bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 5,
+                decoration: BoxDecoration(color: const Color(0xFF5A5A5A), borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            entry.when(
+              data: (e) => _content(e),
+              loading: () => _header(null, loading: true),
+              error: (err, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _header(null),
+                  const SizedBox(height: 16),
+                  Text(_errorText(err), style: const TextStyle(fontSize: 14, color: StColors.muted)),
+                  if (_retryable(err))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: SecondaryButton(label: 'Try again', onPressed: () => ref.invalidate(_lookupProvider((widget.word, lang)))),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static int? _status(Object err) => err is DioException ? err.response?.statusCode : null;
+
+  static String _errorText(Object err) {
+    if (err is NotFoundException) return 'No dictionary entry for this word yet.';
+    return switch (_status(err)) {
+      400 => 'This isn\'t a dictionary word.',
+      429 => 'Too many new words looked up today. Try again later.',
+      _ => "Couldn't load the meaning. Check your connection.",
+    };
+  }
+
+  static bool _retryable(Object err) => err is! NotFoundException && _status(err) != 400 && _status(err) != 429;
+
+  Widget _header(DictEntry? e, {bool loading = false}) {
+    final ipa = e == null ? '' : (_voice == Voice.uk && e.ipaUk.isNotEmpty ? e.ipaUk : e.ipaUs);
+    final sub = [if (ipa.isNotEmpty) ipa, if (e != null && e.pos.isNotEmpty) e.pos].join(' · ');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                e?.lemma.isNotEmpty == true ? e!.lemma : widget.word,
+                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: StColors.text),
+              ),
+              if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: const TextStyle(fontSize: 15, color: StColors.muted))],
+              if (loading) ...[
+                const SizedBox(height: 12),
+                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: StColors.muted)),
+              ],
+            ],
+          ),
+        ),
+        Transform.translate(
+          offset: const Offset(10, -4),
+          child: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded, color: StColors.muted),
+            tooltip: 'Close and resume video',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _content(DictEntry e) {
+    final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(e),
+        if (e.tip.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.lightbulb_outline_rounded, size: 16, color: StColors.muted),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(e.tip, style: const TextStyle(fontSize: 13, height: 1.4, color: StColors.muted)),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            for (final v in Voice.values) ...[
+              _VoiceChip(
+                label: switch (v) {
+                  Voice.us => 'US',
+                  Voice.uk => 'UK',
+                  Voice.slow => 'Slow',
+                },
+                selected: _voice == v,
+                onTap: () {
+                  setState(() => _voice = v);
+                  ref.read(pronouncerProvider).speak(e.lemma.isNotEmpty ? e.lemma : widget.word, v);
+                },
+              ),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(color: StColors.surface, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'TIẾNG VIỆT',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.muted, letterSpacing: 0.4),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                e.meaning,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: StColors.gold, height: 1.35),
+              ),
+              if (e.definition.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(e.definition, style: const TextStyle(fontSize: 14, color: StColors.text2, height: 1.5)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: StColors.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'IN THIS VIDEO · ${formatDuration(widget.at)}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.muted),
+                    ),
+                    const SizedBox(height: 4),
+                    _sentence(),
+                  ],
+                ),
+              ),
+              if (widget.onReplay != null) ...[
+                const SizedBox(width: 12),
+                Material(
+                  color: StColors.raised,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onReplay!();
+                    },
+                    icon: const Icon(Icons.replay_rounded, color: StColors.text),
+                    tooltip: 'Replay this sentence',
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 52,
+          child: FilledButton.icon(
+            onPressed: () async {
+              HapticFeedback.mediumImpact();
+              final wasSaved = saved;
+              await ref
+                  .read(savedWordsProvider.notifier)
+                  .toggle(SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()));
+              ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
+              if (!wasSaved && mounted) await showGuestPrompt(context, ref);
+            },
+            icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
+            label: Text(saved ? 'Saved' : 'Save word'),
+            style: FilledButton.styleFrom(
+              backgroundColor: saved ? StColors.raised2 : StColors.text,
+              foregroundColor: saved ? StColors.green : StColors.bg,
+              side: const BorderSide(color: StColors.text),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sentence() {
+    final s = widget.sentence;
+    final i = s.toLowerCase().indexOf(widget.word.toLowerCase());
+    const base = TextStyle(fontSize: 14, height: 1.45, color: StColors.text);
+    if (i < 0) return Text(s, style: base);
+    return Text.rich(
+      TextSpan(
+        style: base,
+        children: [
+          TextSpan(text: s.substring(0, i)),
+          TextSpan(
+            text: s.substring(i, i + widget.word.length),
+            style: const TextStyle(fontWeight: FontWeight.w700, color: StColors.green),
+          ),
+          TextSpan(text: s.substring(i + widget.word.length)),
+        ],
+      ),
+    );
+  }
+}
+
+class _VoiceChip extends StatelessWidget {
+  const _VoiceChip({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Play $label pronunciation',
+    child: Material(
+      color: selected ? StColors.raised2 : StColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: selected ? StColors.text : StColors.border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.volume_up_rounded, size: 16, color: selected ? StColors.green : StColors.text2),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: selected ? StColors.green : StColors.text2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}

@@ -62,14 +62,16 @@ type Video struct {
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
-	q.Set("key", c.Key)
+	// The key goes in a header, never the URL: transport errors (*url.Error) print the
+	// full URL and would leak it into logs.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}
+	req.Header.Set("X-Goog-Api-Key", c.Key)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("youtube %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))

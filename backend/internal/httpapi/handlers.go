@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/solotubeapp/solo-tube/backend/internal/auth"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
+	"github.com/solotubeapp/solo-tube/backend/internal/feed"
 	"github.com/solotubeapp/solo-tube/backend/internal/segment"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/stt"
@@ -326,7 +328,7 @@ func (s *Server) getFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		if err.Error() == "bad cursor" {
+		if errors.Is(err, feed.ErrBadCursor) {
 			writeErr(w, http.StatusBadRequest, "bad_cursor", "invalid cursor")
 			return
 		}
@@ -513,8 +515,10 @@ func (s *Server) lookupWord(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_lang", "unsupported language")
 		return
 	}
-	e, err := s.Dict.Lookup(r.Context(), word, lang)
+	e, err := s.Dict.Lookup(r.Context(), word, lang, caller(r).ID.String())
 	switch {
+	case errors.Is(err, dict.ErrBudget):
+		writeErr(w, http.StatusTooManyRequests, "lookup_limit", "too many new words today, try again later")
 	case errors.Is(err, dict.ErrNotAWord):
 		writeErr(w, http.StatusBadRequest, "not_a_word", "not a dictionary word")
 	case errors.Is(err, store.ErrNotFound):
@@ -548,7 +552,8 @@ const maxEventsPerBatch = 200
 
 func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Events []eventIn `json:"events"`
+		BatchID uuid.UUID `json:"batch_id"`
+		Events  []eventIn `json:"events"`
 	}
 	if !decode(w, r, 512<<10, &b) {
 		return
@@ -561,23 +566,13 @@ func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 	uid := c.ID
 	evs := make([]store.Event, 0, len(b.Events))
 	rejected := 0
-	// Deduplicate retried batches: each event id is accepted once (48 h window).
-	pipe := s.Redis.Pipeline()
-	cmds := make([]interface{ Val() bool }, len(b.Events))
-	for i, e := range b.Events {
-		cmds[i] = pipe.SetNX(r.Context(), "ev:"+e.EventID.String(), 1, 48*time.Hour)
-	}
-	_, redisErr := pipe.Exec(r.Context())
-	for i, e := range b.Events {
+	for _, e := range b.Events {
 		if e.EventID == uuid.Nil || !reEventType.MatchString(e.Type) || len(e.Props) > 4<<10 ||
 			(e.VideoID != nil && !reVideoID.MatchString(*e.VideoID)) ||
 			(e.ChannelID != nil && !reChannelID.MatchString(*e.ChannelID)) ||
 			(e.Surface != nil && len(*e.Surface) > 32) {
 			rejected++
 			continue
-		}
-		if redisErr == nil && !cmds[i].Val() {
-			continue // duplicate
 		}
 		if e.ClientTS != nil && (e.ClientTS.After(time.Now().Add(24*time.Hour)) || e.ClientTS.Before(time.Now().Add(-30*24*time.Hour))) {
 			e.ClientTS = nil // clock is off; keep the event, drop the bogus time
@@ -588,15 +583,26 @@ func (s *Server) postEvents(w http.ResponseWriter, r *http.Request) {
 			ClientTS: e.ClientTS, Platform: c.Platform, AppVersion: c.Version, Props: e.Props,
 		})
 	}
+	if len(evs) == 0 {
+		writeJSON(w, http.StatusOK, map[string]int64{"accepted": 0, "rejected": int64(rejected)})
+		return
+	}
+	// The app resends a failed batch unchanged with the same batch id, so one key per
+	// batch (not per event) is enough to drop retries; it keeps Redis small at scale.
+	// If Redis is down the batch is accepted (a rare duplicate beats lost data).
+	dedupeKey := ""
+	if b.BatchID != uuid.Nil {
+		dedupeKey = "evb:" + uid.String() + ":" + b.BatchID.String()
+		fresh, err := s.Redis.SetNX(r.Context(), dedupeKey, 1, 24*time.Hour).Result()
+		if err == nil && !fresh {
+			writeJSON(w, http.StatusOK, map[string]int64{"accepted": 0, "rejected": int64(rejected)}) // already stored
+			return
+		}
+	}
 	n, err := s.Store.InsertEvents(r.Context(), evs)
 	if err != nil {
-		// Let the app retry the batch: drop the dedupe keys we just set.
-		keys := make([]string, 0, len(evs))
-		for _, e := range evs {
-			keys = append(keys, "ev:"+e.EventID.String())
-		}
-		if len(keys) > 0 {
-			s.Redis.Del(r.Context(), keys...)
+		if dedupeKey != "" {
+			s.Redis.Del(context.WithoutCancel(r.Context()), dedupeKey) // let the app retry the batch
 		}
 		s.internal(w, r, err)
 		return

@@ -62,6 +62,27 @@ type classifyOut struct {
 	Why   string  `json:"why"`
 }
 
+var (
+	weightedSchema = map[string]any{
+		"type": "ARRAY",
+		"items": map[string]any{
+			"type":       "OBJECT",
+			"properties": map[string]any{"slug": map[string]any{"type": "STRING"}, "weight": map[string]any{"type": "NUMBER"}},
+			"required":   []string{"slug", "weight"},
+		},
+	}
+	classifySchema = map[string]any{
+		"type": "OBJECT",
+		"properties": map[string]any{
+			"topics": weightedSchema,
+			"tags":   weightedSchema,
+			"level":  map[string]any{"type": "NUMBER"},
+			"why":    map[string]any{"type": "STRING"},
+		},
+		"required": []string{"topics", "tags", "level", "why"},
+	}
+)
+
 // Analyze computes topics, tags, difficulty and the content embedding for a video.
 func (p *Pipeline) Analyze(ctx context.Context, v store.VideoForPipeline, cues []segment.Cue) (store.VideoAnalysis, llm.Usage, error) {
 	var usage llm.Usage
@@ -75,7 +96,7 @@ func (p *Pipeline) Analyze(ctx context.Context, v store.VideoForPipeline, cues [
 		v.Title, v.ChannelTitle, desc, st.WordsPerMinute, sample)
 	resp, err := p.LLM.Generate(ctx, llm.Request{
 		Model: p.Cfg.ClassifyModel, System: strings.ReplaceAll(classifySystem, "{{TAGS}}", strings.Join(Tags, ", ")),
-		Prompt: prompt, JSON: true, MaxTokens: 2048,
+		Prompt: prompt, JSON: true, Schema: classifySchema, MaxTokens: 2048,
 	})
 	if err != nil {
 		return store.VideoAnalysis{}, usage, fmt.Errorf("classify: %w", err)

@@ -20,12 +20,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/app"
+	"github.com/solotubeapp/solo-tube/backend/internal/segment"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/stt"
 	"github.com/solotubeapp/solo-tube/backend/internal/youtube"
@@ -61,6 +63,8 @@ func main() {
 		err = d.Pipeline.ProcessVideo(ctx, args[0])
 	case "status":
 		err = status(ctx, d)
+	case "export-static":
+		err = exportStatic(ctx, d, args)
 	default:
 		usage()
 	}
@@ -70,7 +74,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR")
 	os.Exit(2)
 }
 
@@ -268,4 +272,80 @@ func status(ctx context.Context, d *app.Deps) error {
 		fmt.Printf("%-14s %d\n", r.Status, r.Count)
 	}
 	return nil
+}
+
+// exportStatic writes a read-only snapshot (catalog, merged subtitles, dictionary) for
+// the web preview, which runs without a backend.
+func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
+	fs := flag.NewFlagSet("export-static", flag.ExitOnError)
+	out := fs.String("out", "", "output directory")
+	lang := fs.String("lang", "vi", "native language")
+	_ = fs.Parse(args)
+	if *out == "" {
+		usage()
+	}
+	if err := os.MkdirAll(filepath.Join(*out, "subs"), 0o755); err != nil {
+		return err
+	}
+	vids, err := d.Store.ExportReadyVideos(ctx)
+	if err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(*out, "catalog.json"), map[string]any{"videos": vids, "exported_at": time.Now().UTC()}); err != nil {
+		return err
+	}
+	type cueOut struct {
+		ID    int     `json:"i"`
+		Start float64 `json:"s"`
+		End   float64 `json:"e"`
+		EN    string  `json:"en"`
+		TR    string  `json:"tr"`
+	}
+	for _, v := range vids {
+		en, err := d.Store.GetTrack(ctx, v.ID, "en")
+		if err != nil {
+			return fmt.Errorf("%s en track: %w", v.ID, err)
+		}
+		var cues []segment.Cue
+		if err := json.Unmarshal(en.Cues, &cues); err != nil {
+			return err
+		}
+		tr := map[int]string{}
+		if t, err := d.Store.GetTrack(ctx, v.ID, *lang); err == nil {
+			var lines []struct {
+				ID   int    `json:"i"`
+				Text string `json:"t"`
+			}
+			if err := json.Unmarshal(t.Cues, &lines); err != nil {
+				return err
+			}
+			for _, l := range lines {
+				tr[l.ID] = l.Text
+			}
+		}
+		outCues := make([]cueOut, len(cues))
+		for i, c := range cues {
+			outCues[i] = cueOut{c.ID, c.Start, c.End, c.Text, tr[c.ID]}
+		}
+		if err := writeJSON(filepath.Join(*out, "subs", v.ID+"."+*lang+".json"), map[string]any{"video_id": v.ID, "lang": *lang, "cues": outCues}); err != nil {
+			return err
+		}
+	}
+	entries, forms, err := d.Store.DictionaryDump(ctx, *lang)
+	if err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(*out, "dict."+*lang+".json"), map[string]any{"entries": entries, "forms": forms}); err != nil {
+		return err
+	}
+	fmt.Printf("exported %d videos, %d dictionary entries to %s\n", len(vids), len(entries), *out)
+	return nil
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o644)
 }

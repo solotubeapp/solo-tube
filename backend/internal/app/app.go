@@ -78,7 +78,7 @@ func Open(ctx context.Context, service string, migrate bool) (*Deps, error) {
 	st := store.New(pool)
 	gem := llm.NewGemini(cfg.GeminiAPIKey)
 	d := &Deps{Cfg: cfg, Log: log, Pool: pool, Store: st, Redis: rdb, RedisOpt: aopt, Queue: asynq.NewClient(aopt), LLM: gem}
-	d.Dict = &dict.Service{Store: st, LLM: gem, Model: cfg.DictModel}
+	d.Dict = &dict.Service{Store: st, LLM: gem, Model: cfg.DictModel, Redis: rdb}
 	d.Pipeline = &pipeline.Pipeline{
 		Cfg: cfg, Store: st, LLM: gem, YT: youtube.New(cfg.YouTubeAPIKey), Dict: d.Dict, Queue: d.Queue, Log: log,
 		Translator: translate.New(gem, translate.Options{Model: cfg.TranslateModel, ReviewModel: cfg.ReviewModel}),

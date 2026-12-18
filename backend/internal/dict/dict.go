@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
@@ -36,26 +37,76 @@ type Service struct {
 	Model string
 	sf    singleflight.Group
 
+	// Redis, when set, holds the "not a word" cache and the generation budgets, shared
+	// by every API instance. Without it (tests, CLI) an in-process cache is used and
+	// budgets are not enforced.
+	Redis *redis.Client
+	// UserDailyGen caps LLM generations one user can cause per UTC day (default 40).
+	UserDailyGen int64
+	// GlobalDailyGen caps LLM generations across all users per UTC day (default 20000);
+	// a circuit breaker so abuse can never run up an unbounded bill.
+	GlobalDailyGen int64
+
 	missMu sync.Mutex
 	misses map[string]time.Time // lang|form the model said is not a word; avoids repeat calls
 }
 
-const missTTL = 6 * time.Hour
+const missTTL = 7 * 24 * time.Hour
 
-func (s *Service) isMiss(key string) bool {
+// ErrBudget is returned when a word would need generating but the user's or the
+// global daily generation budget is spent.
+var ErrBudget = errors.New("dictionary generation budget exhausted")
+
+func (s *Service) isMiss(ctx context.Context, key string) bool {
+	if s.Redis != nil {
+		n, err := s.Redis.Exists(ctx, "dmiss:"+key).Result()
+		return err == nil && n > 0
+	}
 	s.missMu.Lock()
 	defer s.missMu.Unlock()
 	t, ok := s.misses[key]
 	return ok && time.Since(t) < missTTL
 }
 
-func (s *Service) addMiss(key string) {
+func (s *Service) addMiss(ctx context.Context, key string) {
+	if s.Redis != nil {
+		s.Redis.Set(ctx, "dmiss:"+key, 1, missTTL)
+		return
+	}
 	s.missMu.Lock()
 	defer s.missMu.Unlock()
 	if s.misses == nil || len(s.misses) > 50_000 {
 		s.misses = make(map[string]time.Time)
 	}
 	s.misses[key] = time.Now()
+}
+
+// spend takes one generation from the user's and the global daily budget. It fails
+// closed only when a budget is known to be spent; a Redis error lets the call through.
+func (s *Service) spend(ctx context.Context, userID string) error {
+	if s.Redis == nil {
+		return nil
+	}
+	day := time.Now().UTC().Format("20060102")
+	userMax, globalMax := s.UserDailyGen, s.GlobalDailyGen
+	if userMax <= 0 {
+		userMax = 40
+	}
+	if globalMax <= 0 {
+		globalMax = 20000
+	}
+	pipe := s.Redis.TxPipeline()
+	u := pipe.Incr(ctx, "dgen:u:"+day+":"+userID)
+	pipe.Expire(ctx, "dgen:u:"+day+":"+userID, 26*time.Hour)
+	g := pipe.Incr(ctx, "dgen:g:"+day)
+	pipe.Expire(ctx, "dgen:g:"+day, 26*time.Hour)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil
+	}
+	if u.Val() > userMax || g.Val() > globalMax {
+		return ErrBudget
+	}
+	return nil
 }
 
 // ErrNotAWord is returned for input that cannot be a dictionary word.
@@ -71,8 +122,9 @@ func NormalizeForm(s string) string {
 	return s
 }
 
-// Lookup returns the entry for a tapped word in the user's native language.
-func (s *Service) Lookup(ctx context.Context, raw, lang string) (store.DictEntry, error) {
+// Lookup returns the entry for a tapped word in the user's native language. userID is
+// charged when the word has to be generated.
+func (s *Service) Lookup(ctx context.Context, raw, lang, userID string) (store.DictEntry, error) {
 	form := NormalizeForm(raw)
 	if !reWord.MatchString(form) {
 		return store.DictEntry{}, ErrNotAWord
@@ -81,20 +133,27 @@ func (s *Service) Lookup(ctx context.Context, raw, lang string) (store.DictEntry
 		return e, err
 	}
 	key := lang + "|" + form
-	if s.isMiss(key) {
+	if s.isMiss(ctx, key) {
 		return store.DictEntry{}, store.ErrNotFound
 	}
-	// Generate once even if many users tap the same new word at the same moment.
+	if err := s.spend(ctx, userID); err != nil {
+		return store.DictEntry{}, err
+	}
+	// Generate once even if many users tap the same new word at the same moment. The
+	// shared call must not die with the first caller's request, so it gets its own
+	// context.
 	v, err, _ := s.sf.Do(key, func() (any, error) {
-		if e, ok, err := s.find(ctx, form, lang); err != nil || ok {
+		gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		defer cancel()
+		if e, ok, err := s.find(gctx, form, lang); err != nil || ok {
 			return e, err
 		}
-		if err := s.Generate(ctx, []string{form}, lang); err != nil {
+		if err := s.Generate(gctx, []string{form}, lang); err != nil {
 			return store.DictEntry{}, err
 		}
-		e, ok, err := s.find(ctx, form, lang)
+		e, ok, err := s.find(gctx, form, lang)
 		if err == nil && !ok {
-			s.addMiss(key)
+			s.addMiss(gctx, key)
 			return store.DictEntry{}, store.ErrNotFound
 		}
 		return e, err

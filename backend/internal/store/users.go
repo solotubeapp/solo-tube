@@ -61,6 +61,19 @@ func (s *Store) UpsertUser(ctx context.Context, id Identity) (uuid.UUID, error) 
 			deleted_at     = NULL
 		RETURNING id`,
 		ids.New(), id.FirebaseUID, email, id.Name, id.Picture, id.Anonymous, id.Provider).Scan(&uid)
+	if err != nil && email != nil && IsUniqueViolation(err) {
+		// The same verified email already belongs to an account made through another
+		// sign-in method (e.g. email code first, Google later on another device, which
+		// Firebase gives a different uid). The auth layer only passes verified emails,
+		// so this is the same person: serve the existing account.
+		err = s.Pool.QueryRow(ctx, `
+			UPDATE users SET
+				auth_providers = CASE WHEN $2 = '' OR $2 = ANY(auth_providers) THEN auth_providers
+				                      ELSE array_append(auth_providers, $2) END,
+				last_seen_at = now(), updated_at = now()
+			WHERE email = $1 AND deleted_at IS NULL
+			RETURNING id`, *email, id.Provider).Scan(&uid)
+	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("upsert user: %w", err)
 	}

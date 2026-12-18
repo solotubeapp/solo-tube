@@ -68,13 +68,20 @@ type VideoPayload struct {
 	VideoID string `json:"video_id"`
 }
 
-// EnqueueProcess schedules subtitle processing for a transcribed video. The task id
-// makes it idempotent: the same video is never queued twice at the same time.
+// processLease bounds one processing run; it is longer than the task timeout so a
+// live run never loses its lease.
+const processLease = 35 * time.Minute
+
+// EnqueueProcess schedules subtitle processing for a transcribed video. Unique keeps
+// the same video from being queued twice while a task for it is pending or running;
+// the lock is released when that task finishes or is archived, so a video can always
+// be queued again later (a fixed task id would block it for the retention period).
+// The processing lease in the database is the real guard against concurrent runs.
 func (p *Pipeline) EnqueueProcess(ctx context.Context, videoID string) error {
 	b, _ := json.Marshal(VideoPayload{VideoID: videoID})
 	_, err := p.Queue.EnqueueContext(ctx, asynq.NewTask(TaskProcessVideo, b),
-		asynq.Queue(QueueDefault), asynq.TaskID("process:"+videoID), asynq.MaxRetry(5),
-		asynq.Timeout(30*time.Minute), asynq.Retention(24*time.Hour))
+		asynq.Queue(QueueDefault), asynq.Unique(processLease), asynq.MaxRetry(5),
+		asynq.Timeout(30*time.Minute))
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}
@@ -85,7 +92,7 @@ func (p *Pipeline) EnqueueProcess(ctx context.Context, videoID string) error {
 func (p *Pipeline) EnqueueCrawl(ctx context.Context, channelID string, backfill bool) error {
 	b, _ := json.Marshal(CrawlPayload{ChannelID: channelID, Backfill: backfill})
 	_, err := p.Queue.EnqueueContext(ctx, asynq.NewTask(TaskCrawlChannel, b),
-		asynq.Queue(QueueLow), asynq.TaskID("crawl:"+channelID), asynq.MaxRetry(3), asynq.Timeout(10*time.Minute))
+		asynq.Queue(QueueLow), asynq.Unique(15*time.Minute), asynq.MaxRetry(3), asynq.Timeout(10*time.Minute))
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}
@@ -200,23 +207,31 @@ func (p *Pipeline) handleProcess(ctx context.Context, t *asynq.Task) error {
 		retried, _ := asynq.GetRetryCount(ctx)
 		maxRetry, _ := asynq.GetMaxRetry(ctx)
 		if retried >= maxRetry || errors.Is(err, asynq.SkipRetry) {
-			_ = p.Store.SetVideoStatus(context.WithoutCancel(ctx), pl.VideoID, "failed", trim(err.Error(), 500))
+			_ = p.Store.MarkProcessFailed(context.WithoutCancel(ctx), pl.VideoID, trim(err.Error(), 500))
 		}
 	}
 	return err
 }
 
-// ProcessVideo runs cut -> QA -> translate -> QA -> analyse -> dictionary -> publish for one video.
+// ProcessVideo runs cut -> QA -> translate -> QA -> analyse -> dictionary -> publish for
+// one video. Nothing is written until the end, where tracks, analysis and status are
+// stored in one transaction; a ready video keeps serving its old subtitles meanwhile.
 func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 	log := p.Log.With("video", videoID)
-	claimed, err := p.Store.ClaimForProcessing(ctx, videoID)
+	claimed, wasReady, err := p.Store.ClaimForProcessing(ctx, videoID, processLease)
 	if err != nil {
 		return err
 	}
 	if !claimed {
-		log.Info("video not in a processable state, skipping")
+		log.Info("video not processable now (wrong state or another run holds the lease), skipping")
 		return nil
 	}
+	published := false
+	defer func() {
+		if !published {
+			_ = p.Store.ReleaseProcessLease(context.WithoutCancel(ctx), videoID)
+		}
+	}()
 	v, err := p.Store.GetVideoForPipeline(ctx, videoID)
 	if err != nil {
 		return err
@@ -238,16 +253,17 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 	cues := segment.Cut(segs, words)
 	enQA := QAOriginal(cues, segs)
 	if len(cues) == 0 {
+		if wasReady {
+			return fmt.Errorf("%w: new transcript has no speech; keeping the published version", asynq.SkipRetry)
+		}
 		return p.Store.SetVideoStatus(ctx, videoID, "needs_review", "no speech found")
 	}
 	cuesJSON, _ := json.Marshal(cues)
 	issues, _ := json.Marshal(enQA.Issues)
 	score := float32(enQA.Score)
-	if err := p.Store.SaveTrack(ctx, store.Track{
+	enTrack := store.Track{
 		VideoID: videoID, Lang: "en", Kind: "original", Source: tr.Source, ModelVersion: tr.Model + "+seg1",
-		Cues: cuesJSON, CueCount: len(cues), QAScore: &score, QAIssues: issues, Status: "draft",
-	}); err != nil {
-		return err
+		Cues: cuesJSON, CueCount: len(cues), QAScore: &score, QAIssues: issues,
 	}
 
 	// 2. Translate into every native language served up front.
@@ -260,12 +276,10 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 	lines, _ := json.Marshal(res.Lines)
 	trIssues, _ := json.Marshal(trQA.Issues)
 	trScore := float32(trQA.Score)
-	if err := p.Store.SaveTrack(ctx, store.Track{
+	trTrack := store.Track{
 		VideoID: videoID, Lang: NativeLangs, Kind: "translation", Source: "llm",
 		ModelVersion: res.Model + "/" + res.PromptVersion, Cues: lines, CueCount: len(res.Lines),
-		QAScore: &trScore, QAIssues: trIssues, Status: "draft",
-	}); err != nil {
-		return err
+		QAScore: &trScore, QAIssues: trIssues,
 	}
 
 	// 3. Topics, difficulty, tags and embedding.
@@ -278,9 +292,6 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 	an.Features["editor_fixes"] = len(res.Fixes)
 	an.Features["qa_en"] = enQA.Score
 	an.Features["qa_tr"] = trQA.Score
-	if err := p.Store.SaveAnalysis(ctx, videoID, an); err != nil {
-		return err
-	}
 
 	// 4. Prefill the dictionary for every word in the video so taps are instant.
 	texts := make([]string, len(cues))
@@ -299,14 +310,15 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 		status, trackStatus = "needs_review", "needs_review"
 		reason = fmt.Sprintf("QA en=%.2f %s=%.2f", enQA.Score, NativeLangs, trQA.Score)
 	}
-	for _, lang := range []string{"en", NativeLangs} {
-		if err := p.Store.SetTrackStatus(ctx, videoID, lang, trackStatus); err != nil {
-			return err
-		}
+	if wasReady && status != "ready" {
+		log.Warn("reprocessed version failed QA; keeping the published one", "reason", reason)
+		return nil
 	}
-	if err := p.Store.SetVideoStatus(ctx, videoID, status, reason); err != nil {
+	enTrack.Status, trTrack.Status = trackStatus, trackStatus
+	if err := p.Store.PublishProcessed(ctx, videoID, []store.Track{enTrack, trTrack}, an, status, reason); err != nil {
 		return err
 	}
+	published = true
 	log.Info("video processed", "status", status, "cues", len(cues), "level", an.Level, "qa_en", enQA.Score,
 		"qa_tr", trQA.Score, "fixes", len(res.Fixes), "missing", len(res.Missing), "tokens_in", res.Usage.Prompt, "tokens_out", res.Usage.Output)
 	return nil

@@ -44,7 +44,7 @@ type Server struct {
 // Router builds the HTTP handler.
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, s.recoverer, s.logRequests, s.cors)
+	r.Use(middleware.RequestID, s.realIP, s.recoverer, s.logRequests, s.cors)
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -343,6 +343,48 @@ func decode(w http.ResponseWriter, r *http.Request, max int64, v any) bool {
 		return false
 	}
 	return true
+}
+
+// realIP replaces RemoteAddr with the client address forwarded by a trusted proxy.
+// Headers from anyone else are ignored.
+func (s *Server) realIP(next http.Handler) http.Handler {
+	trusted := func(ip net.IP) bool {
+		for _, n := range s.Cfg.TrustedProxies {
+			if ip != nil && n.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil || !trusted(net.ParseIP(host)) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		client := ""
+		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(v) != nil {
+			client = v
+		} else {
+			// Walk X-Forwarded-For from the right, skipping our own proxies: the first
+			// untrusted hop is the client as seen by the edge we trust.
+			hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+			for i := len(hops) - 1; i >= 0; i-- {
+				ip := net.ParseIP(strings.TrimSpace(hops[i]))
+				if ip == nil {
+					break
+				}
+				client = ip.String()
+				if !trusted(ip) {
+					break
+				}
+			}
+		}
+		if client != "" {
+			r.RemoteAddr = net.JoinHostPort(client, "0")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func clientIP(r *http.Request) string {

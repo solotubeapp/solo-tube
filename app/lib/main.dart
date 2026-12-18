@@ -1,0 +1,83 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app.dart';
+import 'auth/auth_service.dart';
+import 'auth/firebase_auth_service.dart';
+import 'auth/local_auth.dart';
+import 'core/config.dart';
+import 'core/providers.dart';
+import 'data/api_repository.dart';
+import 'data/local_store.dart';
+import 'data/repository.dart';
+import 'data/static_repository.dart';
+import 'firebase_options.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final local = await LocalStore.open();
+
+  AuthService auth;
+  SoloRepository repo;
+  if (AppConfig.isStatic) {
+    auth = LocalAuthService(local);
+    repo = StaticRepository(local);
+  } else {
+    final options = DefaultFirebaseOptions.currentPlatform;
+    if (options != null) {
+      await Firebase.initializeApp(options: options);
+      late final ApiRepository api;
+      auth = FirebaseAuthService(onMerge: (guestToken) => mergeGuestReliably(api, local, guestToken));
+      api = ApiRepository(auth);
+      repo = api;
+      final pending = local.pendingMerge;
+      if (pending != null) {
+        if (DateTime.now().difference(pending.$2) < const Duration(minutes: 55)) {
+          unawaited(mergeGuestReliably(api, local, pending.$1));
+        } else {
+          unawaited(local.setPendingMerge(null));
+        }
+      }
+    } else {
+      // Platform not registered with Firebase yet: dev backend with guest tokens.
+      auth = LocalAuthService(local);
+      repo = ApiRepository(auth);
+      if (kReleaseMode) debugPrint('Firebase is not configured for this platform; running as guest.');
+    }
+  }
+
+  final container = ProviderContainer(
+    overrides: [localStoreProvider.overrideWithValue(local), authServiceProvider.overrideWithValue(auth), repositoryProvider.overrideWithValue(repo)],
+  );
+  // Returning users: make sure the guest identity exists and the profile is synced.
+  if (local.onboarded) unawaited(container.read(profileProvider.notifier).syncToServer());
+
+  runApp(UncontrolledProviderScope(container: container, child: const SoloTubeApp()));
+}
+
+/// Moves a guest's history into the account they just signed in to. Sign-in never
+/// fails because of it: on network trouble it retries, and if the server still can't
+/// be reached the merge is kept and retried on the next launch.
+Future<void> mergeGuestReliably(ApiRepository api, LocalStore local, String guestToken) async {
+  await local.setPendingMerge(guestToken);
+  for (var attempt = 0; attempt < 3; attempt++) {
+    try {
+      await api.mergeGuest(guestToken);
+      await local.setPendingMerge(null);
+      return;
+    } catch (e) {
+      // 4xx: the token is invalid or already merged; retrying won't help.
+      final status = e is DioException ? e.response?.statusCode : null;
+      if (status != null && status >= 400 && status < 500) {
+        await local.setPendingMerge(null);
+        return;
+      }
+      await Future<void>.delayed(Duration(seconds: 2 << attempt));
+    }
+  }
+}

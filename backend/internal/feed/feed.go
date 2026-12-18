@@ -10,6 +10,7 @@ package feed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -32,6 +33,9 @@ const ModelVersion = "for_you_v1"
 var Weights = struct {
 	Topic, Level, Sim, Fresh, Pop, Follow float64
 }{Topic: 0.30, Level: 0.25, Sim: 0.15, Fresh: 0.12, Pop: 0.10, Follow: 0.08}
+
+// ErrBadCursor is returned for a cursor that cannot be decoded.
+var ErrBadCursor = errors.New("bad cursor")
 
 const (
 	candidateLimit = 600
@@ -203,7 +207,7 @@ func (s *Service) Following(ctx context.Context, user uuid.UUID, cursor string, 
 		parts := strings.SplitN(cursor, "_", 2)
 		ns, err := strconv.ParseInt(parts[0], 10, 64)
 		if err != nil || len(parts) != 2 {
-			return Page{}, fmt.Errorf("bad cursor")
+			return Page{}, ErrBadCursor
 		}
 		ts, lastID = time.Unix(0, ns), parts[1]
 	}
@@ -239,7 +243,7 @@ func (s *Service) fromCache(ctx context.Context, user uuid.UUID, surface, cursor
 	req, err := uuid.Parse(reqStr)
 	off, err2 := strconv.Atoi(offStr)
 	if !ok || err != nil || err2 != nil || off < 0 {
-		return Page{}, fmt.Errorf("bad cursor")
+		return Page{}, ErrBadCursor
 	}
 	b, err := s.Redis.Get(ctx, listKey(user, surface, req)).Bytes()
 	if err == redis.Nil {
