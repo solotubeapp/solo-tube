@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // GoogleCertsURL serves the keys that sign Google OIDC tokens (Pub/Sub push auth).
@@ -25,17 +27,21 @@ var ErrPushAuth = errors.New("iap: push not authenticated")
 
 // PushVerifier checks the OIDC token Pub/Sub sends with authenticated push
 // subscriptions (Authorization: Bearer <JWT>): RS256 signed by Google, for Audience,
-// issued to the push subscription's service account Email.
+// issued to the push subscription's service account Email. Both are required: any
+// Google account can mint an ID token for any audience, so the audience alone proves
+// nothing about the sender.
 type PushVerifier struct {
 	Audience string
-	Email    string // empty: any Google service account (not recommended)
+	Email    string // the push subscription's service account (required)
 	CertsURL string // GoogleCertsURL by default (tests serve their own)
 	HTTP     *http.Client
 	Now      func() time.Time
 
-	mu      sync.Mutex
+	mu      sync.Mutex // guards keys, fetched, tried (never held during a fetch)
 	keys    map[string]*rsa.PublicKey
-	fetched time.Time
+	fetched time.Time // last successful key-set fetch
+	tried   time.Time // last fetch attempt
+	sf      singleflight.Group
 }
 
 const pushClockSkew = 2 * time.Minute
@@ -93,7 +99,7 @@ func (v *PushVerifier) Verify(ctx context.Context, token string) error {
 		return fmt.Errorf("%w: expired", ErrPushAuth)
 	case time.Unix(c.Iat, 0).After(now.Add(pushClockSkew)):
 		return fmt.Errorf("%w: issued in the future", ErrPushAuth)
-	case v.Email != "" && (c.Email != v.Email || !c.EmailVerified):
+	case v.Email == "" || c.Email != v.Email || !c.EmailVerified:
 		return fmt.Errorf("%w: service account %q", ErrPushAuth, c.Email)
 	}
 	return nil
@@ -108,22 +114,35 @@ func decodeSegment(seg string, v any) error {
 }
 
 // key returns the signing key kid, refreshing Google's key set when kid is unknown
-// (at most once a minute) or the cached set is older than an hour.
+// (at most once a minute) or the cached set is older than an hour. The fetch runs
+// outside the lock and is shared by concurrent callers, so pushes signed with a cached
+// key never wait for Google's certs endpoint.
 func (v *PushVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	if k, ok := v.keys[kid]; ok && time.Since(v.fetched) < time.Hour {
+	k, ok := v.keys[kid]
+	fresh := time.Since(v.fetched) < time.Hour
+	refetch := v.keys == nil || !fresh || time.Since(v.tried) > time.Minute
+	v.mu.Unlock()
+	if ok && fresh {
 		return k, nil
 	}
-	if time.Since(v.fetched) > time.Minute || v.keys == nil {
-		if err := v.fetch(ctx); err != nil {
-			if k, ok := v.keys[kid]; ok {
-				return k, nil // keep using the cached key while Google is unreachable
-			}
+	if refetch {
+		_, err, _ := v.sf.Do("keys", func() (any, error) {
+			v.mu.Lock()
+			v.tried = time.Now()
+			v.mu.Unlock()
+			// The shared fetch must not end because the first caller's request did.
+			return nil, v.fetch(context.WithoutCancel(ctx))
+		})
+		v.mu.Lock()
+		k, ok = v.keys[kid]
+		v.mu.Unlock()
+		if err != nil && !ok {
 			return nil, err
 		}
+		// On error with a cached key: keep using it while Google is unreachable.
 	}
-	if k, ok := v.keys[kid]; ok {
+	if ok {
 		return k, nil
 	}
 	return nil, fmt.Errorf("%w: unknown key %q", ErrPushAuth, kid)
@@ -173,6 +192,8 @@ func (v *PushVerifier) fetch(ctx context.Context) error {
 		}
 		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
 	}
+	v.mu.Lock()
 	v.keys, v.fetched = keys, time.Now()
+	v.mu.Unlock()
 	return nil
 }

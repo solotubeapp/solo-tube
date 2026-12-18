@@ -131,7 +131,7 @@ func IAP(ctx context.Context, cfg config.Config, log *slog.Logger) (httpapi.IAP,
 			}
 			out.AppStore = &iap.AppStoreAPI{KeyID: cfg.AppleIAPKeyID, IssuerID: cfg.AppleIAPIssuerID, BundleID: cfg.AppleBundleID, Key: key}
 		}
-		log.Info("App Store purchases on", "bundle", cfg.AppleBundleID, "server_api", out.AppStore != nil)
+		log.Info("App Store purchases on", "bundle", cfg.AppleBundleID, "server_api", out.AppStore != nil, "sandbox_allowed", cfg.AppleAllowSandbox)
 	}
 	if cfg.GooglePlayPackage != "" && cfg.GooglePlayCredentials != "" {
 		play, err := iap.NewPlayAPI(ctx, cfg.GooglePlayPackage, option.WithAuthCredentialsFile(option.ServiceAccount, cfg.GooglePlayCredentials))

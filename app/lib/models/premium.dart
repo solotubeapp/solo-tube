@@ -29,12 +29,24 @@ enum DeviceAccess {
 
 /// The store subscription behind the account's Premium.
 class SubscriptionInfo {
-  const SubscriptionInfo({required this.platform, required this.productId, required this.status, this.expiresAt, this.autoRenew = false, this.isTrial = false});
+  const SubscriptionInfo({
+    required this.platform,
+    required this.productId,
+    required this.status,
+    this.expiresAt,
+    this.autoRenew = false,
+    this.isTrial = false,
+    this.sandbox = false,
+  });
   final String platform; // apple | google
   final String productId;
   final String status; // active | grace | ...
   final DateTime? expiresAt;
   final bool autoRenew, isTrial;
+
+  /// A store test purchase (App Store sandbox / TestFlight, Play license tester): App
+  /// Review and testers, not a paid plan.
+  final bool sandbox;
 
   factory SubscriptionInfo.fromJson(Map<String, dynamic> j) => SubscriptionInfo(
     platform: _s(j['platform']),
@@ -43,6 +55,7 @@ class SubscriptionInfo {
     expiresAt: _t(j['expires_at']),
     autoRenew: j['auto_renew'] == true,
     isTrial: j['is_trial'] == true,
+    sandbox: j['sandbox'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -52,6 +65,7 @@ class SubscriptionInfo {
     'expires_at': expiresAt?.toUtc().toIso8601String(),
     'auto_renew': autoRenew,
     'is_trial': isTrial,
+    if (sandbox) 'sandbox': true,
   };
 
   /// "12-month plan", "6-month plan".

@@ -94,6 +94,12 @@ abstract interface class Billing {
   /// Asks the store to send every purchase of this store account again.
   Future<void> restore();
 
+  /// Paid purchases the store still waits to have finished, found without any store UI.
+  /// Google Play only delivers them again when asked (and refunds a purchase that is
+  /// not acknowledged within 3 days); the App Store redelivers unfinished transactions
+  /// on [updates] by itself at every launch, so it answers none.
+  Future<List<StorePurchase>> pendingPurchases();
+
   /// Tells the store the purchase is delivered. Only after the server confirmed it.
   Future<void> finish(StorePurchase purchase);
 }
@@ -113,6 +119,8 @@ class NoBilling implements Billing {
   Future<void> buy(StorePlan plan, {String? accountId}) async => throw UnsupportedError('in-app purchase');
   @override
   Future<void> restore() async {}
+  @override
+  Future<List<StorePurchase>> pendingPurchases() async => const [];
   @override
   Future<void> finish(StorePurchase purchase) async {}
 }
@@ -226,6 +234,16 @@ class InAppBilling implements Billing {
 
   @override
   Future<void> restore() => _iap.restorePurchases();
+
+  @override
+  Future<List<StorePurchase>> pendingPurchases() async {
+    if (_ios) return const [];
+    final r = await _iap.getPlatformAddition<InAppPurchaseAndroidPlatformAddition>().queryPastPurchases();
+    return [
+      for (final p in r.pastPurchases)
+        if (p.status == PurchaseStatus.purchased && p.pendingCompletePurchase) _convert(p),
+    ];
+  }
 
   @override
   Future<void> finish(StorePurchase purchase) async {

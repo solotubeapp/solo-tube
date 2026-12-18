@@ -31,3 +31,28 @@ func TestShareConfig(t *testing.T) {
 		t.Errorf("dev http base: %v", err)
 	}
 }
+
+// Review #5: an OIDC audience alone lets any Google service account push RTDNs.
+func TestRTDNNeedsServiceAccountEmail(t *testing.T) {
+	t.Setenv("APP_ENV", "prod")
+	t.Setenv("GOOGLE_RTDN_AUDIENCE", "https://api.example/webhooks/google")
+	if _, err := Load(); err == nil {
+		t.Fatal("GOOGLE_RTDN_AUDIENCE without GOOGLE_RTDN_EMAIL accepted")
+	}
+	t.Setenv("GOOGLE_RTDN_EMAIL", "rtdn@proj.iam.gserviceaccount.com")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Review #16: sandbox App Store purchases grant Premium only when explicitly allowed.
+func TestAppleSandboxIsOptIn(t *testing.T) {
+	t.Setenv("APP_ENV", "prod")
+	if c, err := Load(); err != nil || c.AppleAllowSandbox {
+		t.Fatalf("default: %v %v", c.AppleAllowSandbox, err)
+	}
+	t.Setenv("APPLE_ALLOW_SANDBOX", "true")
+	if c, err := Load(); err != nil || !c.AppleAllowSandbox {
+		t.Fatalf("explicit: %v %v", c.AppleAllowSandbox, err)
+	}
+}

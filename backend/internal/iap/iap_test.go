@@ -11,10 +11,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -94,7 +96,8 @@ func TestAppleTransactionVerify(t *testing.T) {
 		t.Fatalf("sandbox refused: %v", err)
 	}
 	v.AllowSandbox = false
-	if _, err := v.Transaction(c.Sign(sb)); !errors.Is(err, iap.ErrInvalid) {
+	// Refused as a server setting, not as an invalid purchase (the app keeps it).
+	if _, err := v.Transaction(c.Sign(sb)); !errors.Is(err, iap.ErrNotAccepted) || errors.Is(err, iap.ErrInvalid) {
 		t.Fatalf("sandbox accepted: %v", err)
 	}
 	// The certificate chain must be valid at verification time.
@@ -383,5 +386,65 @@ func TestPushVerifier(t *testing.T) {
 	}
 	if err := v.Verify(ctx, "not-a-jwt"); !errors.Is(err, iap.ErrPushAuth) {
 		t.Fatalf("garbage: %v", err)
+	}
+}
+
+// Review #5: without a configured service account email any Google account could mint
+// a token for the audience, so the verifier refuses to work without one.
+func TestPushVerifierNeedsEmail(t *testing.T) {
+	g := iaptest.NewGoogle()
+	defer g.Close()
+	v := &iap.PushVerifier{Audience: "https://api.example/webhooks/google", CertsURL: g.Certs.URL}
+	if err := v.Verify(context.Background(), g.Token(iaptest.PushClaims(v.Audience, "attacker@evil.iam.gserviceaccount.com"))); !errors.Is(err, iap.ErrPushAuth) {
+		t.Fatalf("any service account accepted: %v", err)
+	}
+}
+
+// Review #20: a slow key-set fetch (unknown kid) must not hold up pushes signed with a
+// key already cached.
+func TestPushVerifierFetchDoesNotBlockCachedKeys(t *testing.T) {
+	g := iaptest.NewGoogle()
+	defer g.Close()
+	slow := make(chan struct{})
+	var calls atomic.Int32
+	certs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 {
+			<-slow // Google's certs endpoint hangs
+		}
+		resp, err := http.Get(g.Certs.URL)
+		if err != nil {
+			w.WriteHeader(502)
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer certs.Close()
+	defer close(slow)
+	const email = "rtdn@proj.iam.gserviceaccount.com"
+	v := &iap.PushVerifier{Audience: "https://api.example/webhooks/google", Email: email, CertsURL: certs.URL}
+	ctx := context.Background()
+	good := g.Token(iaptest.PushClaims(v.Audience, email))
+	if err := v.Verify(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	// Unknown kid after a minute: a refetch starts and hangs.
+	iap.AgeKeysForTest(v, 2*time.Minute)
+	other := iaptest.NewGoogle()
+	defer other.Close()
+	other.KID = "new-kid"
+	go func() { _ = v.Verify(ctx, other.Token(iaptest.PushClaims(v.Audience, email))) }()
+	for calls.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan error, 1)
+	go func() { done <- v.Verify(ctx, good) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a cached key waited for the key-set fetch")
 	}
 }

@@ -12,8 +12,9 @@ import 'purchase_controller.dart';
 /// How often coming back to the app asks the server about Premium.
 const entitlementResumeInterval = Duration(seconds: 30);
 
-/// Wires Premium at app start (main): the store's purchase stream (so unfinished
-/// transactions are confirmed with the server), the entitlement refresh at launch, on
+/// Wires Premium at app start (main): the store's purchase stream and the purchases
+/// Play still holds unacknowledged (so unfinished transactions are confirmed with the
+/// server, at launch and when the app comes back), the entitlement refresh at launch, on
 /// sign-in changes and when the app comes back, and the DeviceLimit screen when the
 /// account's Premium is not available on this device.
 class PremiumStartup {
@@ -27,9 +28,10 @@ class PremiumStartup {
   String? _limitShownFor;
 
   void start(AuthService auth) {
-    _container.read(purchaseControllerProvider);
+    final purchases = _container.read(purchaseControllerProvider.notifier);
     final ent = _container.read(entitlementProvider.notifier);
     unawaited(ent.refresh());
+    unawaited(purchases.syncPending());
     _subs.add(
       auth.changes.map((a) => a.uid).distinct().skip(1).listen((_) async {
         _container.read(purchaseControllerProvider.notifier).accountChanged();
@@ -38,7 +40,12 @@ class PremiumStartup {
         await ent.refresh();
       }),
     );
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(ent.refresh(minInterval: entitlementResumeInterval)));
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        unawaited(ent.refresh(minInterval: entitlementResumeInterval));
+        unawaited(purchases.syncPending(minInterval: entitlementResumeInterval));
+      },
+    );
     _entSub = _container.listen<Entitlement>(entitlementProvider, (_, e) => _maybeShowLimit(e), fireImmediately: true);
   }
 

@@ -32,6 +32,9 @@ class FakeBilling implements Billing {
   final finished = <StorePurchase>[];
   int restores = 0;
 
+  /// What pendingPurchases() finds (Play: bought earlier, not acknowledged yet).
+  List<StorePurchase> pending = const [];
+
   /// What the next buy() sends on the purchase stream (null: nothing, like a sheet
   /// left open).
   List<StorePurchase> Function(StorePlan)? onBuy;
@@ -60,8 +63,14 @@ class FakeBilling implements Billing {
   }
 
   @override
+  Future<List<StorePurchase>> pendingPurchases() async => pending;
+
+  @override
   Future<void> finish(StorePurchase purchase) async => finished.add(purchase);
 }
+
+StorePurchase applePurchased(String jws) =>
+    StorePurchase(status: StoreStatus.purchased, productId: PremiumProducts.twelveMonths, proof: ApplePurchaseProof(jws), needsFinish: true);
 
 StorePurchase purchased(String token, {StoreStatus status = StoreStatus.purchased, String product = PremiumProducts.twelveMonths}) => StorePurchase(
   status: status,
@@ -93,6 +102,17 @@ class StoreRepo extends FakeRepo {
   final verified = <PurchaseProof>[];
   Object? verifyError;
   Completer<void>? verifyGate;
+  Completer<void>? entitlementGate;
+
+  /// Answers with what entitlementAnswer was when the call started (the account
+  /// asking), after entitlementGate.
+  @override
+  Future<Entitlement> entitlement() async {
+    final answer = entitlementAnswer;
+    calls.add('entitlement');
+    await entitlementGate?.future;
+    return answer;
+  }
 
   @override
   Future<Entitlement> verifyPurchase(PurchaseProof proof) async {
@@ -230,6 +250,23 @@ void main() {
       expect(c.read(entitlementProvider).isPremium, isFalse);
       expect(local.entitlement, isNull);
     });
+
+    test('a refresh started before sign-out does not apply the previous account', () async {
+      final (c, _, repo, local) = await container();
+      final n = c.read(entitlementProvider.notifier);
+      repo.entitlementAnswer = premiumEnt();
+      final gate = repo.entitlementGate = Completer<void>();
+      final old = n.refresh(); // the Premium account's answer, still on its way
+      await settle();
+      await n.reset(); // signed out: now a guest
+      repo.entitlementAnswer = Entitlement.free;
+      final fresh = n.refresh();
+      gate.complete();
+      await Future.wait([old, fresh]);
+      expect(repo.calls.where((x) => x == 'entitlement'), hasLength(2), reason: 'the new account asks again');
+      expect(c.read(entitlementProvider).isPremium, isFalse);
+      expect(local.entitlement?['premium'], isNot(true));
+    });
   });
 
   group('PurchaseController', () {
@@ -259,9 +296,9 @@ void main() {
     test('a purchase of another account is finished with a message; server trouble keeps it', () async {
       final (c, billing, repo, _) = await container();
       repo.verifyError = const PurchaseRejectedException(PurchaseRejection.ownedElsewhere);
-      billing.ctrl.add([purchased('tok-2')]);
+      billing.ctrl.add([applePurchased('jws-2')]);
       await settle();
-      expect(billing.finished, hasLength(1));
+      expect(billing.finished, hasLength(1), reason: 'App Store: a verdict about that transaction finishes it');
       expect(c.read(purchaseControllerProvider).message, contains('another Solo Tube account'));
 
       repo.verifyError = const PurchaseRejectedException(PurchaseRejection.unavailable);
@@ -275,6 +312,45 @@ void main() {
       expect(billing.finished, hasLength(1));
       expect(c.read(purchaseControllerProvider).message, contains('next time you open the app'));
       expect(c.read(entitlementProvider).isPremium, isFalse);
+    });
+
+    test('Google Play: only a purchase the server linked is acknowledged', () async {
+      // Acknowledging on Play is final: an unacknowledged purchase is refunded after 3
+      // days, which is right for any purchase Solo Tube could not link to an account.
+      final (c, billing, repo, _) = await container();
+      for (final reason in PurchaseRejection.values) {
+        repo.verifyError = PurchaseRejectedException(reason);
+        billing.ctrl.add([purchased('tok-${reason.name}')]);
+        await settle();
+        expect(billing.finished, isEmpty, reason: '$reason');
+      }
+      repo.verifyError = const PurchaseRejectedException(PurchaseRejection.invalid);
+      billing.ctrl.add([applePurchased('forged')]);
+      await settle();
+      expect(billing.finished, hasLength(1), reason: 'App Store: an invalid transaction is finished');
+      repo.verifyError = const PurchaseRejectedException(PurchaseRejection.unavailable);
+      billing.ctrl.add([applePurchased('later')]);
+      await settle();
+      expect(billing.finished, hasLength(1), reason: 'server not ready: kept for a later launch');
+      expect(c.read(purchaseControllerProvider).message, contains('safe'));
+    });
+
+    test('purchases the store still holds from an earlier launch are confirmed quietly', () async {
+      final (c, billing, repo, _) = await container();
+      billing.pending = [purchased('tok-old'), const StorePurchase(status: StoreStatus.pending, productId: PremiumProducts.sixMonths, needsFinish: true)];
+      final ctrl = c.read(purchaseControllerProvider.notifier);
+      await ctrl.syncPending();
+      expect(repo.verified.map((p) => (p as GooglePurchaseProof).purchaseToken), ['tok-old'], reason: 'only paid purchases');
+      expect(billing.finished, hasLength(1));
+      expect(c.read(entitlementProvider).isPremium, isTrue);
+      // Server unreachable: no message for a check the learner did not start.
+      repo.verified.clear();
+      billing.pending = [purchased('tok-old2')];
+      repo.verifyError = offlineError();
+      await ctrl.syncPending();
+      expect(repo.verified, hasLength(1));
+      expect(c.read(purchaseControllerProvider).message, isNull);
+      expect(c.read(purchaseControllerProvider).phase, PurchasePhase.success);
     });
 
     test('pending, cancelled and failed purchases', () async {
@@ -403,6 +479,18 @@ void main() {
       await tester.tap(find.text('Devices'));
       await tester.pumpAndSettle();
       expect(find.byType(DevicesScreen), findsOneWidget);
+    });
+
+    testWidgets('a store test purchase (App Review, TestFlight) says so', (tester) async {
+      final e = premiumEnt(autoRenew: false).toJson();
+      (e['subscription'] as Map<String, dynamic>)['sandbox'] = true;
+      final ent = Entitlement.fromJson(jsonDecode(jsonEncode(e)) as Map<String, dynamic>);
+      expect(ent.subscription!.sandbox, isTrue);
+      expect(Entitlement.fromJson(premiumEnt().toJson()).subscription!.sandbox, isFalse);
+      final repo = FakeRepo()..entitlementAnswer = ent;
+      await pumpApp(tester, location: '/premium', now: now, repo: repo);
+      await tester.pumpAndSettle();
+      expect(find.text('Your 12-month plan ends on 18/12/2027. It won’t renew. This is a store test purchase.'), findsOneWidget);
     });
   });
 }

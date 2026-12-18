@@ -24,14 +24,16 @@ mixin _ApiPremium {
       return Entitlement.fromJson(r.data ?? const {});
     } on DioException catch (e) {
       switch ((e.response?.statusCode, _code(e))) {
-        case (409, _):
+        case (409, 'purchase_owned'):
           throw const PurchaseRejectedException(PurchaseRejection.ownedElsewhere);
-        case (400, _):
+        case (400, 'invalid_purchase'):
           throw const PurchaseRejectedException(PurchaseRejection.invalid);
-        case (503, 'iap_unavailable'):
+        // The server is not set up for this purchase yet (store credentials, product
+        // ids, sandbox): not a verdict on the purchase.
+        case (503, 'iap_unavailable') || (422, 'purchase_not_accepted'):
           throw const PurchaseRejectedException(PurchaseRejection.unavailable);
       }
-      rethrow; // network, 5xx: keep the store transaction and retry later
+      rethrow; // network, 5xx, anything else: keep the store transaction and retry later
     }
   }
 

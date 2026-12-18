@@ -28,9 +28,16 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 )
 
-// ErrInvalid means a signed payload or purchase failed verification. Retrying the
-// same input cannot succeed.
+// ErrInvalid means a signed payload or purchase failed verification: a verdict about
+// that purchase (forged, another app's, not a subscription, unknown to the store).
+// Retrying the same input cannot succeed.
 var ErrInvalid = errors.New("iap: invalid purchase")
+
+// ErrNotAccepted means a genuine purchase this server is not configured to accept (a
+// product id missing from IAP_PRODUCT_IDS, a sandbox purchase without
+// APPLE_ALLOW_SANDBOX). It is about the server, not the purchase: the app keeps the
+// store transaction so it can be confirmed once the configuration is fixed.
+var ErrNotAccepted = errors.New("iap: purchase not accepted by this server")
 
 // appleRootG3PEM is Apple Root CA - G3 (https://www.apple.com/certificateauthority/),
 // the root of every App Store signed transaction, renewal info and notification.
@@ -84,8 +91,10 @@ type AppleVerifier struct {
 	// AppAppleID is the app's numeric App Store id; when set, production notifications
 	// must name it.
 	AppAppleID int64
-	// AllowSandbox accepts Sandbox and Xcode transactions (App Review buys in the sandbox
-	// against the production server, so production keeps this on).
+	// AllowSandbox accepts Sandbox and Xcode transactions. App Review buys in the
+	// sandbox against the production server, so production needs it while a build is in
+	// review; such subscriptions are stored with environment "sandbox" (shown in the
+	// entitlement) and their accelerated renewals end them within hours.
 	AllowSandbox bool
 	// SkipOIDCheck turns off the Apple marker-extension check (tests with a generated chain).
 	SkipOIDCheck bool
@@ -224,7 +233,7 @@ type AppleNotification struct {
 
 func (v *AppleVerifier) checkEnv(env string) error {
 	if env != "Production" && !v.AllowSandbox {
-		return fmt.Errorf("%w: %s purchases are not accepted", ErrInvalid, env)
+		return fmt.Errorf("%w: %s purchases are not accepted (APPLE_ALLOW_SANDBOX)", ErrNotAccepted, env)
 	}
 	return nil
 }
@@ -303,9 +312,16 @@ func AppleState(t AppleTransaction, ri *AppleRenewalInfo, now time.Time) store.S
 		ExpiresAt: msTime(t.ExpiresDate), RevokedAt: msTime(t.RevocationDate), LatestTxnID: t.TransactionID,
 		IsTrial:     t.OfferDiscountType == "FREE_TRIAL" || (t.OfferType == 1 && t.OfferDiscountType == ""),
 		Environment: strings.ToLower(t.Environment),
-		// Newer purchases (renewals, upgrades) win; for the same purchase a later
-		// event (refund, renewal-preference change) is applied too.
+		// Newer purchases (renewals, upgrades) win; events about the same purchase
+		// (refund, renewal-preference change) are ordered by when Apple signed them.
 		StateAt: time.UnixMilli(t.PurchaseDate).UTC(),
+	}
+	signed := t.SignedDate
+	if ri != nil && ri.SignedDate > signed {
+		signed = ri.SignedDate
+	}
+	if signed > 0 {
+		s.SignedAt = time.UnixMilli(signed).UTC()
 	}
 	if s.Environment == "" {
 		s.Environment = "production"

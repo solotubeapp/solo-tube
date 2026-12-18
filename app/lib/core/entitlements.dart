@@ -30,6 +30,10 @@ class EntitlementNotifier extends Notifier<Entitlement> {
   DateTime? _lastRefresh;
   Future<Entitlement>? _inFlight;
 
+  /// Bumped by [reset] (the account changed): answers to requests made before are
+  /// about the previous account and are dropped.
+  int _generation = 0;
+
   @override
   Entitlement build() {
     if (_devPremium) return const Entitlement(isPremium: true, device: DeviceAccess.ok);
@@ -50,14 +54,22 @@ class EntitlementNotifier extends Notifier<Entitlement> {
   Future<Entitlement> refresh({Duration minInterval = Duration.zero}) {
     final last = _lastRefresh;
     if (last != null && DateTime.now().difference(last) < minInterval) return Future.value(state);
-    return _inFlight ??= _refresh().whenComplete(() => _inFlight = null);
+    final existing = _inFlight;
+    if (existing != null) return existing;
+    late final Future<Entitlement> f;
+    f = _refresh().whenComplete(() {
+      if (identical(_inFlight, f)) _inFlight = null;
+    });
+    return _inFlight = f;
   }
 
   Future<Entitlement> _refresh() async {
     final before = state;
+    final generation = _generation;
     try {
       final e = await ref.read(repositoryProvider).entitlement();
       if (!ref.mounted) return e;
+      if (generation != _generation) return state; // asked for the previous account
       _lastRefresh = DateTime.now();
       await apply(e);
     } catch (_) {
@@ -75,6 +87,8 @@ class EntitlementNotifier extends Notifier<Entitlement> {
 
   /// Signing out / deleting the account: back to Free until the server says otherwise.
   Future<void> reset() async {
+    _generation++;
+    _inFlight = null;
     _lastRefresh = null;
     state = _devPremium ? const Entitlement(isPremium: true, device: DeviceAccess.ok) : Entitlement.free;
     await ref.read(localStoreProvider).setEntitlement(null);

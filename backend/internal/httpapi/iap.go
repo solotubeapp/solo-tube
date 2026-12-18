@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -42,6 +43,12 @@ func (s *Server) writePurchaseResult(w http.ResponseWriter, r *http.Request, err
 	case errors.Is(err, store.ErrPurchaseOwned):
 		writeErr(w, http.StatusConflict, "purchase_owned",
 			"This purchase belongs to another Solo Tube account. Sign in with that account to use it.")
+	case errors.Is(err, iap.ErrNotAccepted):
+		// A genuine purchase this server's configuration refuses (product ids, sandbox):
+		// not the learner's fault, and the app keeps the store transaction to retry.
+		s.Log.Error("purchase not accepted: check the IAP configuration", "err", err, "user", caller(r).ID)
+		writeErr(w, http.StatusUnprocessableEntity, "purchase_not_accepted",
+			"Solo Tube can't confirm this purchase yet. Your purchase is safe and will be confirmed later.")
 	case errors.Is(err, iap.ErrInvalid), errors.Is(err, iap.ErrNotFound):
 		s.Log.Warn("purchase rejected", "err", err, "user", caller(r).ID)
 		writeErr(w, http.StatusBadRequest, "invalid_purchase", "the store could not confirm this purchase")
@@ -60,19 +67,23 @@ func parseUserID(v string) *uuid.UUID {
 	return nil
 }
 
+func notAccepted(what string) error { return fmt.Errorf("%w: %s", iap.ErrNotAccepted, what) }
+
 // appleState verifies a signed transaction and, when the App Store Server API is
 // configured, completes it with the subscription's latest transaction and renewal info.
+// Without that answer the state comes from the device's payload alone (DeviceOnly).
 func (s *Server) appleState(ctx context.Context, jws string) (iap.AppleTransaction, store.Subscription, error) {
 	t, err := s.IAP.Apple.Transaction(jws)
 	if err != nil {
 		return t, store.Subscription{}, err
 	}
 	var ri *iap.AppleRenewalInfo
+	deviceOnly := true
 	if api := s.IAP.AppStore; api != nil {
 		st, err := api.SubscriptionStatus(ctx, t.OriginalTransactionID, t.Environment != "Production")
 		if err == nil {
 			if latest, err := s.IAP.Apple.Transaction(st.SignedTransactionInfo); err == nil && latest.OriginalTransactionID == t.OriginalTransactionID {
-				t = latest
+				t, deviceOnly = latest, false
 			}
 			if st.SignedRenewalInfo != "" {
 				if info, err := s.IAP.Apple.RenewalInfo(st.SignedRenewalInfo); err == nil {
@@ -85,7 +96,9 @@ func (s *Server) appleState(ctx context.Context, jws string) (iap.AppleTransacti
 			s.Log.Warn("App Store Server API (using the signed transaction)", "err", err)
 		}
 	}
-	return t, iap.AppleState(t, ri, time.Now()), nil
+	sub := iap.AppleState(t, ri, time.Now())
+	sub.DeviceOnly = deviceOnly
+	return t, sub, nil
 }
 
 // postApplePurchase serves POST /v1/iap/apple {signed_transaction}: a StoreKit 2
@@ -103,8 +116,7 @@ func (s *Server) postApplePurchase(w http.ResponseWriter, r *http.Request) {
 	}
 	t, sub, err := s.appleState(r.Context(), b.SignedTransaction)
 	if err == nil && !s.knownProduct(t.ProductID) {
-		err = errors.New("iap: unknown product " + t.ProductID)
-		err = errors.Join(iap.ErrInvalid, err)
+		err = notAccepted("product " + t.ProductID + " is not in IAP_PRODUCT_IDS")
 	}
 	if err != nil {
 		s.writePurchaseResult(w, r, err)
@@ -128,8 +140,12 @@ func (s *Server) postGooglePurchase(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, 8<<10, &b) {
 		return
 	}
-	if b.PurchaseToken == "" || len(b.PurchaseToken) > 512 || !s.knownProduct(b.ProductID) {
-		writeErr(w, http.StatusBadRequest, "invalid_purchase", "unknown product or purchase token")
+	if b.PurchaseToken == "" || len(b.PurchaseToken) > 512 {
+		writeErr(w, http.StatusBadRequest, "invalid_purchase", "invalid purchase token")
+		return
+	}
+	if !s.knownProduct(b.ProductID) {
+		s.writePurchaseResult(w, r, notAccepted("product "+b.ProductID+" is not in IAP_PRODUCT_IDS"))
 		return
 	}
 	ctx := r.Context()
@@ -140,21 +156,19 @@ func (s *Server) postGooglePurchase(w http.ResponseWriter, r *http.Request) {
 	}
 	sub := iap.GoogleState(sp, b.PurchaseToken, time.Now())
 	if !s.knownProduct(sub.ProductID) {
-		s.writePurchaseResult(w, r, errors.Join(iap.ErrInvalid, errors.New("iap: unknown product "+sub.ProductID)))
+		s.writePurchaseResult(w, r, notAccepted("product "+sub.ProductID+" is not in IAP_PRODUCT_IDS"))
 		return
 	}
 	uid := caller(r).ID
-	if _, err := s.Store.SaveSubscription(ctx, sub, &uid, parseUserID(iap.GoogleAccount(sp))); err != nil {
-		s.writePurchaseResult(w, r, err)
-		return
-	}
-	if iap.NeedsAcknowledge(sp) {
-		// The app acknowledges too (completePurchase); either is enough.
+	_, err = s.Store.SaveSubscription(ctx, sub, &uid, parseUserID(iap.GoogleAccount(sp)))
+	if (err == nil || errors.Is(err, store.ErrPurchaseOwned)) && iap.NeedsAcknowledge(sp) {
+		// Linked to an account (this one, or the one it was bought for): acknowledge so
+		// Play does not refund it. The app only completes purchases linked to it.
 		if err := s.IAP.Play.Acknowledge(context.WithoutCancel(ctx), sub.ProductID, b.PurchaseToken); err != nil {
 			s.Log.Warn("play acknowledge", "err", err)
 		}
 	}
-	s.writePurchaseResult(w, r, nil)
+	s.writePurchaseResult(w, r, err)
 }
 
 // ---------------------------------------------------------------- store notifications
@@ -194,12 +208,9 @@ func (s *Server) appleNotification(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK) // retrying cannot fix it
 		return
 	}
-	fresh, err := s.Store.ClaimNotification(ctx, "apple", n.NotificationUUID, n.NotificationType, t.OriginalTransactionID)
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	if !fresh {
+	if !s.knownProduct(t.ProductID) {
+		// Another subscription of the app (not Premium): nothing to grant.
+		s.Log.Warn("apple notification for a product not in IAP_PRODUCT_IDS", "product", t.ProductID, "type", n.NotificationType)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -210,13 +221,20 @@ func (s *Server) appleNotification(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sub := iap.AppleState(t, ri, time.Now())
-	res, err := s.Store.SaveSubscription(ctx, sub, nil, parseUserID(t.AppAccountToken))
+	if n.SignedDate > 0 && time.UnixMilli(n.SignedDate).After(sub.SignedAt) {
+		sub.SignedAt = time.UnixMilli(n.SignedDate).UTC()
+	}
+	// Recorded in the same transaction as the state: a crash before the commit leaves
+	// neither, and Apple's retry is processed.
+	res, fresh, err := s.Store.SaveNotifiedSubscription(ctx, "apple", n.NotificationUUID, n.NotificationType, sub, parseUserID(t.AppAccountToken))
 	if err != nil {
-		_ = s.Store.ReleaseNotification(ctx, "apple", n.NotificationUUID)
 		s.internal(w, r, err)
 		return
 	}
-	s.Log.Info("apple notification", "type", n.NotificationType, "subtype", n.Subtype, "status", res.Sub.Status, "linked", res.UserID != nil, "stale", res.Stale)
+	if fresh {
+		s.Log.Info("apple notification", "type", n.NotificationType, "subtype", n.Subtype, "status", res.Sub.Status,
+			"env", res.Sub.Environment, "linked", res.UserID != nil, "stale", res.Stale)
+	}
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -268,16 +286,13 @@ func (s *Server) googleNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	fresh, err := s.Store.ClaimNotification(ctx, "google", msgID, rtdnKind(n), token)
-	if err != nil {
+	if seen, err := s.Store.NotificationSeen(ctx, "google", msgID); err != nil {
 		s.internal(w, r, err)
 		return
-	}
-	if !fresh {
-		w.WriteHeader(http.StatusNoContent)
+	} else if seen {
+		w.WriteHeader(http.StatusNoContent) // redelivery of an applied message
 		return
 	}
-	release := func() { _ = s.Store.ReleaseNotification(ctx, "google", msgID) }
 	sp, err := s.IAP.Play.Subscription(ctx, token)
 	if errors.Is(err, iap.ErrNotFound) || errors.Is(err, iap.ErrInvalid) {
 		s.Log.Warn("rtdn purchase unknown to Play", "err", err)
@@ -285,28 +300,44 @@ func (s *Server) googleNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		release()
 		s.Log.Error("rtdn: play api", "err", err)
 		writeErr(w, http.StatusBadGateway, "store_unavailable", "play api unavailable")
 		return
 	}
 	now := time.Now()
 	sub := iap.GoogleState(sp, token, now)
-	if voided {
-		sub.Status, sub.RevokedAt, sub.AutoRenew = store.SubRevoked, &now, false
+	if !s.knownProduct(sub.ProductID) {
+		s.Log.Warn("rtdn for a product not in IAP_PRODUCT_IDS", "product", sub.ProductID)
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
-	res, err := s.Store.SaveSubscription(ctx, sub, nil, parseUserID(iap.GoogleAccount(sp)))
+	if voided {
+		// A voided order is a refund or chargeback of one order: of the current period
+		// (revoke), or of an earlier renewal while the subscription goes on. Play's own
+		// state already shows a revocation; otherwise only the current order counts.
+		v := n.VoidedPurchaseNotification
+		end := sub.EntitledUntil()
+		if end == nil || !end.After(now) || (v.OrderID != "" && v.OrderID == sub.LatestTxnID) {
+			sub.Status, sub.RevokedAt, sub.AutoRenew = store.SubRevoked, &now, false
+		} else {
+			s.Log.Info("rtdn: voided order is not the current one; keeping Play's state", "order", v.OrderID)
+		}
+	}
+	// Recorded in the same transaction as the state (see SaveNotifiedSubscription): a
+	// concurrent redelivery waits for this one, and a failure leaves no record.
+	res, fresh, err := s.Store.SaveNotifiedSubscription(ctx, "google", msgID, rtdnKind(n), sub, parseUserID(iap.GoogleAccount(sp)))
 	if err != nil {
-		release()
 		s.internal(w, r, err)
 		return
 	}
-	if iap.NeedsAcknowledge(sp) && !voided {
+	if fresh && iap.NeedsAcknowledge(sp) && sub.Status != store.SubRevoked {
 		if err := s.IAP.Play.Acknowledge(ctx, sub.ProductID, token); err != nil {
 			s.Log.Warn("play acknowledge", "err", err)
 		}
 	}
-	s.Log.Info("rtdn", "kind", rtdnKind(n), "status", res.Sub.Status, "linked", res.UserID != nil)
+	if fresh {
+		s.Log.Info("rtdn", "kind", rtdnKind(n), "status", res.Sub.Status, "linked", res.UserID != nil, "stale", res.Stale)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

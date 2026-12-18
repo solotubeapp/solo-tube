@@ -57,6 +57,9 @@ type subscriptionOut struct {
 	ExpiresAt *time.Time `json:"expires_at"`
 	AutoRenew bool       `json:"auto_renew"`
 	IsTrial   bool       `json:"is_trial"`
+	// Sandbox: an App Store sandbox / TestFlight or Play test purchase (App Review,
+	// testers), not a paid one.
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 // entitlement is the app's view of the caller's plan (GET /v1/me/entitlement and the
@@ -89,7 +92,7 @@ func (s *Server) entitlementOf(r *http.Request) (entitlement, error) {
 		switch {
 		case err == nil:
 			e.Subscription = &subscriptionOut{Platform: sub.Platform, ProductID: sub.ProductID, Status: sub.Status,
-				ExpiresAt: sub.EntitledUntil(), AutoRenew: sub.AutoRenew, IsTrial: sub.IsTrial}
+				ExpiresAt: sub.EntitledUntil(), AutoRenew: sub.AutoRenew, IsTrial: sub.IsTrial, Sandbox: sub.Environment == "sandbox"}
 		case !errors.Is(err, store.ErrNotFound):
 			return e, err
 		}

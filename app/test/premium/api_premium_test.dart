@@ -85,6 +85,17 @@ void main() {
         throwsA(isA<PurchaseRejectedException>().having((r) => r.reason, 'reason', reason)),
       );
     }
+    // The server's own configuration (product ids, sandbox): not a verdict on the purchase.
+    status = 422;
+    body = err('purchase_not_accepted');
+    await expectLater(
+      repo.verifyPurchase(const ApplePurchaseProof('x')),
+      throwsA(isA<PurchaseRejectedException>().having((r) => r.reason, 'reason', PurchaseRejection.unavailable)),
+    );
+    // Only invalid_purchase is a verdict; any other 400 is kept for a retry.
+    status = 400;
+    body = err('bad_request');
+    await expectLater(repo.verifyPurchase(const ApplePurchaseProof('x')), throwsA(isA<DioException>()));
     status = 502;
     body = err('store_unavailable');
     await expectLater(repo.verifyPurchase(const ApplePurchaseProof('x')), throwsA(isA<DioException>()), reason: 'kept for a retry');

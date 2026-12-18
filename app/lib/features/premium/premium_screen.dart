@@ -492,7 +492,7 @@ class _PremiumActive extends ConsumerWidget {
     final sub = ent.subscription;
     final until = ent.premiumUntil;
     final signedIn = (ref.watch(authStateProvider).value ?? ref.read(authServiceProvider).current).signedIn;
-    final String line;
+    String line;
     if (sub == null) {
       line = until == null ? 'Premium is on for this account.' : 'Premium until ${formatDate(until)}.';
     } else if (sub.isTrial) {
@@ -502,6 +502,7 @@ class _PremiumActive extends ConsumerWidget {
     } else {
       line = 'Your ${sub.planName} ends on ${until == null ? '' : formatDate(until)}. It won’t renew.';
     }
+    if (sub?.sandbox ?? false) line += ' This is a store test purchase.';
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 44, 24, 24),
       children: [

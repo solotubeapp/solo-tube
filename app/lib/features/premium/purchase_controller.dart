@@ -69,13 +69,16 @@ class PurchaseState {
 /// Purchases and restores. Listens to the store from app start (main reads it), so a
 /// purchase that completes while the app was closed, a renewal bought on another
 /// device or an unfinished transaction from an earlier launch is confirmed with the
-/// server too. A store transaction is finished only after the server confirmed it (or
-/// refused it for good); otherwise the store delivers it again at the next launch.
+/// server too; [syncPending] picks up the Play purchases the stream does not deliver
+/// again. A store transaction is finished only after the server confirmed it (App
+/// Store: or gave a verdict about that very purchase); otherwise the store keeps it
+/// and it is sent again at the next launch.
 class PurchaseController extends Notifier<PurchaseState> {
   StreamSubscription<List<StorePurchase>>? _sub;
   final _verifying = <String>{};
   Completer<void>? _restoreSeen;
   String? _accountId;
+  DateTime? _lastSync;
 
   Billing get _billing => ref.read(billingProvider);
 
@@ -153,6 +156,26 @@ class PurchaseController extends Notifier<PurchaseState> {
 
   void clearMessage() => state = state.copyWith(clearMessage: true);
 
+  /// Sends the server the paid purchases the store still holds unfinished (Google Play:
+  /// bought while the server could not be reached; Play refunds them after 3 days if
+  /// they are never acknowledged). Quiet: it runs at launch and on resume, so it shows
+  /// no progress and no error of its own. [minInterval] skips it when the last one was
+  /// that recent (app resume).
+  Future<void> syncPending({Duration minInterval = Duration.zero}) async {
+    final last = _lastSync;
+    if (!_billing.supported || (last != null && DateTime.now().difference(last) < minInterval)) return;
+    _lastSync = DateTime.now();
+    final List<StorePurchase> list;
+    try {
+      list = await _billing.pendingPurchases();
+    } catch (_) {
+      return; // the store is not reachable now: next launch
+    }
+    for (final p in list) {
+      if (p.status == StoreStatus.purchased && PremiumProducts.all.contains(p.productId)) await _verify(p, quiet: true);
+    }
+  }
+
   Future<void> _onUpdates(List<StorePurchase> list) async {
     for (final p in list) {
       if (!PremiumProducts.all.contains(p.productId) && p.status != StoreStatus.error) continue;
@@ -175,7 +198,7 @@ class PurchaseController extends Notifier<PurchaseState> {
     }
   }
 
-  Future<void> _verify(StorePurchase p) async {
+  Future<void> _verify(StorePurchase p, {bool quiet = false}) async {
     final proof = p.proof;
     if (proof == null) return;
     final key = switch (proof) {
@@ -183,23 +206,31 @@ class PurchaseController extends Notifier<PurchaseState> {
       GooglePurchaseProof(:final purchaseToken) => purchaseToken,
     };
     if (!_verifying.add(key)) return;
-    final visible = state.phase != PurchasePhase.idle && state.phase != PurchasePhase.success;
+    final visible = !quiet && state.phase != PurchasePhase.idle && state.phase != PurchasePhase.success;
     if (visible) state = state.copyWith(phase: PurchasePhase.verifying, clearMessage: true);
     try {
       final e = await ref.read(repositoryProvider).verifyPurchase(proof);
       await ref.read(entitlementProvider.notifier).apply(e);
       await _finish(p);
-      state = state.copyWith(phase: e.hasAccountPremium ? PurchasePhase.success : PurchasePhase.idle, clearMessage: true);
+      if (!quiet || e.hasAccountPremium) {
+        state = state.copyWith(phase: e.hasAccountPremium ? PurchasePhase.success : PurchasePhase.idle, clearMessage: true);
+      }
     } on PurchaseRejectedException catch (r) {
-      // Refused for good (another account's purchase, not a valid one): finish it so
-      // the store stops delivering it. "Unavailable" keeps it for a later launch.
-      if (r.reason != PurchaseRejection.unavailable) await _finish(p);
-      state = state.copyWith(phase: PurchasePhase.idle, message: r.message);
+      // A verdict about this purchase (another account's, not a valid one): on the App
+      // Store finish it so StoreKit stops delivering it. On Google Play finishing means
+      // acknowledging, which keeps the learner's money: only a purchase the server
+      // linked is acknowledged (it acknowledges itself what it links to another
+      // account), the rest Play refunds. "Unavailable" (the server is not set up for
+      // it yet) keeps it for a later launch everywhere.
+      if (r.reason != PurchaseRejection.unavailable && proof is ApplePurchaseProof) await _finish(p);
+      if (!quiet || r.reason == PurchaseRejection.ownedElsewhere) state = state.copyWith(phase: PurchasePhase.idle, message: r.message);
     } catch (_) {
-      state = state.copyWith(
-        phase: PurchasePhase.idle,
-        message: 'Couldn’t reach Solo Tube to confirm your purchase. It’s safe: it will be confirmed the next time you open the app.',
-      );
+      if (!quiet) {
+        state = state.copyWith(
+          phase: PurchasePhase.idle,
+          message: 'Couldn’t reach Solo Tube to confirm your purchase. It’s safe: it will be confirmed the next time you open the app.',
+        );
+      }
     } finally {
       _verifying.remove(key);
     }

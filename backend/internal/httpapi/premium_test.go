@@ -37,9 +37,19 @@ type fakePlay struct {
 	subs  map[string]*androidpublisher.SubscriptionPurchaseV2
 	acked []string
 	fail  bool
+	// hook runs on each Subscription call, outside the lock (tests block or fail it).
+	hook func(token string) error
 }
 
 func (f *fakePlay) Subscription(_ context.Context, token string) (*androidpublisher.SubscriptionPurchaseV2, error) {
+	f.mu.Lock()
+	hook := f.hook
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(token); err != nil {
+			return nil, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {
@@ -466,9 +476,8 @@ func TestApplePurchaseFlow(t *testing.T) {
 	}
 	// Invalid input.
 	for name, jws := range map[string]string{
-		"garbage":       "x.y.z",
-		"other chain":   iaptest.NewAppleChain(true).Sign(tx),
-		"other product": e.chain.Sign(iaptest.Transaction(testBundle, "3000", "3001", "other.product", now, now.AddDate(1, 0, 0))),
+		"garbage":     "x.y.z",
+		"other chain": iaptest.NewAppleChain(true).Sign(tx),
 	} {
 		if code := e.applePurchase(alice, "a-phone", jws, &errOut); code != 400 || errOut.Error.Code != "invalid_purchase" {
 			t.Fatalf("%s: %d %+v", name, code, errOut)
@@ -636,14 +645,15 @@ func TestGooglePurchaseFlow(t *testing.T) {
 	if len(e.play.acked) != 1 || e.play.acked[0] != product12+"/tok-1" {
 		t.Fatalf("acknowledged: %v", e.play.acked)
 	}
-	// Unknown tokens and products are rejected; the store being down is retryable.
+	// Unknown tokens are rejected, products this server does not sell are not accepted
+	// (a configuration problem: 422); the store being down is retryable.
 	var errOut struct {
 		Error struct{ Code string } `json:"error"`
 	}
 	if code := e.do("POST", "/v1/iap/google", dan, map[string]string{"product_id": product12, "purchase_token": "nope"}, &errOut); code != 400 {
 		t.Fatalf("unknown token: %d", code)
 	}
-	if code := e.do("POST", "/v1/iap/google", dan, map[string]string{"product_id": "x", "purchase_token": "tok-1"}, nil); code != 400 {
+	if code := e.do("POST", "/v1/iap/google", dan, map[string]string{"product_id": "x", "purchase_token": "tok-1"}, nil); code != 422 {
 		t.Fatalf("unknown product: %d", code)
 	}
 	e.play.fail = true
@@ -689,15 +699,17 @@ func TestGooglePurchaseFlow(t *testing.T) {
 	if ent = e.entitlement(dan, testDevice); ent.AccountPremium {
 		t.Fatalf("on hold: %+v", ent)
 	}
-	// Recovered.
-	e.play.set("tok-2", playSub("SUBSCRIPTION_STATE_ACTIVE", product6, now.AddDate(0, 6, 0), danID.String()))
+	// Recovered (order GPA.1 paid the current period).
+	recovered := playSub("SUBSCRIPTION_STATE_ACTIVE", product6, now.AddDate(0, 6, 0), danID.String())
+	recovered.LineItems[0].LatestSuccessfulOrderId = "GPA.1"
+	e.play.set("tok-2", recovered)
 	if code := push(rtdnBody("m-3", 1, "tok-2", false), auth); code != 204 {
 		t.Fatal(code)
 	}
 	if ent = e.entitlement(dan, testDevice); !ent.Premium {
 		t.Fatalf("recovered: %+v", ent)
 	}
-	// Duplicate delivery is a no-op; a voided purchase (refund) revokes.
+	// Duplicate delivery is a no-op; voiding the current order (refund) revokes.
 	if code := push(rtdnBody("m-3", 1, "tok-2", false), auth); code != 204 {
 		t.Fatal(code)
 	}
