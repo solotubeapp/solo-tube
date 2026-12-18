@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["<APPLE_TEAM_ID>.com.solotube.soloTube"],
+        "components": [
+          {"/": "/i/*"}, {"/": "/s/*"}, {"/": "/invite"}, {"/": "/watch/*"},
+          {"/": "/clip/*"}, {"/": "/clips"}, {"/": "/channel/*"}, {"/": "/streak"}
+        ],
+        "appID": "<APPLE_TEAM_ID>.com.solotube.soloTube",
+        "paths": ["/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak"]
+      }
+    ]
+  }
+}

@@ -62,6 +62,8 @@ func (s *Server) Router() http.Handler {
 			r.Use(s.rateLimitIP("pub", 600, time.Minute))
 			r.Get("/topics", s.listTopics)
 			r.Get("/videos/{id}/subtitles", s.getSubtitles)
+			// Share links (wave 3): what a /s/<id> link opens (counts an open).
+			r.Get("/links/{id}", s.getLink)
 		})
 		// Email one-time code (no Firebase token yet).
 		r.Group(func(r chi.Router) {
@@ -139,7 +141,24 @@ func (s *Server) Router() http.Handler {
 			r.Get("/me/watch-time", s.getWatchTime)
 			r.Get("/channels/{id}/clips", s.getChannelClips)
 			r.Get("/channels/{id}/words", s.getChannelWords)
+
+			// Invites, share links, shared clips (wave 3: referral.go, links.go).
+			r.Get("/referral", s.getReferral)
+			r.With(s.rateLimitUser("redeem", 10, time.Hour), s.rateLimitIP("redeem_ip", 30, time.Hour)).Post("/referral/redeem", s.postRedeem)
+			r.With(s.rateLimitUser("links", 30, time.Minute), s.rateLimitUser("links_d", 300, 24*time.Hour), s.rateLimitIP("links_ip", 600, time.Hour)).
+				Post("/links", s.postLink)
+			r.Get("/clips/{id}", s.getClip)
 		})
+	})
+
+	// Invite and share link landing pages, and the files that let the apps open them
+	// (wave 3, landing.go). The web hosting rewrites these paths to the API.
+	r.Group(func(r chi.Router) {
+		r.Use(s.rateLimitIP("landing", 300, time.Minute))
+		r.Get("/i/{code}", s.inviteLanding)
+		r.Get("/s/{id}", s.shareLanding)
+		r.Get("/.well-known/apple-app-site-association", s.appleAppSiteAssociation)
+		r.Get("/.well-known/assetlinks.json", s.assetLinks)
 	})
 
 	// YouTube WebSub hub callbacks (public; pushes are HMAC-verified per channel).

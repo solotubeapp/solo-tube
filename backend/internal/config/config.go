@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -59,6 +60,20 @@ type Config struct {
 	// PushEnabled sends pushes through FCM (needs service-account credentials).
 	PushEnabled bool
 
+	// Share links and invites (wave 3). ShareBaseURL is the public site that serves the
+	// web app and the /i/<code> and /s/<id> landing pages (the hosting rewrites those
+	// paths and /.well-known/ to this API). Store URLs and app ids are optional until
+	// the apps are published; empty values hide the matching button or file.
+	ShareBaseURL      string
+	ShareImageURL     string   // default link-preview image (Open Graph) for cards without a video
+	AppStoreURL       string   // App Store page of the iOS app
+	IOSAppStoreID     string   // numeric App Store id (Safari's Smart App Banner)
+	PlayStoreURL      string   // Google Play page of the Android app
+	AppleTeamID       string   // Apple developer team id (apple-app-site-association)
+	IOSBundleID       string   // iOS bundle id (apple-app-site-association)
+	AndroidPackage    string   // Android application id (assetlinks.json)
+	AndroidCertSHA256 []string // SHA-256 fingerprints of the Android signing certificates (assetlinks.json)
+
 	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
 	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
 	// per-IP rate limits cannot be dodged by setting a header.
@@ -96,6 +111,21 @@ func Load() (Config, error) {
 		WebSubSecret:      os.Getenv("WEBSUB_SECRET"),
 		WebSubHub:         get("WEBSUB_HUB", "https://pubsubhubbub.appspot.com/subscribe"),
 		PushEnabled:       getBool("PUSH_ENABLED", false),
+		ShareBaseURL:      strings.TrimRight(get("SHARE_BASE_URL", "https://solotube-preview.web.app"), "/"),
+		ShareImageURL:     os.Getenv("SHARE_IMAGE_URL"),
+		AppStoreURL:       os.Getenv("APP_STORE_URL"),
+		IOSAppStoreID:     os.Getenv("IOS_APP_STORE_ID"),
+		PlayStoreURL:      get("PLAY_STORE_URL", "https://play.google.com/store/apps/details?id=com.solotube.solo_tube"),
+		AppleTeamID:       os.Getenv("APPLE_TEAM_ID"),
+		IOSBundleID:       get("IOS_BUNDLE_ID", "com.solotube.soloTube"),
+		AndroidPackage:    get("ANDROID_PACKAGE", "com.solotube.solo_tube"),
+		AndroidCertSHA256: getList("ANDROID_CERT_SHA256", nil),
+	}
+	if c.ShareImageURL == "" {
+		c.ShareImageURL = c.ShareBaseURL + "/og/share.png"
+	}
+	if u, err := url.Parse(c.ShareBaseURL); err != nil || u.Host == "" || (u.Scheme != "https" && c.Env != "dev") {
+		return c, fmt.Errorf("SHARE_BASE_URL must be an absolute https URL")
 	}
 	for _, cidr := range getList("TRUSTED_PROXY_CIDRS", nil) {
 		_, n, err := net.ParseCIDR(cidr)
