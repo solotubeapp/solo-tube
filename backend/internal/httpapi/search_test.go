@@ -100,7 +100,7 @@ func (e *env) search(token string, params url.Values) (int, searchResp) {
 	return code, out
 }
 
-func ids(r searchResp) []string {
+func videoIDs(r searchResp) []string {
 	out := []string{}
 	for _, v := range r.Videos {
 		out = append(out, v.ID)
@@ -127,7 +127,7 @@ func TestSearchRanking(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("search: %d", code)
 	}
-	got := ids(r)
+	got := videoIDs(r)
 	if len(got) != 4 || got[0] != "travtitle01" {
 		t.Fatalf("travel results = %v, want the title match at the right level first", got)
 	}
@@ -149,30 +149,30 @@ func TestSearchRanking(t *testing.T) {
 
 	// Prefix (typeahead), stemming and accent folding.
 	if _, r := e.search(alice, url.Values{"q": {"trav"}}); len(r.Videos) != 4 {
-		t.Fatalf("prefix: %v", ids(r))
+		t.Fatalf("prefix: %v", videoIDs(r))
 	}
 	if _, r := e.search(alice, url.Values{"q": {"travelling"}}); len(r.Videos) != 4 {
-		t.Fatalf("stemming: %v", ids(r))
+		t.Fatalf("stemming: %v", videoIDs(r))
 	}
 	for _, q := range []string{"cafe", "CAFÉ", "café"} {
 		if _, r := e.search(alice, url.Values{"q": {q}}); len(r.Videos) != 1 || r.Videos[0].ID != "cafevideo01" {
-			t.Fatalf("accents %q: %v", q, ids(r))
+			t.Fatalf("accents %q: %v", q, videoIDs(r))
 		}
 	}
 	if _, r := e.search(alice, url.Values{"q": {"hanoi"}}); len(r.Videos) != 1 {
-		t.Fatalf("title word: %v", ids(r))
+		t.Fatalf("title word: %v", videoIDs(r))
 	}
 
 	// "My level" drops the C2 video; a topic narrows to that topic.
-	if _, r := e.search(alice, url.Values{"q": {"travel"}, "level": {"mine"}}); indexOf(ids(r), "travhard001") >= 0 || len(r.Videos) != 3 {
-		t.Fatalf("my level: %v", ids(r))
+	if _, r := e.search(alice, url.Values{"q": {"travel"}, "level": {"mine"}}); indexOf(videoIDs(r), "travhard001") >= 0 || len(r.Videos) != 3 {
+		t.Fatalf("my level: %v", videoIDs(r))
 	}
 	if _, r := e.search(alice, url.Values{"q": {"travel"}, "topic": {"6"}}); len(r.Videos) != 1 || r.Videos[0].ID != "travtrans01" {
-		t.Fatalf("topic filter: %v", ids(r))
+		t.Fatalf("topic filter: %v", videoIDs(r))
 	}
 	// Topic browsing without a query.
 	if _, r := e.search(alice, url.Values{"topic": {"6"}}); len(r.Videos) != 1 {
-		t.Fatalf("browse topic: %v", ids(r))
+		t.Fatalf("browse topic: %v", videoIDs(r))
 	}
 	if code, _ := e.search(alice, url.Values{"topic": {"11"}}); code != 400 {
 		t.Fatalf("bad topic: %d", code)
@@ -180,7 +180,7 @@ func TestSearchRanking(t *testing.T) {
 
 	// No video has every word: fall back to any word.
 	if _, r := e.search(alice, url.Values{"q": {"travel zzqqxx"}}); r.Match != "any" || len(r.Videos) != 4 {
-		t.Fatalf("fallback: %s %v", r.Match, ids(r))
+		t.Fatalf("fallback: %s %v", r.Match, videoIDs(r))
 	}
 	// Channels tab, and following shows up after a follow.
 	e.do("PUT", "/v1/channels/"+cityID+"/follow", alice, nil, nil)
@@ -193,7 +193,7 @@ func TestSearchRanking(t *testing.T) {
 	// A blocked channel disappears from search.
 	e.do("POST", "/v1/videos/travtitle01/feedback", alice, map[string]string{"type": "block_channel"}, nil)
 	if _, r := e.search(alice, url.Values{"q": {"travel"}}); len(r.Videos) != 0 {
-		t.Fatalf("blocked channel still found: %v", ids(r))
+		t.Fatalf("blocked channel still found: %v", videoIDs(r))
 	}
 }
 
@@ -211,7 +211,7 @@ func TestSearchEscaping(t *testing.T) {
 		}
 		if q == `!!!` || q == `   ` || q == `:*` || q == `<->` {
 			if len(r.Videos) != 0 {
-				t.Fatalf("q=%q: no words must give no results, got %v", q, ids(r))
+				t.Fatalf("q=%q: no words must give no results, got %v", q, videoIDs(r))
 			}
 		}
 	}
@@ -313,12 +313,12 @@ func TestSearchIndexFollowsEdits(t *testing.T) {
 	}
 	must(t, e.st.UpsertChannel(ctx, store.Channel{ID: cityID, Title: "Wanderlust Diaries"}))
 	if _, r := e.search("dev:alice", url.Values{"q": {"wanderlust"}}); len(r.Videos) != 5 {
-		t.Fatalf("renamed channel: %v", ids(r))
+		t.Fatalf("renamed channel: %v", videoIDs(r))
 	}
 	score := float32(1)
 	must(t, e.st.SaveTrack(ctx, store.Track{VideoID: "cafevideo01", Lang: "en", Kind: "original", Source: "stt", ModelVersion: "t",
 		Cues: json.RawMessage(`[{"i":1,"s":0,"e":2,"t":"The croissant is flaky."}]`), CueCount: 1, QAScore: &score, Status: "published"}))
 	if _, r := e.search("dev:alice", url.Values{"q": {"croissants"}}); len(r.Videos) != 1 {
-		t.Fatalf("new transcript: %v", ids(r))
+		t.Fatalf("new transcript: %v", videoIDs(r))
 	}
 }

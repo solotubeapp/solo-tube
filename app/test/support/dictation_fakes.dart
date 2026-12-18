@@ -14,6 +14,7 @@ import 'package:solo_tube/features/dictation/dictation_items.dart';
 import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
+import 'package:solo_tube/models/learning.dart';
 
 class FakeAuth implements AuthService {
   FakeAuth({this.kind = AuthKind.account});
@@ -73,6 +74,25 @@ const explainAnswer = ExplainAnswer(
 /// In-memory repository: subtitles per video, recently watched, dictation and
 /// explain calls recorded.
 class FakeRepo implements SoloRepository {
+  // Saved words / streak (wave 2): kept on the device in these tests.
+  @override
+  bool get syncsLearnerState => false;
+  @override
+  Future<WordsDelta> wordsSince(String cursor) async => WordsDelta(items: const [], cursor: cursor, hasMore: false, limit: null);
+  @override
+  Future<void> putWord(SavedWord w, String lang) async {}
+  @override
+  Future<void> deleteWord(String lemma) async {}
+  @override
+  Future<void> postReviews(List<Map<String, Object?>> reviews) async {}
+  @override
+  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days) async => const StreakSnapshot(current: 0, best: 0, days: []);
+  @override
+  Future<void> updateSettings(Map<String, Object?> patch) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('FakeRepo: ${invocation.memberName}');
+
   FakeRepo({Map<String, List<Cue>>? subs, List<VideoCard>? sources}) : subs = subs ?? {}, sources = sources ?? [];
 
   final Map<String, List<Cue>> subs;

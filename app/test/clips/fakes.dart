@@ -7,6 +7,9 @@ import 'package:solo_tube/features/clips/clip_player.dart';
 import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/models/clip.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/models/learning.dart';
+
+import '../support/fake_audio.dart';
 
 VideoCard video(String id, {String channel = 'UCchannel000000000000001', String channelTitle = 'Rail Stories', double level = 7, DateTime? published}) =>
     VideoCard(
@@ -62,6 +65,22 @@ const track = [
 
 /// In-memory repository: clip pages per tab, a subtitle track, a tiny dictionary.
 class FakeRepo implements SoloRepository {
+  // Saved words / streak (wave 2): kept on the device in these tests.
+  @override
+  bool get syncsLearnerState => false;
+  @override
+  Future<WordsDelta> wordsSince(String cursor) async => WordsDelta(items: const [], cursor: cursor, hasMore: false, limit: null);
+  @override
+  Future<void> putWord(SavedWord w, String lang) async {}
+  @override
+  Future<void> deleteWord(String lemma) async {}
+  @override
+  Future<void> postReviews(List<Map<String, Object?>> reviews) async {}
+  @override
+  Future<StreakSnapshot> postActivity(int tzOffsetMinutes, Map<String, ActivityTotals> days) async => const StreakSnapshot(current: 0, best: 0, days: []);
+  @override
+  Future<void> updateSettings(Map<String, Object?> patch) async {}
+
   FakeRepo({Map<ClipTab, List<ClipPage>>? pages}) : pages = pages ?? {};
 
   final Map<ClipTab, List<ClipPage>> pages;
@@ -185,6 +204,7 @@ class RecordingEvents extends EventLogger {
 }
 
 class SilentPronouncer extends Pronouncer {
+  SilentPronouncer() : super(clips: FakeClips(), speech: FakeSpeech());
   @override
   Future<void> speak(String word, Voice v) async {}
   @override

@@ -37,7 +37,7 @@ type Deps struct {
 	Pipeline *pipeline.Pipeline
 	Dict     *dict.Service
 	Explain  *explain.Service // AI explain (wave 2)
-	Notify   *notify.Service // new-video detection, fan-out and push (Sender set by the worker)
+	Notify   *notify.Service  // new-video detection, fan-out and push (Sender set by the worker)
 }
 
 // NewLogger returns the JSON stdout logger used everywhere (12-factor logs).

@@ -8,6 +8,7 @@ import '../../core/words.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../dictation/dictation_screen.dart';
 import '../translate/pronouncer.dart';
 import 'word_detail_sheet.dart';
 
@@ -123,12 +124,12 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
   }
 }
 
-class _SummaryCard extends StatelessWidget {
+class _SummaryCard extends ConsumerWidget {
   const _SummaryCard({required this.due, required this.saved});
   final int due, saved;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
     return Container(
       padding: const EdgeInsets.all(16),
@@ -181,7 +182,7 @@ class _SummaryCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _PillButton(label: 'Dictation', icon: Icons.headphones_rounded, onTap: () => context.push('/dictation')),
+                child: _PillButton(label: 'Dictation', icon: Icons.headphones_rounded, onTap: () => openDictation(context, ref)),
               ),
             ],
           ),
@@ -393,19 +394,4 @@ class _WordRow extends ConsumerWidget {
         ),
       );
   }
-}
-
-class ClipsScreen extends StatelessWidget {
-  const ClipsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Scaffold(
-    body: SafeArea(
-      child: MessageView(
-        icon: Icons.smart_display_outlined,
-        title: 'Clips are coming',
-        body: 'Short moments cut from the videos you watch, with bilingual subtitles. They arrive in the next update.',
-      ),
-    ),
-  );
 }

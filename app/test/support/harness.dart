@@ -19,8 +19,10 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 
 import 'fakes.dart';
+import 'fake_audio.dart';
 
 class FakePronouncer extends Pronouncer {
+  FakePronouncer() : super(clips: FakeClips(), speech: FakeSpeech());
   final spoken = <String>[];
   @override
   Future<void> speak(String word, Voice v) async => spoken.add(word);

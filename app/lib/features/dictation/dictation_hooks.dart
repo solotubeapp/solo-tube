@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/events.dart';
+import '../../core/streak.dart';
 import 'checker.dart';
 import 'dictation_items.dart';
 
@@ -8,11 +9,8 @@ import 'dictation_items.dart';
 /// was counted. Logs the learning event; this is also where a finished sentence
 /// counts as streak activity.
 ///
-/// INTEGRATION (wave 2 merge): `streakProvider` lives in app/lib/core/streak.dart
-/// (another agent's branch, not in this one). Wire it here, e.g.
-/// `ref.read(streakProvider.notifier).recordActivity();`, so dictation keeps the
-/// streak alive like watching does.
 void onDictationSentenceDone(WidgetRef ref, DictationItem item, DictationResult result) {
+  ref.read(streakProvider.notifier).recordActivity(ActivityKind.dictation);
   ref
       .read(eventsProvider)
       .log(

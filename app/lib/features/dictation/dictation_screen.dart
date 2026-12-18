@@ -9,6 +9,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 import '../../core/entitlements.dart';
 import '../../core/events.dart';
 import '../../core/providers.dart';
+import '../../core/words.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
@@ -40,6 +41,7 @@ enum DictationLimitChoice { premium, review, tomorrow }
 Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef ref) {
   final q = ref.read(dictationQuotaProvider);
   final saved = ref.read(savedWordsProvider).length;
+  final due = ref.read(dueWordsCountProvider);
   ref.read(eventsProvider).log('limit_shown', props: {'feature': 'dictation'});
   return showModalBottomSheet<DictationLimitChoice>(
     context: context,
@@ -67,7 +69,11 @@ Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef
           icon: Icons.style_outlined,
           iconColor: StColors.green,
           title: 'Review your words instead',
-          subtitle: saved == 0 ? 'Save words from videos to review them' : '$saved word${saved == 1 ? '' : 's'} ready to review',
+          subtitle: saved == 0
+              ? 'Save words from videos to review them'
+              : due == 0
+              ? '$saved saved word${saved == 1 ? '' : 's'}'
+              : '$due word${due == 1 ? '' : 's'} ready to review',
           onTap: () {
             Navigator.of(ctx).pop(DictationLimitChoice.review);
             context.go('/words');

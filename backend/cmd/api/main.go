@@ -45,7 +45,7 @@ func main() {
 		Cfg: d.Cfg, Store: d.Store, Redis: d.Redis, Verifier: verifier, Log: log,
 		Feed: &feed.Service{Store: d.Store, Redis: d.Redis}, Dict: d.Dict, Pipeline: d.Pipeline,
 		Explain: d.Explain,
-		Notify: d.Notify,
+		Notify:  d.Notify,
 	}
 	if withCreds {
 		var mailer auth.Mailer = auth.LogMailer{Log: log}

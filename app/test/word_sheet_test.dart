@@ -7,6 +7,7 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
+import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/models.dart';
 
 import 'support/fake_audio.dart';
@@ -24,6 +25,12 @@ class _Repo implements SoloRepository {
 
   @override
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) async {}
+
+  @override
+  bool get syncsLearnerState => false;
+
+  @override
+  Future<ExplainQuota> explainQuota() async => const ExplainQuota(premium: false, freeLimit: 5, freeUsed: 0);
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
