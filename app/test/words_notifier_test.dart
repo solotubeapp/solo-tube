@@ -225,6 +225,17 @@ void main() {
     await e.words.sync();
     expect(e.repo.calls, isEmpty);
     expect(e.local.savedWords.single.key, 'commute');
+    // Nothing piles up in the outbox; undo still works inside a session.
+    expect(e.words.pendingChanges, 0);
+    e.words.beginSession();
+    final r = e.words.review('commute', Rating.again)!;
+    await e.words.sync();
+    expect(e.words.undoReview(r), isTrue);
+    e.words.review('commute', Rating.good);
+    e.words.endSession();
+    await settle();
+    expect(e.words.pendingChanges, 0);
+    expect(e.words.find('commute')!.flashcard.state, CardState.review);
   });
 }
 

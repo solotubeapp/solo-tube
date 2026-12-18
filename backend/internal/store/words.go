@@ -232,33 +232,44 @@ func ClampCard(c Card, reviewedAt time.Time) Card {
 // review is the newest one for the word, so batches from two devices arriving out of
 // order still end on the latest answer. Returns how many reviews were new.
 func (s *Store) ApplyReviews(ctx context.Context, userID uuid.UUID, reviews []Review) (int, error) {
+	if len(reviews) == 0 {
+		return 0, nil
+	}
+	// One statement per review (log insert + card update only if the insert was new),
+	// all sent in a single round trip.
+	b := &pgx.Batch{}
+	for _, rv := range reviews {
+		c := ClampCard(rv.Card, rv.ReviewedAt)
+		b.Queue(`
+			WITH ins AS (
+				INSERT INTO word_reviews (id, user_id, lemma, rating, reviewed_at, duration_ms, card_state, stability, difficulty, due)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				ON CONFLICT (id) DO NOTHING
+				RETURNING 1
+			), upd AS (
+				UPDATE user_words SET card_state = $7, card_step = $11, stability = $8, difficulty = $9, due = $10,
+					last_review = $5, reps = GREATEST(reps + 1, $12), lapses = GREATEST(lapses, $13),
+					rev = nextval('user_words_rev_seq'), updated_at = now()
+				WHERE user_id = $2 AND lemma = $3 AND (last_review IS NULL OR last_review <= $5) AND EXISTS (SELECT 1 FROM ins)
+				RETURNING 1
+			)
+			SELECT count(*) FROM ins`,
+			rv.ID, userID, rv.Lemma, rv.Rating, rv.ReviewedAt, rv.DurationMs, c.State, *c.Stability, *c.Difficulty, c.Due,
+			c.Step, c.Reps, c.Lapses)
+	}
 	n := 0
 	err := s.Tx(ctx, func(tx pgx.Tx) error {
 		n = 0
-		for _, rv := range reviews {
-			c := ClampCard(rv.Card, rv.ReviewedAt)
-			tag, err := tx.Exec(ctx, `
-				INSERT INTO word_reviews (id, user_id, lemma, rating, reviewed_at, duration_ms, card_state, stability, difficulty, due)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-				ON CONFLICT (id) DO NOTHING`,
-				rv.ID, userID, rv.Lemma, rv.Rating, rv.ReviewedAt, rv.DurationMs, c.State, *c.Stability, *c.Difficulty, c.Due)
-			if err != nil {
+		br := tx.SendBatch(ctx, b)
+		for range reviews {
+			var k int
+			if err := br.QueryRow().Scan(&k); err != nil {
+				br.Close()
 				return err
 			}
-			if tag.RowsAffected() == 0 {
-				continue
-			}
-			n++
-			if _, err := tx.Exec(ctx, `
-				UPDATE user_words SET card_state = $3, card_step = $4, stability = $5, difficulty = $6, due = $7,
-					last_review = $8, reps = GREATEST(reps + 1, $9), lapses = GREATEST(lapses, $10),
-					rev = nextval('user_words_rev_seq'), updated_at = now()
-				WHERE user_id = $1 AND lemma = $2 AND (last_review IS NULL OR last_review <= $8)`,
-				userID, rv.Lemma, c.State, c.Step, *c.Stability, *c.Difficulty, c.Due, rv.ReviewedAt, c.Reps, c.Lapses); err != nil {
-				return err
-			}
+			n += k
 		}
-		return nil
+		return br.Close()
 	})
 	return n, err
 }

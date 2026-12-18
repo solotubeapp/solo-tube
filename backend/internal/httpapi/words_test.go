@@ -109,7 +109,7 @@ func TestWordsSync(t *testing.T) {
 	r1 := uuid.New()
 	batch := map[string]any{"reviews": []any{
 		reviewBody(r1, "commute", 3, now.Add(-time.Minute), 2, 2.3065, 2.118, now.Add(48*time.Hour)),
-		reviewBody(uuid.Nil, "commute", 3, now, 2, 1, 1, now), // no id: rejected
+		reviewBody(uuid.Nil, "commute", 3, now, 2, 1, 1, now),   // no id: rejected
 		reviewBody(uuid.New(), "commute", 9, now, 2, 1, 1, now), // bad rating: rejected
 	}}
 	var acc map[string]int

@@ -197,7 +197,12 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
   /// Pushes queued changes, then pulls changes from other devices. Safe to call any
   /// time: overlapping calls coalesce, and failures leave the outbox for next time.
   Future<void> sync() {
-    if (!ref.read(repositoryProvider).syncsLearnerState) return Future.value();
+    if (!ref.read(repositoryProvider).syncsLearnerState) {
+      // Nothing to send to: keep only what undo may still need (answers of the open session).
+      final before = _outbox.length;
+      _outbox.removeWhere((o) => _sessions == 0 || o['op'] != 'review');
+      return _outbox.length == before ? Future.value() : _persist();
+    }
     final running = _running;
     if (running != null) {
       // A pass is in flight and may have missed the latest change: one more pass
