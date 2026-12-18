@@ -35,14 +35,15 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ipa  # noqa: E402
 
-PIPELINE = "kokoro-v1.0/p3"  # bump when processing changes so every clip is re-rendered
+PIPELINE = "kokoro-v1.0/p4"  # bump when processing changes so every clip is re-rendered
 SR = 24000
 VOICES = {"us": ("af_heart", "en-us"), "uk": ("bf_emma", "en-gb")}
 SLOW_SPEED = 0.7
 LEAD_IN = 0.09  # seconds of silence before speech (iOS / Bluetooth swallow the first ms)
 TAIL = 0.15
 TARGET_MEAN_DB = -18.0
-PEAK_CEIL_DB = -1.5
+PEAK_CEIL_DB = -2.0  # sample peak after limiting; MP3 encoding adds up to ~1 dB on top
+MAX_LIMIT_DB = 8.0  # most a peak is pulled down to reach the loudness target
 BITRATE = "40k"
 MAX_SECONDS = {"": 4.0, "-slow": 6.0}  # per clip, per word (multi-word entries scale by word count)
 
@@ -149,6 +150,23 @@ def atempo(a: np.ndarray, factor: float) -> np.ndarray:
     return np.frombuffer(p.stdout, dtype=np.float32)
 
 
+def limit(a: np.ndarray, ceil: float, ms: float = 3.0) -> np.ndarray:
+    """Look-ahead peak limiter: |out| <= ceil, gain changes smoothed over ~2*ms.
+
+    The needed gain per sample is min-filtered and then averaged over the same centred
+    window, so the smoothed gain never exceeds what any sample needs (no overshoot) and
+    words with one loud plosive reach the loudness target without clipping.
+    """
+    need = np.minimum(1.0, ceil / np.maximum(np.abs(a), 1e-9))
+    if need.min() >= 1.0:
+        return a
+    w = max(1, int(SR * ms / 1000))
+    padded = np.pad(need, w, constant_values=1.0)
+    g = np.lib.stride_tricks.sliding_window_view(padded, 2 * w + 1).min(axis=1)
+    g = np.convolve(np.pad(g, w, mode="edge"), np.ones(2 * w + 1) / (2 * w + 1), mode="valid")
+    return a * np.minimum(g, need)
+
+
 def finish(a: np.ndarray, ref_seconds: float | None) -> tuple[np.ndarray, float]:
     """Trim, slow down further if Slow came out too close to normal, loudness-normalise, pad."""
     a = trim(a)
@@ -159,8 +177,8 @@ def finish(a: np.ndarray, ref_seconds: float | None) -> tuple[np.ndarray, float]
         a = atempo(a, max(speech / (1.4 * ref_seconds), 0.5))
         speech = len(a) / SR
     mean, peak = loudness(a)
-    gain = min(TARGET_MEAN_DB - mean, PEAK_CEIL_DB - peak)
-    a = a * (10 ** (gain / 20))
+    gain = min(TARGET_MEAN_DB - mean, PEAK_CEIL_DB - peak + MAX_LIMIT_DB)
+    a = limit(a * (10 ** (gain / 20)), 10 ** (PEAK_CEIL_DB / 20))
     fade = int(SR * 0.005)
     a[:fade] *= np.linspace(0, 1, fade)
     a[-fade:] *= np.linspace(1, 0, fade)

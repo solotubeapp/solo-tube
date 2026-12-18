@@ -10,7 +10,7 @@ through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT).
 | `uk.mp3` | `bf_emma` | 1.0 |
 | `us-slow.mp3` / `uk-slow.mp3` | same | 0.7 (stretched further if it came out < 1.3x the normal clip) |
 
-Every clip: silence trimmed, loudness normalised (speech RMS -18 dB, peak <= -1.5 dBFS),
+Every clip: silence trimmed, loudness normalised (speech RMS -18 dB; a look-ahead limiter keeps sample peaks <= -2 dBFS, ~-1 dBFS after MP3),
 90 ms of silence before the word (iOS / Bluetooth swallow the first milliseconds), 150 ms after,
 5 ms fades, mono 24 kHz MP3 at 40 kbps (~4-9 KB per clip).
 
@@ -51,3 +51,11 @@ or `PIPELINE` version change) and exit non-zero when any clip failed.
 
 Upload `out/audio/v1/` to the bucket, then `stctl import-pronunciation` (see backend/README.md).
 For a new render that changes existing clips use `--version v2` so CDN caches never serve old audio.
+
+For the static web preview (no database), `preview_dict.py` applies the same tips, IPA
+corrections and audio URLs to an exported `dict.<lang>.json`:
+
+```sh
+python3 preview_dict.py --dict <dict.vi.json> --tips ../../backend/data/pron_tips/vi.jsonl \
+    --manifest out/audio/v1/manifest.json --base-url data/audio --out <web>/data/dict.vi.json
+```
