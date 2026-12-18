@@ -78,9 +78,10 @@ function diffInBox(a, b, box, scale) {
 }
 
 async function run(driver, videoId) {
+  console.log(`${videoId}: loading`);
   // Set the app's storage on a non-app page of the same origin, then load the app
   // fresh (a hash-only navigation would not reload an already running app).
-  await driver.get(`${BASE}/data/catalog.json`);
+  await driver.get(`${BASE}/e2e-blank.html`); // JSON would open as a download on iPhone
   await driver.executeScript(`localStorage.clear();
     localStorage.setItem('flutter.onboarded', 'true');
     localStorage.setItem('flutter.native_lang', '"vi"');
@@ -201,6 +202,7 @@ for (let attempt = 1; attempt <= 4 && !driver; attempt++) {
   }
 }
 if (!driver) { console.log('FAILED: could not start Safari on the simulator'); process.exit(1); }
+await driver.manage().setTimeouts({ pageLoad: 90000, script: 30000 });
 console.log('session started');
 try {
   for (const v of VIDEOS) {

@@ -76,6 +76,7 @@ jobs:
         env: {SIM_UDID: "${{ steps.sim.outputs.udid }}"}
         run: |
           npm install --no-audit --no-fund
+          echo '<!doctype html><meta charset="utf-8"><title>e2e</title>' > ../public/e2e-blank.html
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
           # perl alarm = a hard time limit for each command (macOS has no `timeout`)
