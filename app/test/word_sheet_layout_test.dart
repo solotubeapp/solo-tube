@@ -19,7 +19,7 @@ import 'support/harness.dart' show loadFonts;
 
 class _Repo implements SoloRepository {
   @override
-  Future<DictEntry> lookup(String word, String lang) async => _country;
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async => _country;
 
   @override
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) async {}

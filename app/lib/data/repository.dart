@@ -43,9 +43,11 @@ abstract interface class SoloRepository {
   Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0});
   Future<void> setFollow(String channelId, bool follow);
 
-  /// A dictionary entry for reference (pronunciation, dictation): not a translation,
-  /// so it does not count toward the Free daily translations.
-  Future<DictEntry> lookup(String word, String lang);
+  /// A dictionary entry outside the word sheet (dictation's missed word). The server
+  /// counts it toward the Free daily translations like a tap (a word already translated
+  /// today is free). With [audioOnly] (pronunciation) it does not count, and the entry
+  /// comes without its translation (meaning, definition, tip).
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false});
 
   /// Sends a batch of behaviour events. A retried batch keeps its [batchId].
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events);

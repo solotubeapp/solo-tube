@@ -6,10 +6,15 @@ import '../data/local_store.dart';
 /// This install (or web browser) as the server knows it: Premium is used on at most 3
 /// devices per account (wave 3), and every API request names its device.
 class DeviceIdentity {
-  const DeviceIdentity({required this.id, required this.platform, required this.name, this.appVersion = appVersion_});
+  const DeviceIdentity({required this.id, required this.platform, required this.name, this.appVersion = appVersion_, this.key = ''});
 
   /// Generated once and kept on the device (LocalStore.deviceId).
   final String id;
+
+  /// The install's secret key (LocalStore.deviceKey): the server binds it to [id] the
+  /// first time it sees the device, and a request with the id but another key counts
+  /// as no device. Never shown to the learner; the server only returns device handles.
+  final String key;
 
   /// ios | android | web | other.
   final String platform;
@@ -22,6 +27,7 @@ class DeviceIdentity {
 
   Map<String, String> get headers => {
     'X-Device-Id': id,
+    if (key.isNotEmpty) 'X-Device-Key': key,
     'X-Platform': platform,
     if (name.isNotEmpty) 'X-Device-Name': _ascii(name),
     'X-App-Version': appVersion,
@@ -56,7 +62,7 @@ class DeviceIdentity {
         name = a.model.isEmpty ? '' : (a.model.toLowerCase().startsWith(a.manufacturer.toLowerCase()) ? a.model : '${_cap(a.manufacturer)} ${a.model}');
       }
     } catch (_) {}
-    return DeviceIdentity(id: local.deviceId, platform: platform, name: name);
+    return DeviceIdentity(id: local.deviceId, key: local.deviceKey, platform: platform, name: name);
   }
 
   static String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);

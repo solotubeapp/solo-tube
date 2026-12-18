@@ -150,8 +150,13 @@ class ApiRepository with _ApiDiscover, _ApiProfile, _ApiPremium, _ApiCommunity, 
   }
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async =>
-      DictEntry.fromJson(await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {'lang': lang, 'src': 'ref'}));
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async => DictEntry.fromJson(
+    await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {
+      'lang': lang,
+      'src': audioOnly ? 'audio' : 'ref',
+      'tz_offset': '${DateTime.now().timeZoneOffset.inMinutes}',
+    }),
+  );
 
   @override
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) => _dio.post('/v1/events', data: {'batch_id': batchId, 'events': events});

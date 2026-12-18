@@ -1,6 +1,7 @@
 import '../models/clip.dart';
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -175,6 +176,17 @@ class LocalStore {
     if (id != null) return id;
     final fresh = const Uuid().v4();
     _p.setString('device_id', fresh);
+    return fresh;
+  }
+
+  /// The install's secret key (wave 3): sent with [deviceId] so a copied id alone does
+  /// not count as this device on the server. Never shown or sent anywhere else.
+  String get deviceKey {
+    final k = _p.getString('device_key');
+    if (k != null) return k;
+    final r = Random.secure();
+    final fresh = base64Url.encode([for (var i = 0; i < 32; i++) r.nextInt(256)]).replaceAll('=', '');
+    _p.setString('device_key', fresh);
     return fresh;
   }
 

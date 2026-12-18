@@ -156,9 +156,10 @@ void main() {
           expect(pngSize(png), (1080, 1920));
           expect(png.length, greaterThan(20000), reason: 'a real picture, not an empty frame');
           final out = Platform.environment['SHARE_CARD_OUT'];
-          if (out != null)
+          if (out != null) {
             File('$out/${data.kind}-${theme.brightness.name}${theme.decoration == null ? '' : '-${theme.background.colors.first.toARGB32()}'}.png')
                 .writeAsBytesSync(png);
+          }
         },
       );
     }

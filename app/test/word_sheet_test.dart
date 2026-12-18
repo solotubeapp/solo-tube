@@ -19,7 +19,7 @@ class _Repo implements SoloRepository {
   final looked = <(String, String)>[];
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async {
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async {
     looked.add((word, lang));
     return entry;
   }

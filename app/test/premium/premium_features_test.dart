@@ -27,7 +27,7 @@ import '../support/harness.dart';
 class _Static extends StaticRepository {
   _Static(super.local, {required DateTime Function() now}) : super(now: now);
   @override
-  Future<DictEntry> lookup(String word, String lang) async {
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async {
     if (word == 'zzz') throw const NotFoundException();
     return DictEntry(lemma: word, ipaUs: '', ipaUk: '', pos: '', meaning: 'm', definition: '', tip: '');
   }

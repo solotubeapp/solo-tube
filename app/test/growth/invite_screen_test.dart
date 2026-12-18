@@ -124,6 +124,34 @@ void main() {
     });
   }
 
+  for (final light in [false, true]) {
+    testWidgets('a friend who has not used the app yet: Pending, and the rule is explained (${light ? 'light' : 'dark'})', (tester) async {
+      final info = ReferralInfo.fromJson({
+        'code': 'MINH4K7',
+        'url': 'https://solo.test/i/MINH4K7',
+        'joined': 2,
+        'rewarded': 1,
+        'pending': 1,
+        'bonus_earned': 100,
+        'friends': [
+          {'name': 'Bao', 'joined_at': '2026-12-17T00:00:00Z', 'rewarded': true, 'pending': true},
+          {'name': 'Linh Tran', 'joined_at': '2026-12-01T00:00:00Z', 'rewarded': true},
+        ],
+      });
+      await pumpInvite(
+        tester,
+        growth: FakeGrowth(info: info),
+        light: light,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Pending'), findsOneWidget);
+      expect(find.text('+100 each'), findsOneWidget);
+      expect(find.byKey(const ValueKey('invite-pending-note')), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('They get +100 free translations right away'), 200, scrollable: find.byType(Scrollable).first);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Have a code?: a typed code is claimed with this install; refusals are explained', (tester) async {
     final app = await pumpInvite(tester);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('invite-code-field')), 200, scrollable: find.byType(Scrollable).first);
