@@ -8,6 +8,7 @@
 //	stctl import-transcript <video_id> <groq_verbose.json>
 //	stctl process <video_id>
 //	stctl status
+//	stctl import-batch [-dict] [-force] DATA_DIR   load results of `batch run` (home pipeline)
 package main
 
 import (
@@ -27,6 +28,9 @@ import (
 	"time"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/app"
+	"github.com/solotubeapp/solo-tube/backend/internal/batch"
+	"github.com/solotubeapp/solo-tube/backend/internal/dict"
+	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 	"github.com/solotubeapp/solo-tube/backend/internal/segment"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/stt"
@@ -65,6 +69,8 @@ func main() {
 		err = status(ctx, d)
 	case "export-static":
 		err = exportStatic(ctx, d, args)
+	case "import-batch":
+		err = importBatch(ctx, d, args)
 	default:
 		usage()
 	}
@@ -74,7 +80,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR | import-batch [-dict] [-force] DATA_DIR")
 	os.Exit(2)
 }
 
@@ -348,4 +354,130 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+// importBatch loads the results of the home pipeline (cmd/batch) into the database:
+// channel, video, transcript, both subtitle tracks and the analysis, in the status the
+// batch QA gate gave them. A video that is already ready is left alone unless -force.
+// With -dict the dictionary is prefilled for the imported videos' words (Gemini).
+func importBatch(ctx context.Context, d *app.Deps, args []string) error {
+	fs := flag.NewFlagSet("import-batch", flag.ExitOnError)
+	withDict := fs.Bool("dict", false, "prefill the dictionary for the imported videos")
+	force := fs.Bool("force", false, "replace videos that are already ready")
+	_ = fs.Parse(args)
+	if fs.NArg() != 1 {
+		usage()
+	}
+	p := batch.Paths{Root: fs.Arg(0)}
+	files, err := filepath.Glob(filepath.Join(p.Root, "videos", "*", "result.json"))
+	if err != nil {
+		return err
+	}
+	var imported, kept int
+	var texts []string
+	for _, f := range files {
+		var r batch.Result
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		ok, err := importOne(ctx, d, p, r, *force)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.Video.ID, err)
+		}
+		if !ok {
+			kept++
+			continue
+		}
+		imported++
+		for _, c := range r.EN.Cues {
+			texts = append(texts, c.Text)
+		}
+	}
+	fmt.Printf("imported %d videos, kept %d already ready\n", imported, kept)
+	if *withDict && len(texts) > 0 {
+		missing, err := d.Store.MissingForms(ctx, dict.FormsInText(texts), pipeline.NativeLangs)
+		if err != nil {
+			return err
+		}
+		if len(missing) > 0 {
+			if err := d.Dict.Generate(ctx, missing, pipeline.NativeLangs); err != nil {
+				return fmt.Errorf("dictionary prefill: %w", err)
+			}
+		}
+		fmt.Printf("dictionary: %d new words\n", len(missing))
+	}
+	return nil
+}
+
+func importOne(ctx context.Context, d *app.Deps, p batch.Paths, r batch.Result, force bool) (bool, error) {
+	v := r.Video
+	if v.ID == "" || v.ChannelID == "" {
+		return false, errors.New("result has no video or channel id")
+	}
+	var tr stt.Transcript
+	raw, err := os.ReadFile(p.Transcript(v.ID))
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(raw, &tr); err != nil {
+		return false, err
+	}
+	exists, err := d.Store.ChannelExists(ctx, v.ChannelID)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		tid := v.TopicID
+		if err := d.Store.UpsertChannel(ctx, store.Channel{ID: v.ChannelID, Title: v.Channel, ThumbnailURL: v.ChannelThumb,
+			SubscriberCount: v.ChannelSubs, DefaultTopicID: &tid}); err != nil {
+			return false, err
+		}
+	}
+	if _, err := d.Store.UpsertVideoMeta(ctx, store.VideoMeta{ID: v.ID, ChannelID: v.ChannelID, Title: v.Title,
+		Description: v.Description, ThumbnailURL: v.Thumbnail, PublishedAt: v.PublishedAt, DurationSec: v.DurationSec,
+		ViewCount: v.Views, LikeCount: v.Likes}, "discovered", ""); err != nil {
+		return false, err
+	}
+	// The lease keeps the worker away while the batch result is written; wasReady
+	// tells whether the video already serves subtitles.
+	_, wasReady, err := d.Store.ClaimForProcessing(ctx, v.ID, 5*time.Minute)
+	if err != nil {
+		return false, err
+	}
+	if wasReady && !force {
+		_ = d.Store.ReleaseProcessLease(ctx, v.ID)
+		return false, nil
+	}
+	if err := d.Store.SaveTranscript(ctx, v.ID, "", "stt", tr.Model, "en", tr.Words, tr.Segments); err != nil {
+		return false, err
+	}
+	trackStatus := "published"
+	if r.Status != "ready" {
+		trackStatus = "needs_review"
+	}
+	enCues, _ := json.Marshal(r.EN.Cues)
+	enIssues, _ := json.Marshal(r.EN.QA.Issues)
+	viLines, _ := json.Marshal(r.VI.Lines)
+	viIssues, _ := json.Marshal(r.VI.QA.Issues)
+	enScore, viScore := float32(r.EN.QA.Score), float32(r.VI.QA.Score)
+	tracks := []store.Track{
+		{VideoID: v.ID, Lang: "en", Kind: "original", Source: "stt", ModelVersion: r.EN.ModelVersion, Cues: enCues,
+			CueCount: len(r.EN.Cues), QAScore: &enScore, QAIssues: enIssues, Status: trackStatus},
+		{VideoID: v.ID, Lang: pipeline.NativeLangs, Kind: "translation", Source: "llm", ModelVersion: r.VI.ModelVersion,
+			Cues: viLines, CueCount: len(r.VI.Lines), QAScore: &viScore, QAIssues: viIssues, Status: trackStatus},
+	}
+	a := store.VideoAnalysis{Level: r.Analysis.Level, CEFR: r.Analysis.CEFR, WPM: r.Analysis.WPM, Features: r.Analysis.Features,
+		Topics: r.Analysis.Topics, Tags: r.Analysis.Tags, Embedding: r.Analysis.Embedding}
+	if a.Features == nil {
+		a.Features = map[string]any{}
+	}
+	a.Features["source"] = "batch"
+	if err := d.Store.PublishProcessed(ctx, v.ID, tracks, a, r.Status, r.Reason); err != nil {
+		return false, err
+	}
+	return true, nil
 }

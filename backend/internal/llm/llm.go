@@ -61,6 +61,10 @@ type Client interface {
 // ErrTransient marks errors worth retrying (rate limits, overload, timeouts).
 var ErrTransient = errors.New("transient llm error")
 
+// ErrQuotaExhausted marks a daily quota that is used up (free tier requests per day).
+// Retrying before the quota resets only burns time, so it is returned at once.
+var ErrQuotaExhausted = errors.New("llm daily quota exhausted")
+
 // Gemini talks to the Generative Language API.
 type Gemini struct {
 	APIKey     string
@@ -256,6 +260,8 @@ func (g *Gemini) call(ctx context.Context, path string, body any, out any) error
 		switch {
 		case resp.StatusCode == http.StatusOK:
 			return json.Unmarshal(raw, out)
+		case resp.StatusCode == http.StatusTooManyRequests && strings.Contains(string(raw), "PerDay"):
+			return fmt.Errorf("%w: gemini HTTP 429: %s", ErrQuotaExhausted, clip(string(raw), 300))
 		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 			lastErr = fmt.Errorf("%w: gemini HTTP %d: %s", ErrTransient, resp.StatusCode, clip(string(raw), 200))
 			continue

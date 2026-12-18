@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hourly subtitle run on the home Mac (YouTube blocks cloud IPs). install-batch.sh
+     replaces __HOME__ and loads it. Each run stays inside the Groq and Gemini free quotas;
+     a run that is still going when the next hour starts makes launchd skip that start. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.solotube.batch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/SoloTubeData/bin/solotube-batch</string>
+    <string>run</string>
+    <string>-data</string>
+    <string>__HOME__/SoloTubeData</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/SoloTubeData/bin:__HOME__/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>FFMPEG</key>
+    <string>__HOME__/SoloTubeData/bin/ffmpeg</string>
+    <key>YTDLP</key>
+    <string>__HOME__/.local/bin/yt-dlp</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>/dev/null</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/SoloTubeData/logs/launchd.err</string>
+</dict>
+</plist>

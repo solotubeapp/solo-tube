@@ -7,7 +7,8 @@ One Go module, four binaries:
 | `cmd/api` | cloud, N replicas | JSON API for the app and web (`/v1/...`), edge endpoints (`/internal/edge/...`) |
 | `cmd/worker` | cloud, N replicas | Asynq jobs: crawl channels, process videos, trending, sweeps |
 | `cmd/edge` | a home machine | YouTube blocks datacenter IPs: leases queued videos, yt-dlp temp audio, Whisper large-v3 (Groq), uploads the transcript, deletes the audio |
-| `cmd/stctl` | operator | migrate, import channels, crawl, add video, import transcript, process, status |
+| `cmd/stctl` | operator | migrate, import channels, crawl, add video, import transcript, process, status, import-batch |
+| `cmd/batch` | the home Mac, hourly (launchd) | the whole pipeline without Postgres/Redis, inside the free quotas; results as JSON files |
 
 ## Pipeline
 
@@ -22,6 +23,28 @@ worker: cut cues (≤84 chars, 1–7 s, sentence-aware) -> QA
 ```
 
 Audio and video are never stored. Playback is the official embedded player.
+
+## Home pipeline inside the free quotas (`cmd/batch`)
+
+Until the cloud backend runs, subtitles are made on the home Mac by `batch`, started every
+hour by launchd (`deploy/mac/com.solotube.batch.plist`, installed by
+`deploy/mac/install-batch.sh`). Data lives in `~/SoloTubeData` (see `internal/batch`):
+`queue.json` (selected videos), `state.json` (stages, quota buckets, daily stats),
+`videos/<id>/transcript.json` and `result.json`, `logs/`.
+
+- `batch select -csv channels.csv -top 20 -per 18`: top 20 channels per topic, each
+  channel's 18 most viewed eligible uploads (1–40 min, no Shorts/live/kids), ordered so
+  the 10 topics take turns.
+- `batch run`: translate what is transcribed, then transcribe in queue order. Groq free
+  tier on this account (headers): 1800 audio s/hour, 100 requests/day; docs: 7200 audio
+  s/day. Each is a token bucket kept in `state.json` and synced from Groq's headers; a
+  video starts only when the day bucket holds all of it. Audio goes to a temp folder,
+  16 kHz mono Opus, ~10-minute chunks cut in silences, deleted on return. Gemini (3.1
+  Flash-Lite free tier: 15 RPM, 500 RPD) goes through `batch.GeminiGate`: 12 RPM pacing,
+  480/day cap counted per HTTP attempt, stops on Google's daily 429.
+- QA gate as in the worker: `ready` or `needs_review`.
+- `batch status`: counts, quota levels, last 7 days.
+- `stctl import-batch [-dict] ~/SoloTubeData`: load results into Postgres later.
 
 ## Run locally
 
