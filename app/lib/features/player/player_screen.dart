@@ -113,12 +113,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           ),
         ),
         transitionBuilder: (c, a, _, child) => SlideTransition(
-          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+          position: Tween(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
           child: child,
         ),
       );
     } else {
-      await showModalBottomSheet<void>(context: ctx, isScrollControlled: true, barrierColor: Colors.black.withValues(alpha: 0.55), builder: sheet);
+      await showModalBottomSheet<void>(
+        context: ctx,
+        isScrollControlled: true,
+        barrierColor: Colors.black.withValues(alpha: 0.55),
+        builder: sheet,
+      );
     }
     if (!mounted) return;
     setState(() => _lookupWord = null);
@@ -137,7 +145,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _following = !next);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
     }
   }
 
@@ -145,6 +154,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     const rates = [0.5, 0.75, 1.0, 1.25];
     final r = await showModalBottomSheet<double>(
       context: context,
+      isScrollControlled: true, // size to content: every speed fits above the home bar
+      useSafeArea: true,
       builder: (ctx) => _SheetFrame(
         title: 'Playback speed',
         child: Column(
@@ -231,7 +242,51 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             child: Stack(
               children: [
                 Center(child: player),
-                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
+                if (!fs)
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home')),
+                  ),
+                // Portrait web fullscreen: iPhone browsers can't rotate or go fullscreen
+                // for a page, so the video stays full-width, subtitles sit below it and
+                // turning the phone sideways switches to the landscape layout.
+                if (fs && !_landscape(context)) ...[
+                  Positioned(
+                    left: 24,
+                    right: 24,
+                    top: 24,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.screen_rotation_rounded, color: StColors.muted, size: 18),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Turn your phone sideways for a bigger picture',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: StColors.muted, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (cue != null)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 48 + MediaQuery.paddingOf(context).bottom,
+                      child: BilingualLine(
+                        en: cue.en,
+                        tr: cue.tr,
+                        showEn: prefs.showEn,
+                        showTr: prefs.showNative,
+                        onWord: _openWord,
+                        highlight: _lookupWord,
+                        scale: 1.1 * prefs.subSize,
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
@@ -239,6 +294,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ],
       ),
     );
+  }
+
+  bool _landscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.width > size.height;
   }
 
   List<Widget> _below(BuildContext context, PlayerPrefs prefs, Cue? cue, VideoDetail? d, double level) {
@@ -257,7 +317,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 style: TextStyle(color: StColors.muted, fontSize: 13),
               )
             : s.subtitlesMissing
-            ? const Text('Subtitles for this video are being prepared.', style: TextStyle(color: StColors.muted, fontSize: 13))
+            ? const Text(
+                'Subtitles for this video are being prepared.',
+                style: TextStyle(color: StColors.muted, fontSize: 13),
+              )
             : cue == null
             ? const SizedBox.shrink()
             : BilingualLine(
@@ -284,7 +347,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(d.card.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35)),
+                            Text(
+                              d.card.title,
+                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35),
+                            ),
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -294,7 +360,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(d.card.channel.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                      Text(
+                                        d.card.channel.title,
+                                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                      ),
                                       ValueListenableBuilder<double>(
                                         valueListenable: s.positionListenable,
                                         builder: (context, pos, _) => Text(
@@ -323,7 +392,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   hasScrollBody: true,
                   child: Padding(
                     padding: const EdgeInsets.only(top: 12),
-                    child: TranscriptPanel(session: s, prefs: prefs, onClose: () => setState(() => _transcriptOpen = false), onWord: _openWord),
+                    child: TranscriptPanel(
+                      session: s,
+                      prefs: prefs,
+                      onClose: () => setState(() => _transcriptOpen = false),
+                      onWord: _openWord,
+                    ),
                   ),
                 )
               else ...[
@@ -368,7 +442,8 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
       aspectRatio: 16 / 9,
       backgroundColor: StColors.black,
       enableFullScreenOnVerticalDrag: false,
-      controlsBuilder: (ctx, isFullscreen) => _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
+      controlsBuilder: (ctx, isFullscreen) =>
+          _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
     );
     return builder(context, player);
   }
@@ -448,7 +523,10 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
           listenable: s,
           builder: (context, _) {
             final showControls = _controls || !s.playing;
-            final fullscreen = widget.fullscreen || s.pseudoFullscreen;
+            // Web fullscreen uses the landscape layout only when the screen is landscape;
+            // in portrait the screen draws subtitles below the video (see _portrait).
+            final size = MediaQuery.sizeOf(context);
+            final fullscreen = widget.fullscreen || (s.pseudoFullscreen && size.width > size.height);
             return PointerInterceptor(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -461,16 +539,11 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                   fit: StackFit.expand,
                   children: [
                     _YoutubeChromeMask(session: s),
-                    AnimatedOpacity(
-                      opacity: showControls ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(ignoring: !showControls, child: fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
-                    ),
                     if (fullscreen && s.cue != null)
                       Positioned(
-                        left: 100,
-                        right: 100,
-                        bottom: showControls ? 58 : 24,
+                        left: c.maxWidth * 0.1,
+                        right: c.maxWidth * 0.1,
+                        bottom: showControls ? 58 : 20,
                         child: Center(
                           child: BilingualLine(
                             en: s.cue!.en,
@@ -483,11 +556,23 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                           ),
                         ),
                       ),
+                    // Controls sit above the subtitles so a subtitle line never hides a button.
+                    AnimatedOpacity(
+                      opacity: showControls ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: IgnorePointer(
+                        ignoring: !showControls,
+                        child: fullscreen ? _fullscreenControls(prefs) : _portraitControls(),
+                      ),
+                    ),
                     if (_flash != null)
                       Center(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(999)),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                           child: Text(
                             _flash!,
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
@@ -509,7 +594,9 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
       Positioned(
         right: 8,
         top: 8,
-        child: _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
+        child: s.pseudoFullscreen
+            ? _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen)
+            : _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
       Center(child: _PlayPause(session: s, size: 56)),
     ],
@@ -546,7 +633,8 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                 _SubToggle(
                   label: 'VI',
                   on: prefs.showNative,
-                  onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
+                  onTap: () =>
+                      ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
                 ),
               ],
             ),
@@ -555,7 +643,12 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: 52),
+                _RoundIcon(
+                  icon: Icons.skip_previous_rounded,
+                  label: 'Previous sentence',
+                  onTap: s.previousSentence,
+                  size: 52,
+                ),
                 const SizedBox(width: 64),
                 _PlayPause(session: s, size: 64),
                 const SizedBox(width: 64),
@@ -692,7 +785,10 @@ class _ProgressBarState extends State<_ProgressBar> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(valueListenable: widget.session.positionListenable, builder: (context, pos, _) => _bar(pos));
+    return ValueListenableBuilder<double>(
+      valueListenable: widget.session.positionListenable,
+      builder: (context, pos, _) => _bar(pos),
+    );
   }
 
   Widget _bar(double pos) {
@@ -785,7 +881,14 @@ class _ControlsRow extends ConsumerWidget {
           onTap: () => n.update(prefs.copyWith(showNative: !prefs.showNative)),
         ),
         const SizedBox(width: 5),
-        _Chip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggle: true, on: s.rules.loop, square: true, onTap: () => s.setLoop(!s.rules.loop)),
+        _Chip(
+          icon: Icons.repeat_one_rounded,
+          label: 'Loop this sentence',
+          toggle: true,
+          on: s.rules.loop,
+          square: true,
+          onTap: () => s.setLoop(!s.rules.loop),
+        ),
         const SizedBox(width: 5),
         Expanded(
           child: Align(
@@ -945,7 +1048,7 @@ class _UpNext extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'UP NEXT · AT YOUR LEVEL',
+              'UP NEXT',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: p.muted),
             ),
             const SizedBox(height: 12),
@@ -971,7 +1074,10 @@ class _UpNext extends StatelessWidget {
                               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.35),
                             ),
                             const SizedBox(height: 4),
-                            Text([v.channel.title, formatDuration(v.durationSec)].join(' · '), style: TextStyle(fontSize: 12, color: p.muted)),
+                            Text(
+                              [v.channel.title, formatDuration(v.durationSec)].join(' · '),
+                              style: TextStyle(fontSize: 12, color: p.muted),
+                            ),
                           ],
                         ),
                       ),
@@ -1020,7 +1126,11 @@ class _SheetFrame extends StatelessWidget {
 /// up-next list are already on the page (Quoc, 2026-12-18). Before the first play and
 /// at the end the video's thumbnail covers the player; while paused, black bands
 /// cover the top and bottom strips where YouTube draws, so the paused frame stays
-/// visible for context (e.g. during a word lookup).
+/// visible for context (e.g. during a word lookup). The bands also stay for a few
+/// seconds after every start, resume and seek, and the top band for the first ~11 s
+/// of the first play. Taps never reach YouTube (ytLockInput), so it has no reason to
+/// show its chrome while playing. A WebKit iPhone test guards this before every
+/// deploy (deploy/web-preview/e2e).
 class _YoutubeChromeMask extends StatelessWidget {
   const _YoutubeChromeMask({required this.session});
   final PlayerSession session;
@@ -1029,7 +1139,9 @@ class _YoutubeChromeMask extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = session;
     final state = s.playerState;
-    if (state == PlayerState.playing || (state == PlayerState.buffering && s.started)) return const SizedBox.shrink();
+    // YouTube also flashes its title bar and logo while buffering after a seek.
+    final clean = state == PlayerState.playing && !s.recentlySeeked;
+    if (clean && !s.firstStartTop) return const SizedBox.shrink();
     final thumb = s.detail?.card.thumbnailUrl ?? '';
     if (!s.started || state == PlayerState.ended) {
       return IgnorePointer(
@@ -1050,13 +1162,14 @@ class _YoutubeChromeMask extends StatelessWidget {
               height: c.maxHeight * 0.24,
               child: const ColoredBox(color: Colors.black),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: c.maxHeight * 0.28,
-              child: const ColoredBox(color: Colors.black),
-            ),
+            if (!clean)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: c.maxHeight * 0.28,
+                child: const ColoredBox(color: Colors.black),
+              ),
           ],
         ),
       ),

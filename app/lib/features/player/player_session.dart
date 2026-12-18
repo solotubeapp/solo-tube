@@ -5,6 +5,7 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/events.dart';
 import '../../core/platform/browser_fullscreen.dart';
+import '../../core/platform/yt_direct.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
 
@@ -90,7 +91,14 @@ class RuleAction {
 
 /// State of one watch session, shared by the portrait and fullscreen layouts.
 class PlayerSession extends ChangeNotifier {
-  PlayerSession({required this.videoId, required this.repo, required this.events, required this.nativeLang, double startAt = 0, double rate = 1.0})
+  PlayerSession({
+    required this.videoId,
+    required this.repo,
+    required this.events,
+    required this.nativeLang,
+    double startAt = 0,
+    double rate = 1.0,
+  })
     // ignore: prefer_initializing_formals
     : _rate = rate {
     controller = YoutubePlayerController(
@@ -187,6 +195,7 @@ class PlayerSession extends ChangeNotifier {
     }
     if (!_cued) {
       _cued = true;
+      if (_resumeAt > 0 && position == 0) position = _resumeAt; // show where it resumes, not 0:00
       unawaited(controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null));
     }
     notifyListeners();
@@ -209,8 +218,13 @@ class PlayerSession extends ChangeNotifier {
   void _onValue(YoutubePlayerValue v) {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
+      // YouTube shows its title bar for a few seconds whenever playback starts or
+      // resumes; on the very first start some videos also show a "paid promotion"
+      // label in the top-left for up to ~10 s. Mask both (see recentlySeeked).
+      if (nowPlaying) _markSeek(firstStart: !started);
       playerState = v.playerState;
       if (nowPlaying) started = true;
+      if (kIsWeb) ytLockInput(videoId);
       notifyListeners();
     }
     if (v.error != YoutubeError.none && v.error != playerError) {
@@ -247,7 +261,14 @@ class PlayerSession extends ChangeNotifier {
     _lastCcHide = DateTime.now();
     void run() {
       if (_disposed) return;
-      controller.webViewController.runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}').catchError((Object _) {});
+      if (kIsWeb) {
+        ytDirectCall(videoId, 'unloadModule', ['captions']);
+        ytDirectCall(videoId, 'unloadModule', ['cc']);
+      } else {
+        controller.webViewController
+            .runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}')
+            .catchError((Object _) {});
+      }
     }
 
     run();
@@ -278,7 +299,7 @@ class PlayerSession extends ChangeNotifier {
     final action = rules.onPosition(cues, t, playing: playing);
     if (!action.isNone) {
       if (action.pauses) controller.pauseVideo();
-      if (action.seeks) controller.seekTo(seconds: action.to, allowSeekAhead: true);
+      if (action.seeks) _seek(action.to);
     }
     final i = cueIndexAt(cues, t);
     if (duration > 0 && t >= duration * 0.9) _logEnd();
@@ -301,7 +322,7 @@ class PlayerSession extends ChangeNotifier {
     if (playing) {
       await controller.pauseVideo();
     } else {
-      if (ended) await controller.seekTo(seconds: 0, allowSeekAhead: true);
+      if (ended) await _seek(0);
       await controller.playVideo();
     }
   }
@@ -313,10 +334,39 @@ class PlayerSession extends ChangeNotifier {
     index = cueIndexAt(cues, to);
     rules.anchor(index);
     notifyListeners();
-    await controller.seekTo(seconds: to, allowSeekAhead: true);
+    await _seek(to);
   }
 
   Future<void> seekBy(double delta) => seekTo(position + delta);
+
+  /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
+  /// (see ytDirectCall), so the player is called directly there.
+  Future<void> _seek(double t) async {
+    _markSeek();
+    if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
+    await controller.seekTo(seconds: t, allowSeekAhead: true);
+  }
+
+  /// YouTube shows its title bar, logo and a "More videos" card for a few seconds
+  /// after every seek, even with controls off; the player masks those strips while
+  /// [recentlySeeked] is true.
+  bool get recentlySeeked => _seekMaskTimer?.isActive ?? false;
+  Timer? _seekMaskTimer;
+
+  /// True for the first ~10 s of the first playback: the top strip stays masked
+  /// (YouTube's "includes paid promotion" label sits there).
+  bool get firstStartTop => _firstStartTimer?.isActive ?? false;
+  Timer? _firstStartTimer;
+
+  void _markSeek({bool firstStart = false}) {
+    _seekMaskTimer?.cancel();
+    _seekMaskTimer = Timer(const Duration(milliseconds: 3500), () => notifyListeners());
+    if (firstStart) {
+      _firstStartTimer?.cancel();
+      _firstStartTimer = Timer(const Duration(seconds: 11), () => notifyListeners());
+    }
+    notifyListeners();
+  }
 
   /// Web only: the iframe player has no fullscreen of its own there, so the player
   /// screen lays the video out full-screen itself and asks the browser for real
@@ -396,7 +446,7 @@ class PlayerSession extends ChangeNotifier {
   Future<void> endLookup() async {
     if (!_wasPlaying) return;
     _wasPlaying = false;
-    await controller.seekTo(seconds: (position - 1).clamp(0, double.infinity).toDouble(), allowSeekAhead: true);
+    await _seek((position - 1).clamp(0, double.infinity).toDouble());
     await controller.playVideo();
   }
 
@@ -421,6 +471,8 @@ class PlayerSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _seekMaskTimer?.cancel();
+    _firstStartTimer?.cancel();
     if (pseudoFullscreen) exitBrowserFullscreen();
     _saveTimer?.cancel();
     unawaited(saveProgress());

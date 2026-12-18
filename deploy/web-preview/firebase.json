@@ -1,0 +1,12 @@
+{
+  "hosting": {
+    "site": "solotube-preview",
+    "public": "public",
+    "ignore": ["firebase.json", "**/.*"],
+    "rewrites": [{"source": "**", "destination": "/index.html"}],
+    "headers": [
+      {"source": "**/*.@(html|js|json)", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
+      {"source": "/canvaskit/**", "headers": [{"key": "Cache-Control", "value": "public, max-age=86400"}]}
+    ]
+  }
+}

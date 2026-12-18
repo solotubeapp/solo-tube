@@ -77,6 +77,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Future<void> _guest() async {
     await ref.read(authServiceProvider).ensureGuest().catchError((_) {});
     if (!mounted) return;
+    // Opened from a screen (Profile, a save prompt): go back there.
+    if (ref.read(profileProvider).onboarded && context.canPop()) return context.pop();
     context.go(ref.read(profileProvider).onboarded ? '/home' : '/onboarding/language');
   }
 

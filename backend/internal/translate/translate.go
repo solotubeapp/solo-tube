@@ -227,18 +227,17 @@ func (t *Translator) translateChunk(ctx context.Context, meta Meta, lang, transc
 			lastErr = fmt.Errorf("decode chunk %d-%d: %w", ch[0].ID, ch[len(ch)-1].ID, err)
 			continue
 		}
-		out := map[int]string{}
-		shifted := 0
-		for _, it := range items {
-			en, ok := want[it.ID]
-			if !ok || strings.TrimSpace(it.TR) == "" {
-				continue
+		out, shifted := matchItems(items, want, 0, minEcho)
+		if shifted > 0 {
+			// The model sometimes numbers the whole chunk off by one or two while each
+			// translation still sits next to its correct English echo. The echo proves
+			// which line it is, so re-key by the offset that makes every echo match.
+			for _, k := range []int{-1, 1, -2, 2, -3, 3} {
+				if o, sh := matchItems(items, want, k, minEcho); sh == 0 && len(o) > len(out) {
+					out, shifted = o, 0
+					break
+				}
 			}
-			if !echoSimilar(en, it.EN, minEcho) {
-				shifted++
-				continue
-			}
-			out[it.ID] = strings.TrimSpace(it.TR)
 		}
 		if len(out) > len(best) {
 			best = out
@@ -253,6 +252,26 @@ func (t *Translator) translateChunk(ctx context.Context, meta Meta, lang, transc
 		return best, t.Opts.MaxAttempts, nil // partial: missing ids go to the fill pass
 	}
 	return nil, t.Opts.MaxAttempts, lastErr
+}
+
+// matchItems keys the model's items by id+offset and keeps those whose English echo
+// matches that line; it returns the kept translations and how many echoes didn't match.
+func matchItems(items []item, want map[int]string, offset int, minEcho float64) (map[int]string, int) {
+	out := map[int]string{}
+	shifted := 0
+	for _, it := range items {
+		id := it.ID + offset
+		en, ok := want[id]
+		if !ok || strings.TrimSpace(it.TR) == "" {
+			continue
+		}
+		if !echoSimilar(en, it.EN, minEcho) {
+			shifted++
+			continue
+		}
+		out[id] = strings.TrimSpace(it.TR)
+	}
+	return out, shifted
 }
 
 func (t *Translator) review(ctx context.Context, meta Meta, lang string, cues []segment.Cue, got map[int]string,

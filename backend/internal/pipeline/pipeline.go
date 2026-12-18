@@ -23,6 +23,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
+	"github.com/solotubeapp/solo-tube/backend/internal/punct"
 	"github.com/solotubeapp/solo-tube/backend/internal/segment"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/translate"
@@ -249,7 +250,16 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 		return fmt.Errorf("%w: segments: %v", asynq.SkipRetry, err)
 	}
 
-	// 1. Cut and check the English track.
+	// 1. Restore punctuation where Whisper returned bare runs of words (the cutter
+	// needs it to split at natural points), then cut and check the English track.
+	if punct.Needs(segs) {
+		fixed, st, err := punct.Restore(ctx, p.LLM, p.Cfg.TranslateModel, segs)
+		if err != nil {
+			return fmt.Errorf("punctuate: %w", err)
+		}
+		segs = fixed
+		log.Info("punctuation restored", "groups", st.Restored, "rejected", st.Rejected, "tokens_in", st.Usage.Prompt, "tokens_out", st.Usage.Output)
+	}
 	cues := segment.Cut(segs, words)
 	enQA := QAOriginal(cues, segs)
 	if len(cues) == 0 {
@@ -262,7 +272,7 @@ func (p *Pipeline) ProcessVideo(ctx context.Context, videoID string) error {
 	issues, _ := json.Marshal(enQA.Issues)
 	score := float32(enQA.Score)
 	enTrack := store.Track{
-		VideoID: videoID, Lang: "en", Kind: "original", Source: tr.Source, ModelVersion: tr.Model + "+seg1",
+		VideoID: videoID, Lang: "en", Kind: "original", Source: tr.Source, ModelVersion: tr.Model + "+seg2",
 		Cues: cuesJSON, CueCount: len(cues), QAScore: &score, QAIssues: issues,
 	}
 

@@ -1,0 +1,76 @@
+# Builds the Flutter web app in static-snapshot mode and deploys it to the
+# solotube-preview Firebase Hosting site. Auth is keyless: GitHub's OIDC token is
+# exchanged through Workload Identity Federation (pool "github", provider
+# "solo-tube-repo", only this repository may use it) for a short-lived token of the
+# github-web-deploy service account (Firebase Hosting Admin + Service Usage
+# Consumer). No service-account key exists anywhere; these ids are not secrets. The snapshot data
+# (catalog, subtitles, dictionary) comes from deploy/web-preview/data, exported
+# with `stctl export-static`.
+name: web-preview
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/project-thread-pg79ng"]
+    paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
+permissions:
+  contents: read
+  id-token: write
+concurrency: {group: web-preview, cancel-in-progress: true}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - name: Build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define=DATA_SOURCE=static
+      - name: Assemble site
+        run: |
+          rm -rf deploy/web-preview/public
+          cp -r app/build/web deploy/web-preview/public
+          cp -r deploy/web-preview/data deploy/web-preview/public/data
+      - uses: actions/upload-artifact@v4
+        with: {name: site, path: deploy/web-preview/public, retention-days: 3}
+
+  # Deploy gate (Quoc, 2026-12-18): YouTube's own UI must never show over the
+  # player. Real WebKit on macOS with an iPhone profile (YouTube serves iPhones its
+  # mobile player, which Linux WebKit cannot play). Nothing deploys if it fails.
+  gate:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - name: No YouTube UI over the player (WebKit, iPhone)
+        working-directory: deploy/web-preview/e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install webkit
+          (cd ../public && python3 -m http.server 8080 >/dev/null 2>&1 &)
+          sleep 2
+          node yt-chrome.mjs http://localhost:8080
+      - name: Keep gate screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: yt-chrome-gate, path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
+
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
+          service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
+      - name: Deploy
+        working-directory: deploy/web-preview
+        run: npx --yes firebase-tools@16 deploy --only hosting:solotube-preview --project solotube-app --non-interactive

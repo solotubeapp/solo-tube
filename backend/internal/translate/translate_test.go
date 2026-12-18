@@ -144,3 +144,15 @@ func TestEchoMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchItemsRecoversOffByOneIDs(t *testing.T) {
+	want := map[int]string{10: "first line here", 11: "second line here", 12: "third line here"}
+	items := []item{{ID: 11, EN: "first line here", TR: "một"}, {ID: 12, EN: "second line here", TR: "hai"}, {ID: 13, EN: "third line here", TR: "ba"}}
+	if _, sh := matchItems(items, want, 0, strictEcho); sh == 0 {
+		t.Fatal("expected shifted lines at offset 0")
+	}
+	out, sh := matchItems(items, want, -1, strictEcho)
+	if sh != 0 || out[10] != "một" || out[12] != "ba" {
+		t.Fatalf("offset -1: %v shifted=%d", out, sh)
+	}
+}
