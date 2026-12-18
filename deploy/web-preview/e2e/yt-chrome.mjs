@@ -24,6 +24,10 @@ fs.mkdirSync(OUT, { recursive: true });
 // Checkpoints whose screenshot is always printed to the log.
 const KEY_SHOTS = /^(before-play|start-1200ms|start-api-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Any call into the page or a frame gives up after `ms`: a hung frame must fail the
+// gate, not hang it.
+const within = (p, ms = 8000, what = 'call') =>
+  Promise.race([p, sleep(ms).then(() => { throw new Error(`${what} timed out after ${ms} ms`); })]);
 const failures = [];
 const notes = [];
 
@@ -101,13 +105,13 @@ async function run(browser, videoId) {
   // The app's srcdoc page that hosts the YouTube iframe, and its YT.Player.
   const host = async () => {
     for (const f of page.frames()) {
-      if (await f.evaluate((id) => !!document.getElementById('youtube_' + id), videoId).catch(() => false)) return f;
+      if (await within(f.evaluate((id) => !!document.getElementById('youtube_' + id), videoId), 4000).catch(() => false)) return f;
     }
     return null;
   };
   const playerCall = async (expr) => {
     const h = await host();
-    return h ? h.evaluate((e) => { try { return Function('player', 'return ' + e)(window.player); } catch (err) { return 'ERR ' + err; } }, expr) : null;
+    return h ? within(h.evaluate((e) => { try { return Function('player', 'return ' + e)(window.player); } catch (err) { return 'ERR ' + err; } }, expr), 6000, 'player call').catch((e) => 'ERR ' + e.message) : null;
   };
   const state = () => playerCall('player.getPlayerState()');
   const box = async () => (await (await yt.frameElement()).boundingBox());
@@ -119,7 +123,7 @@ async function run(browser, videoId) {
 
   let shot = 0;
   async function check(label) {
-    const ui = await yt.evaluate(shownYoutubeUi).catch((e) => { notes.push(`${videoId} ${label}: frame eval failed ${e}`); return []; });
+    const ui = await within(yt.evaluate(shownYoutubeUi), 8000, 'YouTube frame check').catch((e) => { notes.push(`${videoId} ${label}: frame eval failed ${e}`); return []; });
     const fb = await box();
     const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
     console.log(`${name}: player state ${await state()}, t=${await playerCall('Math.round(player.getCurrentTime()*10)/10')}, YouTube UI shown: ${ui.map((u) => u.cls.split(' ')[0] || u.text).slice(0, 8).join(', ') || 'none'}`);
@@ -190,11 +194,13 @@ async function run(browser, videoId) {
   await ctx.close();
 }
 
-const browser = await webkit.launch();
+// Headed on CI macOS (HEADED=1): headless WebKit there has no GPU and Flutter's
+// renderer draws nothing.
+const browser = await webkit.launch({ headless: !process.env.HEADED });
 for (const v of VIDEOS) {
-  try { await run(browser, v); } catch (e) { failures.push(`${v}: test crashed: ${e.stack || e}`); }
+  try { await within(run(browser, v), 8 * 60 * 1000, `${v} run`); } catch (e) { failures.push(`${v}: test crashed: ${e.stack || e}`); }
 }
-await browser.close();
+await within(browser.close(), 20000).catch(() => {});
 for (const n of notes) console.log('note:', n);
 if (failures.length) {
   console.log(`\nFAILED (${failures.length}):`);
