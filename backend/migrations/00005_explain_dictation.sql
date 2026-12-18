@@ -19,8 +19,11 @@ CREATE TABLE explain_cache (
     PRIMARY KEY (video_id, lang, prompt_version, cue_id, focus)
 );
 
--- One learner explanation = one Free "use" (a sentence plus its follow-ups).
--- Opening the same sentence again returns the same session and costs nothing.
+-- One learner explanation = one Free "use": a sentence (video, cue, language) plus
+-- its follow-ups, whatever word was tapped. Opening the same sentence again, or
+-- asking about another word in it, returns the same session and costs nothing; the
+-- other words' answers are kept in focus_answers. focus is the word of the first
+-- answer ('' = the whole sentence).
 CREATE TABLE explain_sessions (
     id              uuid        PRIMARY KEY,
     user_id         uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -33,10 +36,11 @@ CREATE TABLE explain_sessions (
     translation     text        NOT NULL DEFAULT '',
     answer          jsonb       NOT NULL,
     followups       jsonb       NOT NULL DEFAULT '[]', -- [{key, q, answer, at}]
+    focus_answers   jsonb       NOT NULL DEFAULT '{}', -- {word: answer} for other words asked about
     free            boolean     NOT NULL,              -- consumed a Free use
     created_at      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id, idempotency_key),
-    UNIQUE (user_id, video_id, cue_id, focus, lang)
+    UNIQUE (user_id, video_id, cue_id, lang)
 );
 CREATE INDEX explain_sessions_user_time ON explain_sessions (user_id, created_at DESC);
 

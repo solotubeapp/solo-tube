@@ -19,6 +19,9 @@ var ErrExplainLimit = errors.New("explain: free uses exhausted")
 // ErrFollowupLimit means the session already has its maximum number of follow-ups.
 var ErrFollowupLimit = errors.New("explain: follow-up limit reached")
 
+// ErrFocusLimit means the session already keeps its maximum number of word answers.
+var ErrFocusLimit = errors.New("explain: word answer limit reached")
+
 // ExplainKey identifies one shared first answer.
 type ExplainKey struct {
 	VideoID       string
@@ -122,7 +125,8 @@ type ExplainFollowup struct {
 	At       time.Time       `json:"at"`
 }
 
-// ExplainSession is one learner's explanation of one line.
+// ExplainSession is one learner's explanation of one line (one Free use): the first
+// answer (Focus/Answer), answers about other words of the line, and follow-ups.
 type ExplainSession struct {
 	ID             uuid.UUID
 	UserID         uuid.UUID
@@ -135,36 +139,63 @@ type ExplainSession struct {
 	Translation    string
 	Answer         json.RawMessage
 	Followups      []ExplainFollowup
+	FocusAnswers   map[string]json.RawMessage // other words asked about in the same line
 	Free           bool
 	CreatedAt      time.Time
 }
 
-const explainSessionCols = `id, user_id, idempotency_key, video_id, cue_id, focus, lang, sentence, translation, answer, followups, free, created_at`
+const explainSessionCols = `id, user_id, idempotency_key, video_id, cue_id, focus, lang, sentence, translation, answer, followups, focus_answers, free, created_at`
 
 func scanExplainSession(r pgx.Row) (ExplainSession, error) {
 	var e ExplainSession
 	err := r.Scan(&e.ID, &e.UserID, &e.IdempotencyKey, &e.VideoID, &e.CueID, &e.Focus, &e.Lang, &e.Sentence, &e.Translation,
-		&e.Answer, &e.Followups, &e.Free, &e.CreatedAt)
+		&e.Answer, &e.Followups, &e.FocusAnswers, &e.Free, &e.CreatedAt)
 	if e.Followups == nil {
 		e.Followups = []ExplainFollowup{}
+	}
+	if e.FocusAnswers == nil {
+		e.FocusAnswers = map[string]json.RawMessage{}
 	}
 	return e, notFound(err)
 }
 
 // FindExplainSession returns the learner's session started with idempotency key, or
-// their earlier session on the same line (opening a line again is free).
-func (s *Store) FindExplainSession(ctx context.Context, user uuid.UUID, key, videoID string, cueID int, focus, lang string) (ExplainSession, error) {
-	return findExplainSession(ctx, s.Pool, user, key, videoID, cueID, focus, lang)
+// their earlier session on the same line (opening a line again, about any word, is
+// free).
+func (s *Store) FindExplainSession(ctx context.Context, user uuid.UUID, key, videoID string, cueID int, lang string) (ExplainSession, error) {
+	return findExplainSession(ctx, s.Pool, user, key, videoID, cueID, lang)
 }
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func findExplainSession(ctx context.Context, q querier, user uuid.UUID, key, videoID string, cueID int, focus, lang string) (ExplainSession, error) {
+func findExplainSession(ctx context.Context, q querier, user uuid.UUID, key, videoID string, cueID int, lang string) (ExplainSession, error) {
 	return scanExplainSession(q.QueryRow(ctx, `SELECT `+explainSessionCols+` FROM explain_sessions
-		WHERE user_id = $1 AND (idempotency_key = $2 OR (video_id = $3 AND cue_id = $4 AND focus = $5 AND lang = $6))
-		ORDER BY (idempotency_key = $2) DESC LIMIT 1`, user, key, videoID, cueID, focus, lang))
+		WHERE user_id = $1 AND (idempotency_key = $2 OR (video_id = $3 AND cue_id = $4 AND lang = $5))
+		ORDER BY (idempotency_key = $2) DESC LIMIT 1`, user, key, videoID, cueID, lang))
+}
+
+// AddExplainFocus keeps the answer about another word of the session's line (no Free
+// use is charged for it), at most max words per session. A word already kept keeps
+// its first answer. Returns the updated session.
+func (s *Store) AddExplainFocus(ctx context.Context, user, id uuid.UUID, focus string, answer json.RawMessage, max int) (ExplainSession, error) {
+	e, err := scanExplainSession(s.Pool.QueryRow(ctx, `
+		UPDATE explain_sessions SET focus_answers = focus_answers || jsonb_build_object($3::text, $4::jsonb)
+		WHERE id = $1 AND user_id = $2 AND NOT focus_answers ? $3
+		  AND (SELECT count(*) FROM jsonb_object_keys(focus_answers)) < $5
+		RETURNING `+explainSessionCols, id, user, focus, answer, max))
+	if !errors.Is(err, ErrNotFound) {
+		return e, err
+	}
+	cur, err := s.GetExplainSession(ctx, user, id)
+	if err != nil {
+		return cur, err
+	}
+	if _, ok := cur.FocusAnswers[focus]; ok {
+		return cur, nil
+	}
+	return cur, ErrFocusLimit
 }
 
 // GetExplainSession loads a session owned by user.
@@ -176,8 +207,8 @@ func (s *Store) GetExplainSession(ctx context.Context, user, id uuid.UUID) (Expl
 // CreateExplainSession stores a new session. A session marked Free consumes one of
 // the user's freeLimit lifetime uses in the same transaction: the counter update is
 // a single conditional upsert, so concurrent requests can never go over the limit.
-// When the same idempotency key or the same line already has a session, that one is
-// returned with created = false and nothing is counted.
+// When the same idempotency key or the same line (any focus word) already has a
+// session, that one is returned with created = false and nothing is counted.
 func (s *Store) CreateExplainSession(ctx context.Context, e ExplainSession, freeLimit int) (out ExplainSession, created bool, err error) {
 	if e.Followups == nil {
 		e.Followups = []ExplainFollowup{}
@@ -190,7 +221,7 @@ func (s *Store) CreateExplainSession(ctx context.Context, e ExplainSession, free
 			RETURNING `+explainSessionCols,
 			e.ID, e.UserID, e.IdempotencyKey, e.VideoID, e.CueID, e.Focus, e.Lang, e.Sentence, e.Translation, e.Answer, e.Followups, e.Free))
 		if errors.Is(err, ErrNotFound) {
-			out, err = findExplainSession(ctx, tx, e.UserID, e.IdempotencyKey, e.VideoID, e.CueID, e.Focus, e.Lang)
+			out, err = findExplainSession(ctx, tx, e.UserID, e.IdempotencyKey, e.VideoID, e.CueID, e.Lang)
 			return err
 		}
 		if err != nil {

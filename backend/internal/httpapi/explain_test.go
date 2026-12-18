@@ -191,12 +191,16 @@ func TestExplainFreeLifetimeAndCache(t *testing.T) {
 		}
 		out = r
 	}
-	if out.Quota.FreeLeft != 0 || out.Quota.FreeUsed != 5 || out.Focus != "bye" {
-		t.Fatalf("after 5: %+v focus=%q", out.Quota, out.Focus)
+	// A word of a line already explained is the same use.
+	if out.Quota.FreeLeft != 1 || out.Quota.FreeUsed != 4 || out.Focus != "bye" {
+		t.Fatalf("after 4 lines + a word: %+v focus=%q", out.Quota, out.Focus)
+	}
+	if code, r := use("vid00000003", 1, ""); code != 200 || r.Quota.FreeLeft != 0 || r.Quota.FreeUsed != 5 {
+		t.Fatalf("fifth line: %d %+v", code, r.Quota)
 	}
 	// Sixth line: refused, nothing generated.
 	before := f.first.Load()
-	if code, r := use("vid00000003", 1, ""); code != 403 || r.Error.Code != "explain_limit" {
+	if code, r := use("vid00000003", 2, ""); code != 403 || r.Error.Code != "explain_limit" {
 		t.Fatalf("sixth: %d %+v", code, r.Error)
 	}
 	if f.first.Load() != before {
@@ -233,6 +237,128 @@ func TestExplainFocusReusesSentenceAnswer(t *testing.T) {
 	b["focus"] = "bye"
 	if code := e.do("POST", "/v1/explain", "dev:bob", b, &out); code != 200 || out.Answer.Points[0].Term != "bye" {
 		t.Fatalf("new focus: %d %+v", code, out.Answer)
+	}
+}
+
+// One Free use = one line + its follow-ups, whatever word was tapped: asking about
+// another word of the same line reuses the session (its answer is generated or taken
+// from the shared cache, never charged), and follow-ups are counted per line.
+func TestExplainOneUsePerSentence(t *testing.T) {
+	e := setup(t)
+	f := &explainLLM{}
+	explainServer(t, e, f)
+	const alice = "dev:alice"
+	ask := func(focus, key string) explainResp {
+		t.Helper()
+		b := explainBody("vid00000002", 2, key)
+		b["focus"] = focus
+		var r explainResp
+		if code := e.do("POST", "/v1/explain", alice, b, &r); code != 200 {
+			t.Fatalf("focus %q: %d %+v", focus, code, r.Error)
+		}
+		return r
+	}
+	first := ask("now", "key-s-0001")
+	if first.Quota.FreeUsed != 1 || first.Focus != "now" {
+		t.Fatalf("first: %+v focus=%q", first.Quota, first.Focus)
+	}
+	calls := f.first.Load()
+	bye := ask("Bye", "key-s-0002")
+	if bye.ID != first.ID || bye.Quota.FreeUsed != 1 || bye.Focus != "bye" || bye.Answer.Points[0].Term != "bye" {
+		t.Fatalf("another word: id %s vs %s, %+v focus=%q answer=%+v", bye.ID, first.ID, bye.Quota, bye.Focus, bye.Answer)
+	}
+	if f.first.Load() != calls+1 {
+		t.Fatalf("model calls for another word = %d, want 1", f.first.Load()-calls)
+	}
+	// Asking about it again: stored in the session, no model call.
+	again := ask("bye", "key-s-0003")
+	if again.ID != first.ID || again.Answer.Meaning != bye.Answer.Meaning || f.first.Load() != calls+1 {
+		t.Fatalf("same word again: %+v calls=%d", again, f.first.Load())
+	}
+	// The first word still shows its own answer; a word not in the line explains the line.
+	if r := ask("now", "key-s-0004"); r.Answer.Meaning != first.Answer.Meaning || r.Focus != "now" {
+		t.Fatalf("first word again: %+v", r)
+	}
+	if r := ask("zebra", "key-s-0005"); r.ID != first.ID || r.Focus != "" || r.Quota.FreeUsed != 1 {
+		t.Fatalf("word not in the line: focus=%q %+v", r.Focus, r.Quota)
+	}
+	// Two follow-ups per line, shared by every word of it, asked in the context of the
+	// answer on screen.
+	follow := func(key string) (int, explainResp) {
+		var r explainResp
+		code := e.do("POST", "/v1/explain/"+first.ID+"/followup", alice, map[string]any{"question": "Why?", "idempotency_key": key, "focus": "bye"}, &r)
+		return code, r
+	}
+	if code, r := follow("key-f-0001"); code != 200 || r.FollowupsLeft != 1 || r.Focus != "bye" || r.Answer.Meaning != bye.Answer.Meaning {
+		t.Fatalf("follow-up 1: %d left=%d focus=%q", code, r.FollowupsLeft, r.Focus)
+	}
+	if code, r := follow("key-f-0002"); code != 200 || r.FollowupsLeft != 0 {
+		t.Fatalf("follow-up 2: %d %+v", code, r)
+	}
+	if code, r := follow("key-f-0003"); code != 403 || r.Error.Code != "followup_limit" {
+		t.Fatalf("follow-up 3: %d %+v", code, r.Error)
+	}
+	if r := ask("now", "key-s-0006"); r.FollowupsLeft != 0 || len(r.Followups) != 2 {
+		t.Fatalf("follow-ups not shared by the line: %+v", r)
+	}
+	var q explainQuota
+	if e.do("GET", "/v1/explain/quota", alice, nil, &q); q.FreeUsed != 1 {
+		t.Fatalf("uses for one line = %d, want 1", q.FreeUsed)
+	}
+	// Bob asking about "bye" in that line is served from the shared cache.
+	calls = f.first.Load()
+	b := explainBody("vid00000002", 2, "key-b-0001")
+	b["focus"] = "bye"
+	if code := e.do("POST", "/v1/explain", "dev:bob", b, nil); code != 200 || f.first.Load() != calls {
+		t.Fatalf("bob: %d, model calls %d", code, f.first.Load()-calls)
+	}
+}
+
+// Concurrent requests about two words of one line, before any session exists: one
+// session, one use, both answers kept.
+func TestExplainConcurrentWordsOneSession(t *testing.T) {
+	e := setup(t)
+	f := &explainLLM{delay: 100 * time.Millisecond}
+	explainServer(t, e, f)
+	var wg sync.WaitGroup
+	outs := make([]explainResp, 2)
+	for i, focus := range []string{"now", "bye"} {
+		wg.Go(func() {
+			b := explainBody("vid00000002", 2, fmt.Sprintf("key-c-000%d", i))
+			b["focus"] = focus
+			e.do("POST", "/v1/explain", "dev:carol", b, &outs[i])
+		})
+	}
+	wg.Wait()
+	if outs[0].ID == "" || outs[0].ID != outs[1].ID || outs[0].Focus != "now" || outs[1].Focus != "bye" {
+		t.Fatalf("sessions: %+v / %+v", outs[0], outs[1])
+	}
+	var q explainQuota
+	if e.do("GET", "/v1/explain/quota", "dev:carol", nil, &q); q.FreeUsed != 1 {
+		t.Fatalf("uses = %d, want 1", q.FreeUsed)
+	}
+}
+
+// A session keeps at most max word answers; a word already kept stays.
+func TestExplainFocusStoreLimit(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	uid, err := e.st.UpsertUser(ctx, store.Identity{FirebaseUID: "focuslimit", Provider: "google.com"})
+	must(t, err)
+	sess, _, err := e.st.CreateExplainSession(ctx, store.ExplainSession{ID: ids.New(), UserID: uid, IdempotencyKey: "key-l-0001",
+		VideoID: "vid00000001", CueID: 1, Lang: "vi", Sentence: "Hello zebra.", Answer: json.RawMessage(`{"meaning":"a"}`), Free: true}, 5)
+	must(t, err)
+	for _, w := range []string{"hello", "zebra"} {
+		if _, err := e.st.AddExplainFocus(ctx, uid, sess.ID, w, json.RawMessage(`{"meaning":"`+w+`"}`), 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.st.AddExplainFocus(ctx, uid, sess.ID, "third", json.RawMessage(`{}`), 2); !errors.Is(err, store.ErrFocusLimit) {
+		t.Fatalf("third word: %v", err)
+	}
+	got, err := e.st.AddExplainFocus(ctx, uid, sess.ID, "hello", json.RawMessage(`{"meaning":"other"}`), 2)
+	if err != nil || string(got.FocusAnswers["hello"]) != `{"meaning": "hello"}` {
+		t.Fatalf("kept word: %v %s", err, got.FocusAnswers["hello"])
 	}
 }
 
