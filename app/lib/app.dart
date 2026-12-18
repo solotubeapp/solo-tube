@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 import 'features/auth/sign_in_screen.dart';
+import 'features/dictation/dictation_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/language_screen.dart';
 import 'features/onboarding/level_screen.dart';
@@ -45,6 +46,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => OtpScreen(email: s.extra as String? ?? ''),
       ),
       GoRoute(path: '/settings/topics', builder: (_, _) => const TopicsScreen(editing: true)),
+      // Dictation (wave 2): all sentences, or ?video=<id> for one video's.
+      GoRoute(path: '/dictation', builder: (_, s) => DictationScreen(videoId: s.uri.queryParameters['video'])),
       GoRoute(
         path: '/watch/:id',
         builder: (_, s) => PlayerScreen(
