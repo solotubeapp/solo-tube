@@ -181,7 +181,8 @@ func (s *Store) TouchDevice(ctx context.Context, user uuid.UUID, deviceID, platf
 // bound to it; ok=false means the device is bound to another key (or the request has
 // none): the row is left untouched, so a copied id neither keeps a slot alive nor
 // counts as that device. A new device row prunes the account's least recently used
-// rows without a Premium slot past MaxDeviceRows.
+// rows without a Premium slot past MaxDeviceRows (devices the learner removed from
+// Premium go last, so they keep needing "Use Premium here").
 func (s *Store) SeenDevice(ctx context.Context, user uuid.UUID, deviceID string, keyHash []byte, platform, name, appVersion string) (ok bool, err error) {
 	var inserted bool
 	err = s.Pool.QueryRow(ctx, `
@@ -204,7 +205,8 @@ func (s *Store) SeenDevice(ctx context.Context, user uuid.UUID, deviceID string,
 	_, err = s.Pool.Exec(ctx, `
 		DELETE FROM user_devices WHERE user_id = $1 AND device_id IN (
 			SELECT device_id FROM user_devices WHERE user_id = $1 AND premium_at IS NULL
-			ORDER BY last_seen_at DESC, device_id DESC OFFSET $2)`, user, MaxDeviceRows-MaxPremiumDevices)
+			ORDER BY premium_removed_reason IS NOT DISTINCT FROM $3 DESC, last_seen_at DESC, device_id DESC OFFSET $2)`,
+		user, MaxDeviceRows-MaxPremiumDevices, removedByUser)
 	return true, err
 }
 
