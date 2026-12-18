@@ -9,7 +9,9 @@
 //	deliver:  per user, honouring: notifications on/off, per-channel mute, active hours
 //	          (local time, default 8:00-22:00, queued outside), max 3 pushes a day,
 //	          several videos of one channel collapsed into one push, overflow batched
-//	          into a single summary; dead FCM tokens are removed.
+//	          into a single summary; dead FCM tokens are removed. Each user has a
+//	          next_push_at (push_schedule), so a run reads only users that can receive
+//	          something now.
 package notify
 
 import (
@@ -53,6 +55,7 @@ type Config struct {
 	LeaseSeconds int    // requested WebSub lease
 	RenewBefore  time.Duration
 	RetryAfter   time.Duration // wait before asking the hub again for one channel
+	VerifyWindow time.Duration // the hub must verify a request within this time (< RetryAfter)
 
 	RSSInterval       time.Duration // poll interval without an active WebSub lease
 	RSSSafetyInterval time.Duration // poll interval while WebSub is active (safety net)
@@ -73,6 +76,7 @@ func DefaultConfig() Config {
 		LeaseSeconds:      5 * 24 * 3600,
 		RenewBefore:       36 * time.Hour,
 		RetryAfter:        2 * time.Hour,
+		VerifyWindow:      time.Hour,
 		RSSInterval:       30 * time.Minute,
 		RSSSafetyInterval: 6 * time.Hour,
 		FeedMaxAge:        7 * 24 * time.Hour,
@@ -204,7 +208,8 @@ func (s *Service) handleFanOut(ctx context.Context, t *asynq.Task) error {
 // FanOut gives the followers of a freshly ready video an inbox row. Videos that are not
 // new uploads (backfill of old videos, reprocessing) give nobody anything.
 func (s *Service) FanOut(ctx context.Context, videoID string) (int, error) {
-	n, err := s.Store.FanOutVideo(ctx, videoID, s.now(), s.Cfg.NewVideoMaxAge, 5000)
+	now := s.now()
+	n, err := s.Store.FanOutVideo(ctx, videoID, now, now.Add(s.Cfg.BatchDelay), s.Cfg.NewVideoMaxAge, 5000)
 	if errors.Is(err, store.ErrNotFound) {
 		return 0, nil
 	}

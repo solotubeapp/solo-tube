@@ -67,9 +67,15 @@ func main() {
 		{"0 */6 * * *", pipeline.TaskCrawlAll, 5 * time.Hour},
 		{"0 20 * * *", pipeline.TaskNightly, 23 * time.Hour}, // 03:00 Vietnam time
 		{"17 * * * *", pipeline.TaskRefreshMetadata, 50 * time.Minute},
+		// Resumable DB upkeep (partition indexes, search backfill): a no-op once done.
+		{"41 * * * *", pipeline.TaskDBMaintenance, 55 * time.Minute},
 	}
 	for _, p := range periodic {
-		if _, err := sched.Register(p.spec, asynq.NewTask(p.task, nil), asynq.Queue(pipeline.QueueLow), asynq.Unique(p.unique)); err != nil {
+		opts := []asynq.Option{asynq.Queue(pipeline.QueueLow), asynq.Unique(p.unique)}
+		if p.task == pipeline.TaskDBMaintenance {
+			opts = append(opts, asynq.Timeout(pipeline.MaintenanceBudget+10*time.Minute), asynq.MaxRetry(2))
+		}
+		if _, err := sched.Register(p.spec, asynq.NewTask(p.task, nil), opts...); err != nil {
 			log.Error("register periodic task", "task", p.task, "err", err)
 			os.Exit(1)
 		}

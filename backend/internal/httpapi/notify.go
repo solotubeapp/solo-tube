@@ -325,7 +325,7 @@ func (s *Server) websubPush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusRequestEntityTooLarge, "too_large", "body too large")
 		return
 	}
-	n, err := s.Notify.HandlePush(r.Context(), r.URL.Query().Get("channel_id"), r.Header.Get("X-Hub-Signature"), body)
+	n, err := s.Notify.HandlePush(r.Context(), r.URL.Query(), r.Header.Get("X-Hub-Signature"), body)
 	switch {
 	case errors.Is(err, notify.ErrBadSignature):
 		// WebSub: acknowledge but ignore, so a forger cannot probe the secret.

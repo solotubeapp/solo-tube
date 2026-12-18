@@ -170,7 +170,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 // searchSuggest: GET /v1/search/suggest?q= — typeahead over titles. The answer does not
 // depend on the user, so it is cached in Redis per normalised prefix.
 func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
-	words := store.QueryWords(clip(r.URL.Query().Get("q"), maxQueryLen))
+	words := store.SuggestQuery(clip(r.URL.Query().Get("q"), maxQueryLen))
 	if len(words) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"suggestions": []store.Suggestion{}})
 		return
