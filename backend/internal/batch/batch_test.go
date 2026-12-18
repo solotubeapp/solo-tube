@@ -316,6 +316,7 @@ func (m *fakeMedia) Cut(_ context.Context, src, dst string, start, dur float64) 
 
 // fakeGroq models Groq's buckets: 1800 audio s per hour (0.5/s back), 100 requests/day.
 type fakeGroq struct {
+	bare     bool // return text without punctuation (Whisper does this on fast speech)
 	clk      *clock
 	media    *fakeMedia
 	hour     Bucket
@@ -364,7 +365,11 @@ func (g *fakeGroq) Transcribe(_ context.Context, path, _ string) (stt.Transcript
 	var tr stt.Transcript
 	tr.Model, tr.Language, tr.Duration = stt.Model, "en", secs
 	for s := 0.0; s+3 < secs; s += 4 {
-		words := []string{"We", "tested", "part", strconv.Itoa(int(s)), "today."}
+		last := "today."
+		if g.bare {
+			last = "today"
+		}
+		words := []string{"We", "tested", "part", strconv.Itoa(int(s)), last}
 		var text []string
 		for i, w := range words {
 			ws := s + float64(i)*0.5
@@ -420,6 +425,15 @@ func fakeGeminiServer(t *testing.T, dailyLimit *int) *httptest.Server {
 			text = `{"topics":[{"slug":"tech","weight":1}],"tags":[{"slug":"ai","weight":0.8}],"level":6,"why":"test"}`
 		case strings.Contains(sys, "senior editor"):
 			text = `[]`
+		case strings.Contains(sys, "restore punctuation"):
+			// Add a full stop every 6 words.
+			ws := strings.Fields(prompt)
+			for i := range ws {
+				if i%6 == 5 {
+					ws[i] += "."
+				}
+			}
+			text = strings.Join(ws, " ")
 		default:
 			m := reRange.FindStringSubmatch(prompt)
 			if m == nil {
@@ -761,5 +775,29 @@ func TestGeminiGateTokensPerMinute(t *testing.T) {
 	// 2 fit per minute: calls 3 and 5 each wait for the window to slide.
 	if el := clk.Now().Sub(start); el < 2*time.Minute || el > 2*time.Minute+10*time.Second {
 		t.Fatalf("5 calls of ~4K tokens under 10K TPM took %v", el)
+	}
+}
+
+func TestBarePunctuationIsRestored(t *testing.T) {
+	h := newHarness(t, items(300), nil)
+	h.groq.bare = true
+	if _, err := h.r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var res Result
+	if err := readJSON(h.p.Result("vid00"), &res); err != nil {
+		t.Fatalf("no result (stage %q): %v", stage(h, "vid00"), err)
+	}
+	long := 0
+	for _, c := range res.EN.Cues {
+		if len(c.Text) > 60 {
+			long++
+		}
+	}
+	if len(res.EN.Cues) < 50 || long > 0 {
+		t.Fatalf("cues %d, too long %d: punctuation not restored before cutting", len(res.EN.Cues), long)
+	}
+	if _, err := os.Stat(filepath.Join(h.p.VideoDir("vid00"), "punct.json")); !os.IsNotExist(err) {
+		t.Fatal("punct cache should be removed once the result exists")
 	}
 }

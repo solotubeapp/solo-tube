@@ -15,6 +15,7 @@ import (
 
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
+	"github.com/solotubeapp/solo-tube/backend/internal/punct"
 	"github.com/solotubeapp/solo-tube/backend/internal/segment"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/stt"
@@ -580,11 +581,32 @@ func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) 
 	if it.ID == "" {
 		it.ID = id
 	}
-	cues := segment.Cut(tr.Segments, tr.Words)
+	// Restore punctuation where Whisper returned bare runs of words (the cutter needs
+	// it to split at natural points). Cached, so a later failure does not pay again.
+	segs := tr.Segments
+	if punct.Needs(segs) {
+		punctPath := filepath.Join(r.Paths.VideoDir(id), "punct.json")
+		var cached []segment.Segment
+		if readJSON(punctPath, &cached) == nil && len(cached) > 0 {
+			segs = cached
+		} else {
+			if r.Gate.Remaining() < 10 {
+				return false, fmt.Errorf("%w: punctuation needs requests, few left today", llm.ErrQuotaExhausted)
+			}
+			fixed, pst, err := punct.Restore(ctx, r.Pipe.LLM, r.Pipe.Cfg.TranslateModel, segs)
+			if err != nil {
+				return false, r.processFailed(ctx, id, err, false)
+			}
+			segs = fixed
+			_ = writeJSON(punctPath, segs)
+			log.Info("punctuation restored", "groups", pst.Restored, "rejected", pst.Rejected)
+		}
+	}
+	cues := segment.Cut(segs, tr.Words)
 	if len(cues) == 0 {
 		return false, r.processFailed(ctx, id, PermanentError{"no speech found"}, true)
 	}
-	enQA := pipeline.QAOriginal(cues, tr.Segments)
+	enQA := pipeline.QAOriginal(cues, segs)
 	// Translation is the expensive part: cached on disk so a later failure (analysis,
 	// quota) does not pay for it again. The cache is tied to the cue cut.
 	cachePath := filepath.Join(r.Paths.VideoDir(id), "translation.json")
@@ -651,6 +673,7 @@ func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) 
 	tokens := res.Usage.Prompt + res.Usage.Output + res.Usage.Thoughts + usage.Prompt + usage.Output + usage.Thoughts
 	r.markProcessed(id, out.Status, out.Reason, tokens)
 	_ = os.Remove(cachePath)
+	_ = os.Remove(filepath.Join(r.Paths.VideoDir(id), "punct.json"))
 	log.Info("processed", "status", out.Status, "cues", len(cues), "level", an.Level, "qa_en", enQA.Score,
 		"qa_vi", trQA.Score, "fixes", len(res.Fixes), "missing", len(res.Missing))
 	return true, nil
