@@ -414,3 +414,70 @@ func TestGeminiWire(t *testing.T) {
 		t.Fatalf("answer=%+v meta=%+v hits=%d", a, meta, hits.Load())
 	}
 }
+
+// A per-day quota error from Gemini stops a pre-generation run at once: no retries,
+// no line-by-line fallback, calls in flight cancelled, answers already made saved,
+// and a progress line logged per finished call.
+func TestRunStopsOnDailyQuota(t *testing.T) {
+	const perDay = `{"error":{"code":429,"message":"Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"30s"}]}}`
+	var hits atomic.Int32
+	answerer := &fakeLLM{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) > 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(perDay))
+			return
+		}
+		var req struct {
+			Contents []struct {
+				Parts []struct{ Text string } `json:"parts"`
+			} `json:"contents"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		out, _ := answerer.Generate(r.Context(), llm.Request{Prompt: req.Contents[0].Parts[0].Text})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": out.Text}}}, "finishReason": "STOP"}},
+		})
+	}))
+	defer srv.Close()
+	g := llm.NewGemini("k")
+	g.BaseURL = srv.URL
+	e := &Explainer{LLM: g, Model: "m", Timeout: 10 * time.Second, MaxAttempts: 3}
+
+	in := testInput()
+	extra := in.Lines
+	for i := range 10 { // enough lines for several calls
+		extra = append(extra, Line{ID: 100 + i, Start: float64(20 + i), EN: "This is one more useful line.", TR: "x"})
+	}
+	in.Lines = extra
+	var mu sync.Mutex
+	var logs []string
+	logf := func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	path := StaticPath(t.TempDir(), in.VideoID, "vi")
+	start := time.Now()
+	st, err := e.GenerateStatic(context.Background(), in, path, BatchOptions{Lang: "vi", BatchSize: 2, Concurrency: 1, Logf: logf})
+	if !errors.Is(err, llm.ErrQuotaExhausted) {
+		t.Fatalf("err = %v", err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("run took %v after the quota ran out", took)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("requests = %d, want 2 (one answered call, one quota error, nothing after)", hits.Load())
+	}
+	if st.Generated != 2 {
+		t.Fatalf("stats = %+v", st)
+	}
+	sf, _ := ReadStatic(path)
+	if len(sf.Items) != 2 {
+		t.Fatalf("saved %d answers, want the 2 made before the quota ran out", len(sf.Items))
+	}
+	joined := strings.Join(logs, "\n")
+	if !strings.Contains(joined, "call 1/7 done (lines 2-3): 2 answers, 0 failed") || !strings.Contains(joined, "per-day quota exhausted") {
+		t.Fatalf("logs:\n%s", joined)
+	}
+}

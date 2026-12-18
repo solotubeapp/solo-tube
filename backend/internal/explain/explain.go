@@ -223,6 +223,9 @@ func (e *Explainer) generate(ctx context.Context, sys, user string, schema map[s
 			if ctx.Err() != nil {
 				return meta, ctx.Err()
 			}
+			if errors.Is(err, llm.ErrQuotaExhausted) {
+				return meta, err // no use trying again in this run
+			}
 			lastErr = err
 			continue
 		}
@@ -445,7 +448,8 @@ func BuildBatchPrompt(in Input, indexes []int) (string, string) {
 // ExplainMany explains several lines (indexes into in.Lines, ascending, ideally close
 // together) in one call. It returns the answers it got by cue id; lines missing from
 // the output or invalid are retried one by one with Explain. The error is non-nil
-// only when nothing could be produced or ctx ended.
+// when nothing could be produced, ctx ended, or the model's quota is exhausted
+// (llm.ErrQuotaExhausted, with the answers got before it).
 func (e *Explainer) ExplainMany(ctx context.Context, in Input, indexes []int) (map[int]Answer, Meta, error) {
 	out := map[int]Answer{}
 	if len(indexes) == 0 {
@@ -461,7 +465,7 @@ func (e *Explainer) ExplainMany(ctx context.Context, in Input, indexes []int) (m
 	var meta Meta
 	if len(indexes) > 1 {
 		sys, user := BuildBatchPrompt(in, indexes)
-		m, _ := e.generate(ctx, sys, user, batchType, 700*len(indexes), func(text string) error {
+		m, err := e.generate(ctx, sys, user, batchType, 700*len(indexes), func(text string) error {
 			var items []struct {
 				ID int `json:"id"`
 				Answer
@@ -490,6 +494,9 @@ func (e *Explainer) ExplainMany(ctx context.Context, in Input, indexes []int) (m
 		if ctx.Err() != nil {
 			return out, meta, ctx.Err()
 		}
+		if errors.Is(err, llm.ErrQuotaExhausted) {
+			return out, meta, err // line-by-line calls would fail the same way
+		}
 	}
 	var lastErr error
 	for _, x := range indexes {
@@ -506,6 +513,9 @@ func (e *Explainer) ExplainMany(ctx context.Context, in Input, indexes []int) (m
 		if err != nil {
 			if ctx.Err() != nil {
 				return out, meta, ctx.Err()
+			}
+			if errors.Is(err, llm.ErrQuotaExhausted) {
+				return out, meta, err
 			}
 			lastErr = err
 			continue
