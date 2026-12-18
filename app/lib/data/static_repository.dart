@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../core/config.dart';
+import '../models/clip.dart';
 import '../models/models.dart';
+import 'clip_ranking.dart';
 import 'local_store.dart';
 import 'repository.dart';
 
@@ -19,6 +21,7 @@ class StaticRepository implements SoloRepository {
 
   Future<List<_Video>>? _catalog;
   Future<Map<String, dynamic>>? _dict;
+  Future<List<Clip>>? _clips;
 
   Future<dynamic> _json(String path) async {
     final r = await _dio.get<dynamic>('$_base/$path', options: Options(responseType: ResponseType.plain));
@@ -157,6 +160,38 @@ class StaticRepository implements SoloRepository {
 
   @override
   Future<void> deleteAccount() => _local.clearAll();
+
+  // Clips (wave 2) -----------------------------------------------------------
+  // data/clips.json is written by `stctl export-static`; ranking runs on the device
+  // (clip_ranking.dart mirrors the server), saves stay on the device.
+  Future<List<Clip>> _allClips() =>
+      _clips ??= _json('clips.json')
+          .then((j) => [for (final c in (j as Map)['clips'] as List) Clip.fromJson((c as Map).cast<String, dynamic>())])
+          .catchError((Object e) {
+            _clips = null; // let a later visit retry (offline, deploy in progress)
+            throw e;
+          });
+
+  Clip _withLocalState(Clip c, Set<String> follows, Set<String> saved) => c.copyWith(following: follows.contains(c.channel.id), saved: saved.contains(c.id));
+
+  @override
+  Future<ClipPage> clipsFeed(ClipTab tab, {String? cursor}) async {
+    if (cursor != null) return const ClipPage([], null); // the snapshot fits on one page
+    final all = await _allClips();
+    final follows = _local.follows;
+    final saved = {for (final c in _local.savedClips) c.id};
+    final list = switch (tab) {
+      ClipTab.forYou => rankClips(all, level: _local.level, topics: _local.topics, follows: follows, seen: _local.seenClips.keys.toSet()),
+      ClipTab.following => followingClips(all, follows),
+    };
+    return ClipPage([for (final c in list) _withLocalState(c, follows, saved)], null);
+  }
+
+  @override
+  Future<void> saveClip(String clipId, bool saved) async {} // the device list is the store
+
+  @override
+  Future<ClipPage> savedClips({String? cursor}) async => ClipPage(cursor != null ? const [] : _local.savedClips, null);
 }
 
 /// Same normalisation as the server: lower case, strip punctuation and a trailing 's.

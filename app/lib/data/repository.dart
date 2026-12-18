@@ -1,3 +1,4 @@
+import '../models/clip.dart';
 import '../models/models.dart';
 
 enum FeedTab { forYou, following, trending }
@@ -40,4 +41,14 @@ abstract interface class SoloRepository {
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events);
   Future<void> mergeGuest(String guestToken);
   Future<void> deleteAccount();
+
+  // Clips (wave 2) -----------------------------------------------------------
+  /// One page of the Clips tab.
+  Future<ClipPage> clipsFeed(ClipTab tab, {String? cursor});
+
+  /// Adds or removes a saved clip (idempotent; the app writes locally first).
+  Future<void> saveClip(String clipId, bool saved);
+
+  /// The learner's saved clips, most recently saved first.
+  Future<ClipPage> savedClips({String? cursor});
 }
