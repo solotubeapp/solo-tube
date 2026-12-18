@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import '../models/discover_models.dart';
 import '../models/models.dart';
 
 enum FeedTab { forYou, following, trending }
@@ -40,4 +43,33 @@ abstract interface class SoloRepository {
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events);
   Future<void> mergeGuest(String guestToken);
   Future<void> deleteAccount();
+
+  // Search, channels & new-video notifications (wave 2) ----------------------
+  Future<SearchResult> search(String query, {SearchFilter filter = SearchFilter.all, int? topic, String? cursor});
+  Future<List<SearchSuggestion>> suggest(String query);
+  Future<ChannelSummary> channel(String id);
+  Future<FeedPage> channelVideos(String id, {ChannelSort sort = ChannelSort.latest, String? cursor});
+  Future<List<ChannelSummary>> followedChannels();
+  Future<void> setChannelMuted(String channelId, bool muted);
+  Future<InboxPage> notifications({String? cursor});
+  Future<int> unreadNotifications();
+  Future<void> markNotificationsRead({List<String> ids = const [], bool all = false});
+  Future<NotificationSettings> notificationSettings();
+  Future<NotificationSettings> updateNotificationSettings(NotificationSettings settings);
+
+  /// Registers this install's push token ([deviceId] identifies the install).
+  Future<void> registerPushToken(String token, {required String deviceId, required String platform, required int utcOffsetMin});
+  Future<void> deletePushToken(String deviceId);
+
+  /// Every successful follow / unfollow, wherever it was made (player, channel page,
+  /// search), so the app can refresh feeds and offer notifications.
+  Stream<(String channelId, bool follow)> get followChanges;
+}
+
+/// Implements [SoloRepository.followChanges]; call [notifyFollowChanged] after a follow
+/// was saved.
+mixin FollowChangeEvents {
+  final _followChanges = StreamController<(String, bool)>.broadcast();
+  Stream<(String channelId, bool follow)> get followChanges => _followChanges.stream;
+  void notifyFollowChanged(String channelId, bool follow) => _followChanges.add((channelId, follow));
 }

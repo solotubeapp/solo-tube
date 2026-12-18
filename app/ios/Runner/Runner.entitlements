@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyLists/1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Push notifications (new videos from followed channels). Xcode switches this to
+	     "production" for App Store / TestFlight archives. FCM delivers through APNs once
+	     an APNs auth key (.p8) is uploaded in Firebase console > Project settings >
+	     Cloud Messaging. -->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>

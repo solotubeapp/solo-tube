@@ -2,11 +2,14 @@ import 'package:dio/dio.dart';
 
 import '../auth/auth_service.dart';
 import '../core/config.dart';
+import '../models/discover_models.dart';
 import '../models/models.dart';
 import 'repository.dart';
 
+part 'api_discover.dart';
+
 /// Talks to the Go API. Every call carries the current Firebase ID token.
-class ApiRepository implements SoloRepository {
+class ApiRepository with _ApiDiscover, FollowChangeEvents implements SoloRepository {
   ApiRepository(this._auth, {Dio? dio})
     : _dio =
           dio ??
@@ -46,8 +49,10 @@ class ApiRepository implements SoloRepository {
   }
 
   final AuthService _auth;
+  @override
   final Dio _dio;
 
+  @override
   Future<Map<String, dynamic>> _get(String path, [Map<String, dynamic>? q]) async {
     try {
       final r = await _dio.get<Map<String, dynamic>>(path, queryParameters: q);
@@ -110,7 +115,10 @@ class ApiRepository implements SoloRepository {
   );
 
   @override
-  Future<void> setFollow(String channelId, bool follow) => follow ? _dio.put('/v1/channels/$channelId/follow') : _dio.delete('/v1/channels/$channelId/follow');
+  Future<void> setFollow(String channelId, bool follow) async {
+    await (follow ? _dio.put<void>('/v1/channels/$channelId/follow') : _dio.delete<void>('/v1/channels/$channelId/follow'));
+    notifyFollowChanged(channelId, follow); // wave 2: search + notifications
+  }
 
   @override
   Future<DictEntry> lookup(String word, String lang) async => DictEntry.fromJson(await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {'lang': lang}));

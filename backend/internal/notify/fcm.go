@@ -83,9 +83,9 @@ func fcmMessage(tokens []string, m Message) *messaging.MulticastMessage {
 		Android: &messaging.AndroidConfig{
 			CollapseKey: m.CollapseKey,
 			Priority:    "normal",
-			Notification: &messaging.AndroidNotification{
-				ChannelID: "new_videos", Tag: m.CollapseKey, ClickAction: "FLUTTER_NOTIFICATION_CLICK",
-			},
+			// The app creates the "new_videos" channel (MainActivity); a tap opens the
+			// launcher activity and firebase_messaging hands the data to the app.
+			Notification: &messaging.AndroidNotification{ChannelID: "new_videos", Tag: m.CollapseKey},
 		},
 		APNS: &messaging.APNSConfig{
 			Headers: map[string]string{"apns-collapse-id": m.CollapseKey, "apns-priority": "5"},

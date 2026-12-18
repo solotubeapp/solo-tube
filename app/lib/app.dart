@@ -5,6 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
+// Search, channels & new-video notifications (wave 2)
+import 'features/channels/channel_screen.dart';
+import 'features/channels/following_screen.dart';
+import 'features/notifications/notif_permission_screen.dart';
+import 'features/notifications/notifications_screen.dart';
+import 'features/search/search_screen.dart';
 import 'features/auth/sign_in_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/language_screen.dart';
@@ -52,6 +58,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           videoId: s.pathParameters['id']!,
           startAt: double.tryParse(s.uri.queryParameters['t'] ?? '') ?? 0,
         ),
+      ),
+      // Search, channels & new-video notifications (wave 2)
+      GoRoute(path: '/search', builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? '')),
+      GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
+      GoRoute(
+        path: '/notifications/permission',
+        builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
+      ),
+      GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
+      GoRoute(
+        path: '/channel/:id',
+        builder: (_, s) => ChannelScreen(key: ValueKey(s.pathParameters['id']), channelId: s.pathParameters['id']!),
       ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),

@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
+import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -152,6 +153,8 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
             ]),
+            // New-video notifications + Following channels (wave 2)
+            section('NOTIFICATIONS', const [NotificationSettingsTiles()]),
             section('ACCOUNT', [
               if (authState.signedIn)
                 ListTile(

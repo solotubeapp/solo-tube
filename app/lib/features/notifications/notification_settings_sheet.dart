@@ -1,0 +1,103 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/colors.dart';
+import 'notifications_controller.dart';
+
+/// The notification settings rows, used in Profile and in the sheet behind the
+/// Notifications screen's gear.
+class NotificationSettingsTiles extends ConsumerWidget {
+  const NotificationSettingsTiles({super.key, this.showChannels = true});
+  final bool showChannels;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.pal;
+    final s = ref.watch(notificationSettingsProvider);
+    final permission = ref.watch(pushControllerProvider);
+    final ctrl = ref.read(notificationSettingsProvider.notifier);
+    final denied = s.enabled && permission == PushPermission.denied;
+    return Column(
+      children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.notifications_none_rounded),
+          title: const Text('New video alerts'),
+          subtitle: Text(
+            denied ? 'Turned off in your phone settings' : 'From channels you follow, max 3 a day',
+            style: TextStyle(color: denied ? const Color(0xFFFF8A80) : p.muted, fontSize: 13),
+          ),
+          value: s.enabled,
+          onChanged: ctrl.setEnabled,
+        ),
+        Divider(height: 1, color: p.border, indent: 16),
+        ListTile(
+          enabled: s.enabled,
+          leading: const Icon(Icons.bedtime_outlined),
+          title: const Text('Quiet hours'),
+          subtitle: Text('Alerts only ${s.hoursLabel}', style: TextStyle(color: p.muted, fontSize: 13)),
+          trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+          onTap: () => pickActiveHours(context, ref),
+        ),
+        if (showChannels) ...[
+          Divider(height: 1, color: p.border, indent: 16),
+          ListTile(
+            leading: const Icon(Icons.people_outline_rounded),
+            title: const Text('Channels you follow'),
+            subtitle: Text('Mute alerts per channel', style: TextStyle(color: p.muted, fontSize: 13)),
+            trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+            onTap: () => context.push('/following'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Picks the hours alerts may arrive (local time). Outside them alerts wait.
+Future<void> pickActiveHours(BuildContext context, WidgetRef ref) async {
+  final s = ref.read(notificationSettingsProvider);
+  TimeOfDay tod(int m) => TimeOfDay(hour: m ~/ 60, minute: m % 60);
+  final from = await showTimePicker(context: context, initialTime: tod(s.activeStartMin), helpText: 'ALERTS FROM');
+  if (from == null || !context.mounted) return;
+  final to = await showTimePicker(context: context, initialTime: tod(s.activeEndMin), helpText: 'ALERTS UNTIL');
+  if (to == null) return;
+  final start = from.hour * 60 + from.minute, end = to.hour * 60 + to.minute;
+  await ref.read(notificationSettingsProvider.notifier).update(s.copyWith(activeStartMin: start, activeEndMin: end));
+  if (context.mounted && start == end) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Same start and end: alerts can come any time.')));
+  }
+}
+
+Future<void> showNotificationSettingsSheet(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  builder: (ctx) {
+    final p = ctx.pal;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.bg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(4, 20, 4, 12 + MediaQuery.paddingOf(ctx).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text('Notification settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(height: 8),
+          const NotificationSettingsTiles(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              'We only tell you when a new video already has subtitles. At most 3 a day, never during quiet hours.',
+              style: TextStyle(fontSize: 13, height: 1.4, color: p.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  },
+);
