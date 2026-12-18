@@ -3,18 +3,21 @@ import 'package:dio/dio.dart';
 import '../auth/auth_service.dart';
 import '../core/config.dart';
 import '../models/clip.dart';
+import '../models/community_models.dart';
 import '../models/discover_models.dart';
 import '../models/explain_dictation.dart';
 import '../models/learning.dart';
 import '../models/models.dart';
 import '../models/profile_models.dart';
+import 'community_repository.dart';
 import 'repository.dart';
 
 part 'api_discover.dart';
 part 'api_profile.dart';
+part 'api_community.dart'; // wave 3
 
 /// Talks to the Go API. Every call carries the current Firebase ID token.
-class ApiRepository with _ApiDiscover, _ApiProfile, FollowChangeEvents implements SoloRepository {
+class ApiRepository with _ApiDiscover, _ApiProfile, _ApiCommunity, FollowChangeEvents implements SoloRepository, CommunityRepository {
   ApiRepository(this._auth, {Dio? dio, this.onWatched})
     : _dio =
           dio ??

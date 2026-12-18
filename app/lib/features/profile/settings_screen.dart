@@ -11,6 +11,7 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
+import '../seasonal/seasonal_home.dart' show SeasonalSettingsTiles; // wave 3
 import 'appearance_tile.dart';
 import 'profile_providers.dart';
 import 'saved_videos.dart';
@@ -171,7 +172,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                   ]),
-                  section('APP', const [AppearanceTile()]),
+                  section('APP', const [AppearanceTile(), SeasonalSettingsTiles()]), // wave 3: seasonal themes
                   // New-video notifications + Following channels (wave 2)
                   section('NOTIFICATIONS', const [NotificationSettingsTiles()]),
                   section('DATA', [

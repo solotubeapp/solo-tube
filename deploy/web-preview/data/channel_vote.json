@@ -1,0 +1,19 @@
+{
+  "note": "Sample board for the static web preview (no backend). The app reads the live vote from GET /v1/channel-vote; the preview shows these channels read-only and puts them in the current week.",
+  "weekly_limit": 3,
+  "votes_left": 3,
+  "total_votes": 1240,
+  "can_vote": false,
+  "auto_check": true,
+  "candidates": [
+    {"id": 1, "title": "Easy English Kitchen", "handle": "@easyenglishkitchen", "topic_id": 6, "level_label": "A2–B1", "status": "open", "votes": 512},
+    {"id": 2, "title": "Tech in 10 Minutes", "handle": "@techin10", "topic_id": 2, "level_label": "B2", "status": "open", "votes": 398},
+    {"id": 3, "title": "Slow News Daily", "handle": "@slownewsdaily", "topic_id": 3, "level_label": "B1", "status": "open", "votes": 214},
+    {"id": 4, "title": "Office Talk", "handle": "@officetalk", "topic_id": 1, "level_label": "B2–C1", "status": "open", "votes": 116}
+  ],
+  "winners": [
+    {"id": 9, "title": "Morning Walks London", "handle": "@morningwalks", "topic_id": 5, "status": "won", "won_week": "2026-12-07"},
+    {"id": 8, "title": "Science in Plain English", "handle": "@plainscience", "topic_id": 3, "status": "won", "won_week": "2026-11-30"}
+  ],
+  "my_suggestions": []
+}

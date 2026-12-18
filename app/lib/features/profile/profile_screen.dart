@@ -333,6 +333,7 @@ class ProfileLists extends ConsumerWidget {
             row(Icons.bookmark_border_rounded, 'Saved videos', '/saved', value: saved > 0 ? '$saved' : null),
             row(Icons.people_outline_rounded, 'Channels you follow', '/following', value: following != null && following > 0 ? '$following' : null),
             row(Icons.history_rounded, 'Watch history', '/history'),
+            row(Icons.how_to_vote_outlined, 'Channel vote', '/channel-vote'), // wave 3
           ],
         ),
       ),
