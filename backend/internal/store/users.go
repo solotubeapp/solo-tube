@@ -231,6 +231,10 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 			   SELECT $2, offset_min, changed_at FROM dictation_tz WHERE user_id = $1 ON CONFLICT DO NOTHING`,
 			// Clips (wave 2): saved clips follow the learner into the account.
 			`INSERT INTO saved_clips (user_id, clip_id, created_at) SELECT $2, clip_id, created_at FROM saved_clips WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			// Profile (wave 2): saved videos and the minutes-watched days come along.
+			`INSERT INTO saved_videos (user_id, video_id, saved_at) SELECT $2, video_id, saved_at FROM saved_videos WHERE user_id = $1 ON CONFLICT DO NOTHING`,
+			`INSERT INTO watch_days (user_id, day, watch_sec) SELECT $2, day, watch_sec FROM watch_days WHERE user_id = $1
+			   ON CONFLICT (user_id, day) DO UPDATE SET watch_sec = watch_days.watch_sec + EXCLUDED.watch_sec`,
 		}
 		for _, q := range stmts {
 			if _, err := tx.Exec(ctx, q, from, into); err != nil {

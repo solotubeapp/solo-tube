@@ -399,6 +399,9 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 		WatchedDelta float32 `json:"watched_delta_sec"`
 		DurationSec  float32 `json:"duration_sec"`
 		Completed    bool    `json:"completed"`
+		// Profile (wave 2): the learner's UTC offset in minutes, so the watched delta
+		// lands on their local day (Minutes watched chart). Older apps omit it.
+		TZOffset *int `json:"tz_offset"`
 	}
 	if !decode(w, r, 1<<10, &b) {
 		return
@@ -406,6 +409,14 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 	if b.PositionSec < 0 || b.PositionSec > 6*3600 || b.WatchedDelta < 0 || b.WatchedDelta > 600 {
 		writeErr(w, http.StatusBadRequest, "bad_progress", "position or delta out of range")
 		return
+	}
+	var watchDay time.Time
+	if b.TZOffset != nil && b.WatchedDelta > 0 {
+		day, ok := learnerToday(w, strconv.Itoa(*b.TZOffset), time.Now())
+		if !ok {
+			return
+		}
+		watchDay = day
 	}
 	completed := b.Completed || (b.DurationSec > 0 && b.PositionSec >= 0.9*b.DurationSec)
 	c := caller(r)
@@ -416,6 +427,13 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 		}
 		s.internal(w, r, err)
 		return
+	}
+	if !watchDay.IsZero() {
+		// The progress is saved: failing now would make the app resend the delta and
+		// count it twice in watch_progress, so a lost chart sample is only logged.
+		if err := s.Store.AddWatchTime(r.Context(), c.ID, watchDay, b.WatchedDelta); err != nil {
+			s.Log.Warn("add watch time", "err", err)
+		}
 	}
 	if completed {
 		// A finished video pulls the interest vector toward it (plan: vector sở thích).

@@ -372,7 +372,10 @@ func (p *Pipeline) handleTrending(ctx context.Context, _ *asynq.Task) error {
 }
 
 func (p *Pipeline) handleNightly(ctx context.Context, _ *asynq.Task) error {
-	return p.Store.RefreshPopularity(ctx)
+	if err := p.Store.RefreshPopularity(ctx); err != nil {
+		return err
+	}
+	return p.Store.RefreshLemmaDF(ctx) // channel vocabulary (wave 2): catalog-wide word frequencies
 }
 
 func trim(s string, n int) string {

@@ -39,6 +39,7 @@ func (s *Server) getChannel(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	c.LearnerCount = s.channelLearners(r, id) // Profile & Channel (wave 2, profile.go)
 	writeJSON(w, http.StatusOK, c)
 }
 

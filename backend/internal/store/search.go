@@ -209,7 +209,9 @@ type ChannelSummary struct {
 	LatestVideoAt   *time.Time `json:"latest_video_at"`
 	Following       bool       `json:"following"`
 	Muted           bool       `json:"muted"`
-	Score           float64    `json:"-"`
+	// Learners who follow the channel (channel page only; 0 elsewhere).
+	LearnerCount int64   `json:"learner_count,omitempty"`
+	Score        float64 `json:"-"`
 }
 
 // channelSummarySQL selects ChannelSummary columns for channel c and user $1.

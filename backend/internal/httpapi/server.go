@@ -130,6 +130,15 @@ func (s *Server) Router() http.Handler {
 			r.Get("/notifications", s.getNotifications)
 			r.Get("/notifications/unread-count", s.getUnreadCount)
 			r.Post("/notifications/read", s.markNotificationsRead)
+
+			// Profile & Channel pages (wave 2, profile.go).
+			r.Get("/me/saved-videos", s.getSavedVideos)
+			r.With(s.rateLimitUser("videosave", 120, time.Minute)).Put("/videos/{id}/save", s.putSavedVideo)
+			r.With(s.rateLimitUser("videosave", 120, time.Minute)).Delete("/videos/{id}/save", s.deleteSavedVideo)
+			r.Get("/me/history", s.getWatchHistory)
+			r.Get("/me/watch-time", s.getWatchTime)
+			r.Get("/channels/{id}/clips", s.getChannelClips)
+			r.Get("/channels/{id}/words", s.getChannelWords)
 		})
 	})
 
