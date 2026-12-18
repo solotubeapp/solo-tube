@@ -73,10 +73,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Opens the word sheet. In fullscreen ([sheetContext] is the fullscreen overlay)
   /// it slides in as a side panel over the paused video, as designed.
-  Future<void> _openWord(String word, String line, [BuildContext? sheetContext, bool fullscreen = false]) async {
+  Future<void> _openWord(String word, String line, [BuildContext? sheetContext, bool fullscreen = false, int? cueIndex]) async {
     HapticFeedback.selectionClick();
-    final at = s.cue?.start ?? s.position;
-    final idx = s.index;
+    final idx = cueIndex ?? s.index; // the tapped line (transcript) or the playing one
+    final at = idx >= 0 && idx < s.cues.length ? s.cues[idx].start : s.position;
     setState(() => _lookupWord = word);
     await s.beginLookup();
     if (!mounted) return;
@@ -396,7 +396,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       session: s,
                       prefs: prefs,
                       onClose: () => setState(() => _transcriptOpen = false),
-                      onWord: _openWord,
+                      onWord: (word, line, cue) => _openWord(word, line, null, false, cue),
                     ),
                   ),
                 )

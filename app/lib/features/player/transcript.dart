@@ -13,7 +13,10 @@ class TranscriptPanel extends StatefulWidget {
   final PlayerSession session;
   final PlayerPrefs prefs;
   final VoidCallback onClose;
-  final void Function(String word, String line) onWord;
+
+  /// A word tapped in line [cue] (an index into the session's cues): the word sheet
+  /// and AI explain then use that line, not the one playing.
+  final void Function(String word, String line, int cue) onWord;
 
   @override
   State<TranscriptPanel> createState() => _TranscriptPanelState();
