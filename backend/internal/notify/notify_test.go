@@ -300,3 +300,83 @@ func TestNextPollStaggersAndBacksOff(t *testing.T) {
 		t.Fatalf("backoff must be capped, got %v", d)
 	}
 }
+
+func TestNextActive(t *testing.T) {
+	p := prefs() // 8:00-22:00 at UTC+7
+	at := func(s string) time.Time {
+		tm, err := time.Parse("2006-01-02 15:04", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tm
+	}
+	cases := map[string]string{
+		"2026-12-18 03:00": "2026-12-18 03:00", // 10:00 local: now
+		"2026-12-18 00:30": "2026-12-18 01:00", // 07:30 local: 08:00 today
+		"2026-12-18 15:00": "2026-12-19 01:00", // 22:00 local: 08:00 tomorrow
+		"2026-12-18 16:59": "2026-12-19 01:00", // 23:59 local
+		"2026-12-18 17:00": "2026-12-19 01:00", // 00:00 local (new day)
+		"2026-12-31 20:00": "2027-01-01 01:00", // year end
+	}
+	for in, want := range cases {
+		if got := NextActive(p, at(in)); !got.Equal(at(want)) {
+			t.Errorf("NextActive(%s UTC) = %v, want %s", in, got, want)
+		}
+	}
+	night := store.NotificationPrefs{Enabled: true, ActiveStartMin: 20 * 60, ActiveEndMin: 2 * 60, UTCOffsetMin: -300} // UTC-5
+	if got := NextActive(night, at("2026-12-18 12:00")); !got.Equal(at("2026-12-19 01:00")) {                          // 07:00 local -> 20:00 local
+		t.Errorf("overnight window: %v", got)
+	}
+}
+
+// The schedule picks the moment the plan could change, so delivery only reads users
+// that can receive something.
+func TestNextDelivery(t *testing.T) {
+	cfg := DefaultConfig()
+	next := func(c store.PushContext, sent int, at time.Time) *time.Time {
+		return NextDelivery(cfg, c, PlanDelivery(cfg, c, sent, at), sent, at)
+	}
+	eq := func(name string, got *time.Time, want time.Time) {
+		t.Helper()
+		if got == nil || !got.Equal(want) {
+			t.Errorf("%s: next = %v, want %v", name, got, want)
+		}
+	}
+	// Everything pushed or settled: nothing to schedule.
+	if got := next(pc(pending(1, "a", time.Hour)), 0, now); got != nil {
+		t.Errorf("all sent: %v", got)
+	}
+	muted := pending(2, "b", time.Hour)
+	muted.Muted = true
+	if got := next(pc(muted, pending(3, "c", 30*time.Hour)), 0, now); got != nil {
+		t.Errorf("muted + expired: %v", got)
+	}
+	off := pc(pending(1, "a", time.Hour))
+	off.Prefs.Enabled = false
+	if got := next(off, 0, now); got != nil {
+		t.Errorf("off: %v", got)
+	}
+	// Inside the batching window: when the oldest waiting channel's window ends.
+	eq("batching", next(pc(pending(1, "a", 3*time.Minute), pending(2, "b", time.Minute), pending(3, "a", time.Minute)), 0, now),
+		now.Add(7*time.Minute))
+	// One channel ready (pushed), another still batching: the other one's window end.
+	eq("partly ready", next(pc(pending(1, "a", time.Hour), pending(2, "b", 4*time.Minute)), 0, now), now.Add(6*time.Minute))
+	// Quiet hours: the start of the active window (08:00 local = 01:00 UTC next day).
+	night := time.Date(2026, 12, 18, 16, 0, 0, 0, time.UTC) // 23:00 local
+	eq("quiet hours", next(pc(pending(1, "a", time.Hour)), 0, night), time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC))
+	// A batching window that ends after 22:00 waits for the morning.
+	late := time.Date(2026, 12, 18, 14, 55, 0, 0, time.UTC) // 21:55 local
+	fresh := pending(1, "a", 0)
+	fresh.CreatedAt = late.Add(-time.Minute)
+	eq("window ends in quiet hours", next(pc(fresh), 0, late), time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC))
+	// Daily cap used up (before or by this run): the next local day's active window.
+	eq("capped", next(pc(pending(1, "a", time.Hour)), 3, now), time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC))
+	items := []store.PendingPush{pending(1, "a", 3*time.Hour), pending(2, "b", 2*time.Hour), pending(3, "c", 2*time.Minute)}
+	eq("cap reached by this run", next(pc(items...), 2, now), time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC))
+	// A partial load of a huge backlog: plan the rest at once.
+	big := make([]store.PendingPush, store.MaxPendingPushLoad)
+	for i := range big {
+		big[i] = pending(int64(i+1), "a", time.Hour)
+	}
+	eq("backlog", next(pc(big...), 0, now), now)
+}

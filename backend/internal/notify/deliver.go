@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -40,6 +41,22 @@ func InActiveHours(p store.NotificationPrefs, now time.Time) bool {
 		return m >= p.ActiveStartMin && m < p.ActiveEndMin
 	}
 	return m >= p.ActiveStartMin || m < p.ActiveEndMin // window spans midnight
+}
+
+// NextActive returns t when it falls inside the user's active hours, otherwise the
+// start of the next active window.
+func NextActive(p store.NotificationPrefs, t time.Time) time.Time {
+	if InActiveHours(p, t) {
+		return t
+	}
+	off := time.Duration(p.UTCOffsetMin) * time.Minute
+	local := t.UTC().Add(off)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).
+		Add(time.Duration(p.ActiveStartMin) * time.Minute)
+	if !start.After(local) {
+		start = start.Add(24 * time.Hour)
+	}
+	return start.Add(-off)
 }
 
 // LocalDayStart is the UTC instant of the user's last local midnight (cap window).
@@ -124,6 +141,52 @@ func PlanDelivery(cfg Config, pc store.PushContext, sentToday int, now time.Time
 	return plan
 }
 
+// NextDelivery says when the notifications a plan leaves pending can next be pushed,
+// assuming its pushes went out; nil when nothing is left. It is the earliest moment the
+// plan could differ: the end of a batching window, the next local day once the daily
+// cap is used up, and never outside the user's active hours. Pure, like PlanDelivery.
+func NextDelivery(cfg Config, pc store.PushContext, plan Plan, sentToday int, now time.Time) *time.Time {
+	handled := map[int64]bool{}
+	for _, list := range [][]int64{plan.Expired, plan.Off, plan.Muted, plan.NoDevice, plan.allPushIDs()} {
+		for _, id := range list {
+			handled[id] = true
+		}
+	}
+	first := map[string]time.Time{} // oldest waiting notification per channel
+	for _, it := range pc.Pending {
+		if f, ok := first[it.ChannelID]; !handled[it.ID] && (!ok || it.CreatedAt.Before(f)) {
+			first[it.ChannelID] = it.CreatedAt
+		}
+	}
+	if len(first) == 0 {
+		if len(pc.Pending) >= store.MaxPendingPushLoad {
+			return &now // only part of the backlog was loaded: plan the rest right away
+		}
+		return nil
+	}
+	t := now
+	switch {
+	case !InActiveHours(pc.Prefs, now):
+		// The window start, below.
+	case sentToday+len(plan.Pushes) >= cfg.DailyCap:
+		t = LocalDayStart(pc.Prefs, now).Add(24 * time.Hour)
+	default:
+		// Within active hours and under the cap, only channels still inside their
+		// batching window are left: plan again when the first window ends.
+		t = time.Time{}
+		for _, f := range first {
+			if end := f.Add(cfg.BatchDelay); t.IsZero() || end.Before(t) {
+				t = end
+			}
+		}
+		if t.Before(now) {
+			t = now
+		}
+	}
+	t = NextActive(pc.Prefs, t)
+	return &t
+}
+
 func ids(items []store.PendingPush) []int64 {
 	out := make([]int64, len(items))
 	for i, it := range items {
@@ -193,11 +256,14 @@ func joinIDs(v []int64) string {
 	return strings.Join(s, ",")
 }
 
-// DeliverAll runs delivery for every user with pending notifications.
+// DeliverAll runs delivery for every user whose pushes are due (push_schedule). Users
+// waiting for their active hours, the next local day or a batching window are not read.
 func (s *Service) DeliverAll(ctx context.Context) error {
-	after := uuid.Nil
+	now := s.now()
+	var afterDue time.Time
+	afterID := uuid.Nil
 	for {
-		users, err := s.Store.UsersWithPendingPush(ctx, after, 500)
+		users, err := s.Store.DuePushUsers(ctx, now, afterDue, afterID, 500)
 		if err != nil {
 			return err
 		}
@@ -205,8 +271,8 @@ func (s *Service) DeliverAll(ctx context.Context) error {
 		g.SetLimit(16)
 		for _, u := range users {
 			g.Go(func() error {
-				if err := s.DeliverUser(gctx, u); err != nil {
-					s.Log.Warn("push delivery failed", "user", u, "err", err)
+				if err := s.deliver(gctx, u.ID, u.Seq); err != nil {
+					s.Log.Warn("push delivery failed", "user", u.ID, "err", err)
 				}
 				return nil
 			})
@@ -218,14 +284,30 @@ func (s *Service) DeliverAll(ctx context.Context) error {
 		if len(users) < 500 {
 			return nil
 		}
-		after = users[len(users)-1]
+		last := users[len(users)-1]
+		afterDue, afterID = last.DueAt, last.ID
 	}
 }
 
-// DeliverUser plans and sends one user's pushes.
+// DeliverUser plans and sends one user's pushes now, whatever their schedule says.
 func (s *Service) DeliverUser(ctx context.Context, user uuid.UUID) error {
+	seq, err := s.Store.PushScheduleSeq(ctx, user)
+	if err != nil {
+		return err
+	}
+	return s.deliver(ctx, user, seq)
+}
+
+// deliver plans and sends one user's pushes, then schedules the next attempt. seq is the
+// schedule version read before loading anything: if notifications arrive meanwhile, the
+// schedule they set (due already) is kept. On an error or a transient send failure the
+// schedule is left as it is (due), so the next run tries again.
+func (s *Service) deliver(ctx context.Context, user uuid.UUID, seq int64) error {
 	now := s.now()
 	pc, err := s.Store.LoadPushContext(ctx, user)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.Store.SchedulePush(ctx, user, seq, nil) // account deleted
+	}
 	if err != nil {
 		return err
 	}
@@ -274,13 +356,14 @@ func (s *Service) DeliverUser(ctx context.Context, user uuid.UUID) error {
 				return err
 			}
 		case len(alive) == 0:
-			// Every token was dead: the user has no reachable device any more.
+			// Every token was dead: the user has no reachable device any more. Whatever
+			// else is pending is settled the same way by the next run.
 			return s.Store.SetPushState(ctx, plan.allPushIDs(), "no_device", now)
 		default:
-			return nil // transient failure: stays pending, the next run retries
+			return nil // transient failure: stays pending and due, the next run retries
 		}
 	}
-	return nil
+	return s.Store.SchedulePush(ctx, user, seq, NextDelivery(s.Cfg, pc, plan, sent, now))
 }
 
 func (p Plan) allPushIDs() []int64 {

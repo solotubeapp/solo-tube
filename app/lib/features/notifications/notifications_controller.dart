@@ -95,40 +95,107 @@ final unreadCountProvider = NotifierProvider<UnreadCountNotifier, int>(UnreadCou
 // ---------------------------------------------------------------- settings
 
 /// Push settings: saved on the device first (the toggle reacts at once), then sent to
-/// the server, which applies them when it delivers.
+/// the server, which applies them when it delivers. They belong to one account: after a
+/// sign-out or a switch to another account the next identity's settings are loaded,
+/// never the previous account's sent in its name (a guest's unsent change follows the
+/// guest into the account it signs in to, like saved words do).
 class NotificationSettingsNotifier extends Notifier<NotificationSettings> {
+  String? _owner;
+  bool _ownerGuest = true;
+
+  /// A change the server has not confirmed yet.
+  bool _dirty = false;
+
+  /// The state is this account's (loaded from the server or changed here).
+  bool _known = false;
+  Future<void>? _running, _queued;
+
   @override
   NotificationSettings build() {
-    final j = ref.read(localStoreProvider).notificationSettings;
-    Future.microtask(_load);
-    return j == null ? const NotificationSettings() : NotificationSettings.fromJson(j.cast<String, dynamic>());
-  }
-
-  Future<void> _load() async {
-    if (ref.read(localStoreProvider).notificationSettings != null) {
-      // The device has the learner's latest choice: make sure the server has it too.
-      unawaited(_push(state));
-      return;
+    final j = ref.read(localStoreProvider).notificationSettingsSync;
+    var s = const NotificationSettings();
+    if (j != null) {
+      _owner = j['owner'] as String?;
+      _ownerGuest = j['owner_guest'] as bool? ?? true;
+      _dirty = j['dirty'] == true;
+      final m = j['settings'];
+      if (m is Map) {
+        s = NotificationSettings.fromJson(m.cast<String, dynamic>());
+        _known = true;
+      }
     }
-    try {
-      final s = await ref.read(repositoryProvider).notificationSettings();
-      state = s;
-      await ref.read(localStoreProvider).setNotificationSettings(s.toJson());
-    } catch (_) {}
+    ref.listen(authStateProvider, (_, _) => unawaited(sync()));
+    Future.microtask(() => ref.mounted ? sync() : null);
+    return s;
   }
 
-  Future<void> _push(NotificationSettings s) async {
+  Future<void> _persist() => ref.read(localStoreProvider).setNotificationSettingsSync({
+    'owner': _owner,
+    'owner_guest': _ownerGuest,
+    'dirty': _dirty,
+    if (_known) 'settings': state.toJson(),
+  });
+
+  /// Sends an unconfirmed change, or loads the account's settings when the device does
+  /// not have them. Overlapping calls coalesce; failures are retried on the next call.
+  Future<void> sync() {
+    final running = _running;
+    if (running != null) {
+      return _queued ??= running.then((_) {
+        _queued = null;
+        return ref.mounted ? sync() : null;
+      });
+    }
+    return _running = _sync().whenComplete(() => _running = null);
+  }
+
+  Future<void> _sync() async {
+    final auth = ref.read(authServiceProvider).current;
+    final uid = auth.uid;
+    if (uid == null) return;
+    if (_owner != uid) _switchOwner(uid);
+    _ownerGuest = !auth.signedIn;
+    await _persist();
+    if (!ref.mounted) return;
+    final repo = ref.read(repositoryProvider);
     try {
-      await ref.read(repositoryProvider).updateNotificationSettings(s);
+      if (_dirty) {
+        final sent = state;
+        await repo.updateNotificationSettings(sent);
+        // A newer change (or another account) since: that one is sent by the next pass.
+        if (!ref.mounted || _owner != uid || !identical(state, sent)) return;
+        _dirty = false;
+      } else if (!_known) {
+        final s = await repo.notificationSettings();
+        if (!ref.mounted || _owner != uid || _dirty || _known) return;
+        state = s;
+        _known = true;
+      } else {
+        return;
+      }
+      if (ref.mounted) await _persist();
     } catch (_) {
-      // Sent again on the next launch.
+      // Offline or server error: retried on the next launch, sign-in or change.
     }
+  }
+
+  /// Another identity on this device.
+  void _switchOwner(String uid) {
+    final previous = _owner;
+    _owner = uid;
+    if (previous == null) return; // first identity on this install: the settings are its own
+    if (_ownerGuest && _dirty) return; // a guest's unsent choice goes with it into the account
+    state = const NotificationSettings();
+    _dirty = false;
+    _known = false;
   }
 
   Future<void> update(NotificationSettings s) async {
     state = s;
-    await ref.read(localStoreProvider).setNotificationSettings(s.toJson());
-    await _push(s);
+    _dirty = true;
+    _known = true;
+    await _persist();
+    await sync();
   }
 
   /// The "New video alerts" switch. Turning it on asks for system permission if needed.
@@ -238,8 +305,11 @@ class PushController extends Notifier<PushPermission> {
     }
   }
 
-  /// After sign-in the account changed: move this install's token to it.
+  /// After sign-in the account changed: move this install's token to it, and show
+  /// the new account's push settings (the settings notifier may not be listening while
+  /// no screen shows it).
   Future<void> onAccountChanged() async {
+    if (ref.read(notificationSettingsProvider.exists)) unawaited(ref.read(notificationSettingsProvider.notifier).sync());
     if (state == PushPermission.granted) await _registerCurrent();
   }
 }

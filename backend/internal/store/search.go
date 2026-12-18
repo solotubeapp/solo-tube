@@ -19,8 +19,11 @@ const (
 	// Transcript matches count for less than title/channel/description matches.
 	searchTranscriptWeight = 0.35
 	// Upper bound of matches ranked per source, so a very common word never turns a
-	// query into a scan of the whole catalog.
+	// query into ranking the whole catalog.
 	searchCandidateCap = 2000
+	// MinPrefixRunes: the last word of a query is matched as a prefix only from this
+	// length on ("t:*" would match most of the catalog).
+	MinPrefixRunes = 2
 )
 
 // TSQueryMode says how the words of a query are combined.
@@ -55,7 +58,8 @@ func QueryWords(q string) []string {
 }
 
 // BuildTSQuery turns user input into to_tsquery syntax. The last word is a prefix
-// ("trav" finds "travel") so results follow the typing; weights (e.g. "A") restrict
+// ("trav" finds "travel") so results follow the typing, once it has MinPrefixRunes
+// letters (a single letter is matched as a whole word); weights (e.g. "A") restrict
 // matches to the given labels. Returns "" when the input has no words.
 func BuildTSQuery(q string, mode TSQueryMode, weights string) string {
 	words := QueryWords(q)
@@ -73,7 +77,7 @@ func BuildTSQuery(q string, mode TSQueryMode, weights string) string {
 		}
 		b.WriteString(w)
 		switch {
-		case i == len(words)-1:
+		case i == len(words)-1 && len([]rune(w)) >= MinPrefixRunes:
 			b.WriteString(":*" + weights)
 		case weights != "":
 			b.WriteString(":" + weights)
@@ -92,6 +96,8 @@ type SearchParams struct {
 	AfterScore *float64
 	AfterID    string
 	Limit      int
+	// CandidateCap bounds the matches ranked per source (0: searchCandidateCap).
+	CandidateCap int
 }
 
 // ScoredID is a ranked search hit.
@@ -126,31 +132,48 @@ func (s *Store) SearchVideos(ctx context.Context, user uuid.UUID, p SearchParams
 		WHERE (score, id) < ($5::float8, $6::text)
 		ORDER BY score DESC, id DESC LIMIT $7`
 	} else {
+		// Candidates are taken in rank order, so the cap never drops the best matches and
+		// every page of a query sees the same candidate set (stable keyset paging):
+		//   meta:       title/channel/description matches, by everything in the final
+		//               score but the transcript rank (meta documents are small and cheap
+		//               to rank);
+		//   transcript: matches only in the subtitles, most popular first (ranking big
+		//               transcript vectors is what the cap avoids; for a common word the
+		//               planner can walk videos_ready_popularity_idx and stop early).
+		// Filters apply before the cap, so ineligible videos never take a candidate slot.
 		sql = `
 		WITH q AS (SELECT to_tsquery('english_unaccent', $8) AS tsq),
-		cand AS (
-			(SELECT s.video_id FROM video_search s, q WHERE s.meta_doc @@ q.tsq LIMIT $9)
-			UNION
-			(SELECT s.video_id FROM video_search s, q WHERE s.transcript_doc @@ q.tsq LIMIT $9)),
+		blocked AS (
+			SELECT DISTINCT b.channel_id FROM video_feedback f JOIN videos b ON b.id = f.video_id
+			WHERE f.user_id = $1 AND f.type = 'block_channel'),
+		meta AS (
+			SELECT s.video_id FROM video_search s JOIN videos v ON v.id = s.video_id, q
+			WHERE s.meta_doc @@ q.tsq AND ` + searchVideoFilter + `
+			ORDER BY ($10 * ts_rank(s.meta_doc, q.tsq, 32) / (1 + $11) + ` + searchFitPop + `) DESC, v.id DESC
+			LIMIT $9),
+		transcript AS (
+			SELECT s.video_id FROM video_search s JOIN videos v ON v.id = s.video_id, q
+			WHERE s.transcript_doc @@ q.tsq AND NOT s.meta_doc @@ q.tsq AND ` + searchVideoFilter + `
+			ORDER BY v.popularity DESC, v.id DESC
+			LIMIT $9),
 		hits AS (
 			SELECT v.id,
 			       ($10 * (ts_rank(s.meta_doc, q.tsq, 32) + $11 * ts_rank('{1,1,1,1}', s.transcript_doc, q.tsq, 1|32)) / (1 + $11)
-			        + $12 * GREATEST(0, 1 - abs(COALESCE(v.level, 5) - ($2::real + 0.3)) / 3)
-			        + $13 * v.popularity)::float8 AS score
-			FROM cand JOIN video_search s ON s.video_id = cand.video_id
-			JOIN videos v ON v.id = cand.video_id, q
-			WHERE v.status = 'ready' AND v.duration_sec > 60
-			  AND ($3::smallint = 0 OR EXISTS (SELECT 1 FROM video_topics vt WHERE vt.video_id = v.id AND vt.topic_id = $3))
-			  AND ($4::real = 0 OR COALESCE(v.level, 5) BETWEEN $2::real - $4::real AND $2::real + $4::real)
-			  AND NOT EXISTS (SELECT 1 FROM video_feedback f JOIN videos b ON b.id = f.video_id
-			                  WHERE f.user_id = $1 AND f.type = 'block_channel' AND b.channel_id = v.channel_id))
+			        + ` + searchFitPop + `)::float8 AS score
+			FROM (SELECT video_id FROM meta UNION ALL SELECT video_id FROM transcript) cand
+			JOIN video_search s ON s.video_id = cand.video_id
+			JOIN videos v ON v.id = cand.video_id, q)
 		SELECT id, score FROM hits
 		WHERE (score, id) < ($5::float8, $6::text)
 		ORDER BY score DESC, id DESC LIMIT $7`
 	}
 	args := []any{user, p.Level, p.Topic, p.LevelBand, afterScore, afterID, p.Limit}
 	if p.TSQuery != "" {
-		args = append(args, p.TSQuery, searchCandidateCap, searchWText, searchTranscriptWeight, searchWFit, searchWPop)
+		limit := p.CandidateCap
+		if limit <= 0 {
+			limit = searchCandidateCap
+		}
+		args = append(args, p.TSQuery, limit, searchWText, searchTranscriptWeight, searchWFit, searchWPop)
 	}
 	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
@@ -158,6 +181,17 @@ func (s *Store) SearchVideos(ctx context.Context, user uuid.UUID, p SearchParams
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[ScoredID])
 }
+
+// searchVideoFilter keeps ready, long-form videos of the requested topic and level band
+// whose channel the learner has not blocked (v = videos, blocked = the learner's
+// blocked channels; $2 level, $3 topic, $4 band).
+const searchVideoFilter = `v.status = 'ready' AND v.duration_sec > 60
+			  AND ($3::smallint = 0 OR EXISTS (SELECT 1 FROM video_topics vt WHERE vt.video_id = v.id AND vt.topic_id = $3))
+			  AND ($4::real = 0 OR COALESCE(v.level, 5) BETWEEN $2::real - $4::real AND $2::real + $4::real)
+			  AND NOT EXISTS (SELECT 1 FROM blocked WHERE blocked.channel_id = v.channel_id)`
+
+// searchFitPop is the level-fit and popularity part of the score ($2 level, $12/$13 weights).
+const searchFitPop = `$12 * GREATEST(0, 1 - abs(COALESCE(v.level, 5) - ($2::real + 0.3)) / 3) + $13 * v.popularity`
 
 // ChannelSummary is a channel with what the app shows about it in lists: its ready
 // videos, their level range and main topic, and the caller's follow / mute state.
@@ -216,6 +250,7 @@ func (s *Store) SearchChannels(ctx context.Context, user uuid.UUID, tsquery stri
 			FROM channels c, q
 			WHERE c.search_doc @@ q.tsq AND c.status = 'active'
 			  AND EXISTS (SELECT 1 FROM videos v WHERE v.channel_id = c.id AND v.status = 'ready')
+			ORDER BY score DESC, c.id DESC
 			LIMIT $6)
 		SELECT `+channelSummarySQL+`, h.score
 		FROM hits h JOIN channels c ON c.id = h.id `+channelSummaryJoins+`
@@ -232,6 +267,20 @@ func (s *Store) SearchChannels(ctx context.Context, user uuid.UUID, tsquery stri
 	})
 }
 
+// SuggestQuery normalises typeahead input to the words to suggest for. A last word
+// shorter than MinPrefixRunes is still being typed and too short to be a useful prefix
+// ("t" would match most titles): it is left out. nil means nothing to suggest yet.
+func SuggestQuery(q string) []string {
+	words := QueryWords(q)
+	if n := len(words); n > 0 && len([]rune(words[n-1])) < MinPrefixRunes {
+		words = words[:n-1]
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	return words
+}
+
 // Suggestion is one typeahead entry.
 type Suggestion struct {
 	Kind string `json:"kind"` // video | channel
@@ -240,7 +289,8 @@ type Suggestion struct {
 }
 
 // Suggest returns channel and video titles matching a prefix query (tsquery built with
-// weight "A", i.e. titles only), most popular first. Not user-specific, so it can be cached.
+// weight "A", i.e. titles only), most popular first. Not user-specific, so it can be
+// cached. Callers only ask once the prefix has MinPrefixRunes letters (SuggestQuery).
 func (s *Store) Suggest(ctx context.Context, tsquery string, limit int) ([]Suggestion, error) {
 	if tsquery == "" {
 		return []Suggestion{}, nil
@@ -254,7 +304,7 @@ func (s *Store) Suggest(ctx context.Context, tsquery string, limit int) ([]Sugge
 		UNION ALL
 		(SELECT 'video', v.id, v.title FROM video_search s JOIN videos v ON v.id = s.video_id, q
 		 WHERE s.meta_doc @@ q.tsq AND v.status = 'ready' AND v.duration_sec > 60
-		 ORDER BY v.popularity DESC, v.id LIMIT $2)`, tsquery, limit)
+		 ORDER BY v.popularity DESC, v.id DESC LIMIT $2)`, tsquery, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -40,7 +40,12 @@ CREATE INDEX saved_clips_user_idx ON saved_clips (user_id, created_at DESC, clip
 CREATE INDEX saved_clips_clip_idx ON saved_clips (clip_id);
 
 -- "Not recently seen" for the clip feed reads the learner's clip_view events by user and time.
-CREATE INDEX events_user_clip_view_idx ON events (user_id, server_ts DESC) WHERE event_type = 'clip_view';
+-- events is partitioned and large, and a partitioned table cannot be indexed CONCURRENTLY:
+-- only the parent index is created here (ON ONLY: instant, no partition is scanned or
+-- locked). Partitions created from now on get their copy automatically; the existing ones
+-- are indexed CONCURRENTLY and attached by the maintenance job (store.BuildPartitionIndexes,
+-- `stctl maintenance`), after which the parent index becomes valid.
+CREATE INDEX events_user_clip_view_idx ON ONLY events (user_id, server_ts DESC) WHERE event_type = 'clip_view';
 -- +goose StatementEnd
 
 -- +goose Down

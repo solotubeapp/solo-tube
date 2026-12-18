@@ -16,10 +16,15 @@ import (
 const (
 	TaskRefreshMetadata = "catalog:refresh_metadata"
 	// metadataMaxAge stays under the 30 days the YouTube API terms allow for stored data.
-	metadataMaxAge    = 25 * 24 * time.Hour
-	metadataBatch     = 2000 // videos refreshed per run (40 API units)
-	newUploadMaxAge   = 7 * 24 * time.Hour
-	newUploadPriority = 100
+	metadataMaxAge = 25 * 24 * time.Hour
+	metadataBatch  = 2000 // videos per step (40 API units)
+	// metadataCycle: every video is refreshed at least this often in steady state (the run
+	// cap grows with the catalog), leaving a margin before the 30 days.
+	metadataCycle = 20 * 24 * time.Hour
+	// Hourly run caps: at least one step, at most 100,000 videos (2,000 API units).
+	metadataRunMin, metadataRunMax = metadataBatch, 100_000
+	newUploadMaxAge                = 7 * 24 * time.Hour
+	newUploadPriority              = 100
 )
 
 // IngestVideos adds videos that a channel feed (WebSub push or RSS) announced. Each
@@ -89,16 +94,56 @@ func (p *Pipeline) IngestVideos(ctx context.Context, channelID string, ids []str
 	return queued, nil
 }
 
+// MetadataRunCap is how many videos one hourly refresh run may re-read for a catalog of
+// n videos: enough to go round the whole catalog every metadataCycle.
+func MetadataRunCap(n int64) int {
+	runs := int64(metadataCycle / time.Hour)
+	c := (n + runs - 1) / runs
+	return int(min(max(c, int64(metadataRunMin)), int64(metadataRunMax)))
+}
+
 // RefreshStaleMetadata re-reads YouTube metadata of catalog videos not refreshed for
-// metadataMaxAge. Videos that are gone, private or no longer embeddable are hidden.
+// metadataMaxAge, oldest first, in steps of metadataBatch until none is stale or the
+// run cap (scaled to the catalog size) is reached. Videos that are gone, private or no
+// longer embeddable are hidden.
 func (p *Pipeline) RefreshStaleMetadata(ctx context.Context) error {
-	ids, err := p.Store.StaleVideoIDs(ctx, time.Now(), metadataMaxAge, metadataBatch)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	vids, err := p.YT.Videos(ctx, ids)
+	n, err := p.Store.EstimateVideoCount(ctx)
 	if err != nil {
 		return err
+	}
+	runCap := MetadataRunCap(n)
+	refreshed, hidden := 0, 0
+	for refreshed < runCap {
+		step := min(metadataBatch, runCap-refreshed)
+		ids, err := p.Store.StaleVideoIDs(ctx, time.Now(), metadataMaxAge, step)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		h, err := p.refreshMetadata(ctx, ids)
+		if err != nil {
+			return err
+		}
+		refreshed += len(ids)
+		hidden += h
+		if len(ids) < step {
+			break
+		}
+	}
+	if refreshed > 0 {
+		p.Log.Info("metadata refreshed", "videos", refreshed, "hidden", hidden, "run_cap", runCap)
+	}
+	return nil
+}
+
+// refreshMetadata re-reads one step of videos; returns how many were hidden. Every id
+// gets a fresh metadata_refreshed_at (updated or hidden), so the loop always advances.
+func (p *Pipeline) refreshMetadata(ctx context.Context, ids []string) (int, error) {
+	vids, err := p.YT.Videos(ctx, ids)
+	if err != nil {
+		return 0, err
 	}
 	seen := make(map[string]bool, len(vids))
 	for _, v := range vids {
@@ -107,11 +152,11 @@ func (p *Pipeline) RefreshStaleMetadata(ctx context.Context) error {
 			ID: v.ID, ChannelID: v.ChannelID, Title: v.Title, Description: v.Description, ThumbnailURL: v.ThumbnailURL,
 			PublishedAt: v.PublishedAt, DurationSec: int(v.Duration.Seconds()), ViewCount: v.Views, LikeCount: v.Likes,
 		}, "discovered", ""); err != nil {
-			return err
+			return 0, err
 		}
 		if (v.PrivacyStatus != "" && v.PrivacyStatus != "public") || !v.Embeddable {
 			if err := p.Store.SetVideoStatus(ctx, v.ID, "hidden", "no longer public or embeddable on YouTube"); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
@@ -119,17 +164,22 @@ func (p *Pipeline) RefreshStaleMetadata(ctx context.Context) error {
 	for _, id := range ids {
 		if !seen[id] {
 			if err := p.Store.SetVideoStatus(ctx, id, "hidden", "removed from YouTube"); err != nil {
-				return err
+				return hidden, err
 			}
 			hidden++
 		}
 	}
-	p.Log.Info("metadata refreshed", "videos", len(vids), "hidden", hidden)
-	return nil
+	return hidden, nil
 }
 
 // RegisterCatalogUpkeep attaches the catalog upkeep handlers to an Asynq mux.
 func (p *Pipeline) RegisterCatalogUpkeep(mux *asynq.ServeMux) {
+	mux.HandleFunc(TaskDBMaintenance, func(ctx context.Context, _ *asynq.Task) error {
+		if err := p.RunMaintenance(ctx, MaintenanceBudget); err != nil {
+			return fmt.Errorf("db maintenance: %w", err)
+		}
+		return nil
+	})
 	mux.HandleFunc(TaskRefreshMetadata, func(ctx context.Context, _ *asynq.Task) error {
 		if err := p.RefreshStaleMetadata(ctx); err != nil {
 			return fmt.Errorf("refresh metadata: %w", err)

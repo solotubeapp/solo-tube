@@ -74,18 +74,49 @@ func VerifySignature(secret, header string, body []byte) bool {
 // WebSubEnabled reports whether WebSub is configured (public callback and secret).
 func (s *Service) WebSubEnabled() bool { return s.Cfg.CallbackURL != "" && len(s.Cfg.Secret) > 0 }
 
+// CallbackToken authenticates the hub's calls to a channel's callback URL: only the hub
+// (which got the URL from us) and we know it, so nobody else can confirm, deny or push
+// for a channel. It is stable per channel: a hub keys subscriptions by callback URL, so a
+// URL that changed with every renewal would leave the previous subscription running
+// in parallel until its lease ran out.
+func CallbackToken(master []byte, channelID string) string {
+	mac := hmac.New(sha256.New, master)
+	mac.Write([]byte("websub-callback:" + channelID))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// VerifyToken binds the hub's verification to one subscription request: hubs that
+// implement hub.verify_token echo it back, and it must then match the pending request.
+func VerifyToken(master []byte, channelID string, requestedAt time.Time) string {
+	mac := hmac.New(sha256.New, master)
+	mac.Write([]byte("websub-verify:" + channelID + ":" + strconv.FormatInt(requestedAt.UnixMicro(), 10)))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
 func (s *Service) callback(channelID string) string {
-	return s.Cfg.CallbackURL + "?channel_id=" + url.QueryEscape(channelID)
+	return s.Cfg.CallbackURL + "?channel_id=" + url.QueryEscape(channelID) + "&token=" + CallbackToken(s.Cfg.Secret, channelID)
+}
+
+// validCallback checks the channel id and callback token of a hub call.
+func (s *Service) validCallback(q url.Values) (string, bool) {
+	channelID := q.Get("channel_id")
+	if !reChannelID.MatchString(channelID) {
+		return "", false
+	}
+	want := CallbackToken(s.Cfg.Secret, channelID)
+	return channelID, hmac.Equal([]byte(q.Get("token")), []byte(want))
 }
 
 // Subscribe asks the hub to push a channel's uploads to us. The hub confirms
-// asynchronously with a GET to the callback (see VerifyIntent).
-func (s *Service) Subscribe(ctx context.Context, channelID string) error {
+// asynchronously with a GET to the callback (see VerifyIntent); requestedAt identifies
+// this request (MarkWebSubRequested must have stored it before).
+func (s *Service) Subscribe(ctx context.Context, channelID string, requestedAt time.Time) error {
 	form := url.Values{
 		"hub.callback":      {s.callback(channelID)},
 		"hub.mode":          {"subscribe"},
 		"hub.topic":         {TopicURL(channelID)},
 		"hub.verify":        {"async"},
+		"hub.verify_token":  {VerifyToken(s.Cfg.Secret, channelID, requestedAt)},
 		"hub.secret":        {ChannelSecret(s.Cfg.Secret, channelID)},
 		"hub.lease_seconds": {strconv.Itoa(s.Cfg.LeaseSeconds)},
 	}
@@ -123,11 +154,17 @@ func (s *Service) RenewSubscriptions(ctx context.Context) error {
 	g.SetLimit(4)
 	for _, id := range ids {
 		g.Go(func() error {
-			if err := s.Subscribe(gctx, id); err != nil {
-				s.Log.Warn("websub subscribe failed", "channel", id, "err", err)
-				// Still stamp the request so the channel waits RetryAfter; RSS covers it meanwhile.
+			// Stamp the request first: the hub may verify before its POST even returns.
+			// A failed request keeps the stamp, so the channel waits RetryAfter (RSS covers
+			// it meanwhile). Postgres keeps microseconds: the stamp must survive the round trip.
+			at := s.now().Truncate(time.Microsecond)
+			if err := s.Store.MarkWebSubRequested(gctx, id, at); err != nil {
+				return err
 			}
-			return s.Store.MarkWebSubRequested(gctx, id, s.now())
+			if err := s.Subscribe(gctx, id, at); err != nil {
+				s.Log.Warn("websub subscribe failed", "channel", id, "err", err)
+			}
+			return nil
 		})
 	}
 	if err := g.Wait(); err != nil {
@@ -140,59 +177,88 @@ func (s *Service) RenewSubscriptions(ctx context.Context) error {
 }
 
 // VerifyIntent answers the hub's verification GET. It returns the body to echo (the
-// challenge) and the HTTP status: 404 refuses a subscription we did not ask for.
+// challenge) and the HTTP status: 404 refuses anything that is not the answer to a
+// subscription request we sent (wrong callback token, no request pending within
+// Cfg.VerifyWindow, already verified, or a verify token of another request).
+// We never ask to unsubscribe (unfollowed channels are left to expire), so unsubscribe
+// checks are always refused.
 func (s *Service) VerifyIntent(ctx context.Context, q url.Values) (string, int, error) {
-	channelID := q.Get("channel_id")
-	if !reChannelID.MatchString(channelID) || q.Get("hub.topic") != TopicURL(channelID) {
+	channelID, ok := s.validCallback(q)
+	if !ok || q.Get("hub.topic") != TopicURL(channelID) {
 		return "", http.StatusNotFound, nil
 	}
+	mode := q.Get("hub.mode")
 	challenge := q.Get("hub.challenge")
-	switch q.Get("hub.mode") {
+	switch mode {
 	case "subscribe":
 		if challenge == "" || len(challenge) > 1024 {
 			return "", http.StatusBadRequest, nil
 		}
-		wants, err := s.Store.WantsWebSub(ctx, channelID)
-		if err != nil {
-			return "", 0, err
-		}
-		if !wants {
-			return "", http.StatusNotFound, nil
-		}
-		lease, err := strconv.Atoi(q.Get("hub.lease_seconds"))
-		if err != nil || lease <= 0 {
-			lease = s.Cfg.LeaseSeconds
-		}
-		until := s.now().Add(time.Duration(lease) * time.Second)
-		if err := s.Store.SetWebSubState(ctx, channelID, "active", &until); err != nil {
-			return "", 0, err
-		}
-		return challenge, http.StatusOK, nil
-	case "unsubscribe":
-		wants, err := s.Store.WantsWebSub(ctx, channelID)
-		if err != nil {
-			return "", 0, err
-		}
-		if wants {
-			return "", http.StatusNotFound, nil // we still want this one
-		}
-		if err := s.Store.SetWebSubState(ctx, channelID, "expired", nil); err != nil {
-			return "", 0, err
-		}
-		return challenge, http.StatusOK, nil
 	case "denied":
-		if err := s.Store.SetWebSubState(ctx, channelID, "denied", nil); err != nil {
+	case "unsubscribe":
+		return "", http.StatusNotFound, nil
+	default:
+		return "", http.StatusBadRequest, nil
+	}
+	now := s.now()
+	requestedAt, pending, err := s.Store.PendingWebSubRequest(ctx, channelID, now, s.verifyWindow())
+	if err != nil {
+		return "", 0, err
+	}
+	if !pending {
+		return "", http.StatusNotFound, nil
+	}
+	if vt := q.Get("hub.verify_token"); vt != "" &&
+		!hmac.Equal([]byte(vt), []byte(VerifyToken(s.Cfg.Secret, channelID, requestedAt))) {
+		return "", http.StatusNotFound, nil
+	}
+	if mode == "denied" {
+		if _, err := s.Store.ConfirmWebSubRequest(ctx, channelID, requestedAt, now, "denied", nil); err != nil {
 			return "", 0, err
 		}
 		return "", http.StatusOK, nil
 	}
-	return "", http.StatusBadRequest, nil
+	wants, err := s.Store.WantsWebSub(ctx, channelID)
+	if err != nil {
+		return "", 0, err
+	}
+	if !wants {
+		return "", http.StatusNotFound, nil // unfollowed since we asked
+	}
+	until := now.Add(time.Duration(s.leaseSeconds(q.Get("hub.lease_seconds"))) * time.Second)
+	confirmed, err := s.Store.ConfirmWebSubRequest(ctx, channelID, requestedAt, now, "active", &until)
+	if err != nil {
+		return "", 0, err
+	}
+	if !confirmed {
+		return "", http.StatusNotFound, nil // a concurrent duplicate used the request up
+	}
+	return challenge, http.StatusOK, nil
 }
 
-// HandlePush processes a hub notification: verify the HMAC, then queue the channel's new
-// uploads for ingestion. Returns ErrBadSignature for a forged or corrupted body.
-func (s *Service) HandlePush(ctx context.Context, channelID, signature string, body []byte) (int, error) {
-	if !reChannelID.MatchString(channelID) || !VerifySignature(ChannelSecret(s.Cfg.Secret, channelID), signature, body) {
+// leaseSeconds is the lease the hub granted, never longer than the one we asked for
+// (a hub may shorten it, not extend it). A missing or malformed value means ours.
+func (s *Service) leaseSeconds(v string) int {
+	lease, err := strconv.Atoi(v)
+	if err != nil || lease <= 0 || lease > s.Cfg.LeaseSeconds {
+		return s.Cfg.LeaseSeconds
+	}
+	return lease
+}
+
+func (s *Service) verifyWindow() time.Duration {
+	if s.Cfg.VerifyWindow > 0 {
+		return s.Cfg.VerifyWindow
+	}
+	return time.Hour
+}
+
+// HandlePush processes a hub notification: check the callback token and the HMAC, then
+// queue the channel's new uploads for ingestion. Returns ErrBadSignature for a forged or
+// corrupted body.
+func (s *Service) HandlePush(ctx context.Context, q url.Values, signature string, body []byte) (int, error) {
+	channelID, ok := s.validCallback(q)
+	if !ok || !VerifySignature(ChannelSecret(s.Cfg.Secret, channelID), signature, body) {
 		return 0, ErrBadSignature
 	}
 	f, err := ParseFeed(bytes.NewReader(body))

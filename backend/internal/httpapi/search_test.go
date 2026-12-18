@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,8 +230,15 @@ func TestSearchEscaping(t *testing.T) {
 	if got := store.BuildTSQuery(`lond`, store.MatchAll, "A"); got != "lond:*A" {
 		t.Fatalf("weighted tsquery = %q", got)
 	}
-	if got := store.BuildTSQuery("a b c d e f g h i j", store.MatchAny, ""); got != "a | b | c | d | e | f | g | h:*" {
+	if got := store.BuildTSQuery("a b c d e f g h i j", store.MatchAny, ""); got != "a | b | c | d | e | f | g | h" {
 		t.Fatalf("word cap = %q", got)
+	}
+	// A one-letter last word is a whole word, never a prefix ("t:*" matches most of the catalog).
+	if got := store.BuildTSQuery("learn e", store.MatchAll, ""); got != "learn & e" {
+		t.Fatalf("one-letter last word = %q", got)
+	}
+	if got := store.BuildTSQuery("lo", store.MatchAll, "A"); got != "lo:*A" {
+		t.Fatalf("two-letter prefix = %q", got)
 	}
 }
 
@@ -300,6 +308,183 @@ func TestSearchSuggest(t *testing.T) {
 	}
 	if code := e.do("GET", "/v1/search/suggest?q=%27%29%3B", "dev:alice", nil, &out); code != 200 || len(out.Suggestions) != 0 {
 		t.Fatalf("junk: %d %+v", code, out)
+	}
+	// One letter is too short to suggest for (and never reaches the database or the cache);
+	// a trailing letter after whole words is ignored until it grows.
+	for _, q := range []string{"t", "C", "é"} {
+		if code := e.do("GET", "/v1/search/suggest?q="+url.QueryEscape(q), "dev:alice", nil, &out); code != 200 || len(out.Suggestions) != 0 {
+			t.Fatalf("suggest %q: %d %+v", q, code, out)
+		}
+	}
+	for _, k := range []string{"sugg:v1:t", "sugg:v1:c", "sugg:v1:é", "sugg:v1:"} {
+		if n, _ := e.rdb.Exists(context.Background(), k).Result(); n != 0 {
+			t.Fatalf("one-letter query cached as %q", k)
+		}
+	}
+	if e.do("GET", "/v1/search/suggest?q=lond+t", "dev:alice", nil, &out); len(out.Suggestions) != 1 || out.Suggestions[0].ID != "travtitle01" {
+		t.Fatalf("trailing letter: %+v", out)
+	}
+	if e.do("GET", "/v1/search/suggest?q=ci", "dev:alice", nil, &out); len(out.Suggestions) == 0 {
+		t.Fatalf("two letters: %+v", out)
+	}
+	for in, want := range map[string]string{"t": "[]", "travel t": "[travel]", "travel to": "[travel to]", "  ": "[]"} {
+		if got := fmt.Sprint(store.SuggestQuery(in)); got != want {
+			t.Errorf("SuggestQuery(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// Candidates are chosen in rank order: a cap smaller than the number of matches keeps
+// exactly the best ones (the uncapped ranking's head), every time, and ineligible
+// videos never take a slot.
+func TestSearchCandidatesInRankOrder(t *testing.T) {
+	e := setup(t)
+	seedSearch(t, e)
+	ctx := context.Background()
+	user := e.userID("dev:alice")
+	for i := range 30 {
+		addVideo(t, e.st, testVideo{id: fmt.Sprintf("lesson%05d", i), channel: cityID, title: fmt.Sprintf("Lesson %d", i),
+			level: float32(2 + i%8), pop: float32((i*7)%30) / 30})
+		// Subtitle-only matches, and popular videos that are not ready (must not use a slot).
+		addVideo(t, e.st, testVideo{id: fmt.Sprintf("zebra%06d", i), channel: cityID, title: fmt.Sprintf("Animals %d", i),
+			transcript: "The zebra runs.", level: 5, pop: float32(i) / 30})
+		addVideo(t, e.st, testVideo{id: fmt.Sprintf("hidden%05d", i), channel: cityID, title: fmt.Sprintf("Lesson draft %d", i),
+			transcript: "A zebra draft.", level: 5, pop: 1, status: "processing"})
+	}
+	run := func(q string, cap int) []string {
+		t.Helper()
+		hits, err := e.st.SearchVideos(ctx, user, store.SearchParams{TSQuery: store.BuildTSQuery(q, store.MatchAll, ""), Level: 5,
+			Limit: 100, CandidateCap: cap})
+		must(t, err)
+		ids := make([]string, len(hits))
+		for i, h := range hits {
+			ids[i] = h.ID
+		}
+		return ids
+	}
+	full := run("lesson", 0)
+	if len(full) != 30 {
+		t.Fatalf("uncapped: %d results %v", len(full), full)
+	}
+	for range 3 {
+		if got := run("lesson", 7); fmt.Sprint(got) != fmt.Sprint(full[:7]) {
+			t.Fatalf("capped candidates are not the best matches:\n got %v\nwant %v", got, full[:7])
+		}
+	}
+	// Subtitle-only matches: the most popular ready ones.
+	got := run("zebra", 5)
+	want := []string{"zebra000029", "zebra000028", "zebra000027", "zebra000026", "zebra000025"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("transcript candidates = %v, want %v", got, want)
+	}
+	// Paging through a capped query never repeats or skips.
+	seen := map[string]bool{}
+	var after *float64
+	afterID := ""
+	for {
+		hits, err := e.st.SearchVideos(ctx, user, store.SearchParams{TSQuery: store.BuildTSQuery("lesson", store.MatchAll, ""), Level: 5,
+			Limit: 4, CandidateCap: 10, AfterScore: after, AfterID: afterID})
+		must(t, err)
+		for _, h := range hits {
+			if seen[h.ID] {
+				t.Fatalf("%s twice", h.ID)
+			}
+			seen[h.ID] = true
+		}
+		if len(hits) < 4 {
+			break
+		}
+		last := hits[len(hits)-1]
+		after, afterID = &last.Score, last.ID
+	}
+	if len(seen) != 10 {
+		t.Fatalf("pages covered %d of 10 candidates", len(seen))
+	}
+	for _, id := range full[:10] {
+		if !seen[id] {
+			t.Fatalf("best match %s missing from the pages", id)
+		}
+	}
+}
+
+// Videos that existed before search get their documents from the batched, resumable
+// backfill job; partitioned indexes are completed partition by partition.
+func TestMaintenanceJobs(t *testing.T) {
+	e := setup(t)
+	seedSearch(t, e)
+	ctx := context.Background()
+	// The catalog as the migration finds it in production: no search documents yet.
+	_, err := e.st.Pool.Exec(ctx, `DELETE FROM video_search;
+		UPDATE maintenance_jobs SET done_at = NULL, cursor = '' WHERE job = 'video_search_backfill'`)
+	must(t, err)
+	if _, r := e.search("dev:alice", url.Values{"q": {"travel"}}); len(r.Videos) != 0 {
+		t.Fatalf("documents left: %v", videoIDs(r))
+	}
+	var total, batches int
+	for {
+		n, done, err := e.st.BackfillVideoSearch(ctx, 3)
+		must(t, err)
+		total += n
+		batches++
+		if done {
+			break
+		}
+		if batches > 20 {
+			t.Fatal("backfill does not finish")
+		}
+	}
+	var videos int
+	must(t, e.st.Pool.QueryRow(ctx, `SELECT count(*) FROM videos`).Scan(&videos))
+	if total != videos || batches != videos/3+1 {
+		t.Fatalf("indexed %d of %d videos in %d batches", total, videos, batches)
+	}
+	_, r := e.search("dev:alice", url.Values{"q": {"travel"}})
+	if ids := videoIDs(r); indexOf(ids, "travtitle01") < 0 || indexOf(ids, "travtrans01") < 0 {
+		t.Fatalf("after backfill: %v (title and transcript matches expected)", ids)
+	}
+	if n, done, err := e.st.BackfillVideoSearch(ctx, 3); err != nil || !done || n != 0 {
+		t.Fatalf("finished job ran again: %d %v %v", n, done, err)
+	}
+	// Resumable: a document deleted behind the cursor is not revisited, one ahead is.
+	_, err = e.st.Pool.Exec(ctx, `DELETE FROM video_search WHERE video_id = 'travtitle01';
+		UPDATE maintenance_jobs SET done_at = NULL, cursor = 'cafevideo01' WHERE job = 'video_search_backfill'`)
+	must(t, err)
+	if n, done, err := e.st.BackfillVideoSearch(ctx, 100); err != nil || !done || n != 1 {
+		t.Fatalf("resumed: %d %v %v", n, done, err)
+	}
+
+	// The clip-view index on events (created ON ONLY the partitioned parent) is completed.
+	valid := func() bool {
+		var v bool
+		must(t, e.st.Pool.QueryRow(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = 'events_user_clip_view_idx'::regclass`).Scan(&v))
+		return v
+	}
+	if valid() {
+		t.Fatal("the parent index should wait for the partitions of 00001")
+	}
+	var built []store.PartitionIndex
+	must(t, e.st.BuildPartitionIndexes(ctx, func(ix store.PartitionIndex) { built = append(built, ix) }))
+	var parts int
+	must(t, e.st.Pool.QueryRow(ctx, `SELECT count(*) FROM pg_inherits WHERE inhparent = 'events'::regclass`).Scan(&parts))
+	if len(built) != parts || parts == 0 || !valid() {
+		t.Fatalf("built %v for %d partitions, valid=%v", built, parts, valid())
+	}
+	if !strings.HasPrefix(built[0].Index, built[0].Partition+"_user_clip_view_idx") {
+		t.Fatalf("index name = %+v", built[0])
+	}
+	built = nil
+	must(t, e.st.BuildPartitionIndexes(ctx, func(ix store.PartitionIndex) { built = append(built, ix) }))
+	must(t, e.st.EnsureEventPartitions(ctx, 6)) // new partitions get the index themselves
+	if len(built) != 0 || !valid() {
+		t.Fatalf("second run built %v, valid=%v", built, valid())
+	}
+	var missing int
+	must(t, e.st.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM pg_inherits p WHERE p.inhparent = 'events'::regclass AND NOT EXISTS (
+			SELECT 1 FROM pg_inherits h JOIN pg_index i ON i.indexrelid = h.inhrelid
+			WHERE h.inhparent = 'events_user_clip_view_idx'::regclass AND i.indrelid = p.inhrelid)`).Scan(&missing))
+	if missing != 0 {
+		t.Fatalf("%d partitions without the index", missing)
 	}
 }
 

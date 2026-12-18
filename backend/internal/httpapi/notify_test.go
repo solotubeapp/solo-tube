@@ -7,6 +7,7 @@ import (
 	"crypto/sha1" //nolint:gosec // the WebSub hub's algorithm
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
 	"github.com/solotubeapp/solo-tube/backend/internal/notify"
@@ -204,9 +206,15 @@ func TestWebSubFlow(t *testing.T) {
 	}
 	f := hubForms[0]
 	secret := notify.ChannelSecret(svc.Cfg.Secret, testChannel)
+	token := notify.CallbackToken(svc.Cfg.Secret, testChannel)
 	if f.Get("hub.mode") != "subscribe" || f.Get("hub.topic") != notify.TopicURL(testChannel) || f.Get("hub.secret") != secret ||
-		f.Get("hub.callback") != svc.Cfg.CallbackURL+"?channel_id="+testChannel || f.Get("hub.lease_seconds") != "432000" || f.Get("hub.verify") != "async" {
+		f.Get("hub.callback") != svc.Cfg.CallbackURL+"?channel_id="+testChannel+"&token="+token ||
+		f.Get("hub.lease_seconds") != "432000" || f.Get("hub.verify") != "async" ||
+		f.Get("hub.verify_token") != notify.VerifyToken(svc.Cfg.Secret, testChannel, clk.now()) {
 		t.Fatalf("subscribe form = %v", f)
+	}
+	if token == notify.CallbackToken(svc.Cfg.Secret, "UCother0000000000000000b") || len(token) != 32 {
+		t.Fatal("callback tokens must differ per channel")
 	}
 	// Asked recently: not asked again before RetryAfter.
 	must(t, svc.RenewSubscriptions(ctx))
@@ -221,35 +229,70 @@ func TestWebSubFlow(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	verify := url.Values{"channel_id": {testChannel}, "hub.mode": {"subscribe"}, "hub.topic": {notify.TopicURL(testChannel)},
-		"hub.challenge": {"chal-123"}, "hub.lease_seconds": {"432000"}}
-	if code, body := get(verify); code != 200 || body != "chal-123" {
+	with := func(base url.Values, kv ...string) url.Values {
+		out := url.Values{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for i := 0; i < len(kv); i += 2 {
+			if kv[i+1] == "" {
+				out.Del(kv[i])
+			} else {
+				out.Set(kv[i], kv[i+1])
+			}
+		}
+		return out
+	}
+	feedState := func() (state string, lease *time.Time) {
+		must(t, e.st.Pool.QueryRow(ctx, `SELECT websub_state, websub_lease_until FROM channel_feeds WHERE channel_id = $1`, testChannel).
+			Scan(&state, &lease))
+		return state, lease
+	}
+	verify := url.Values{"channel_id": {testChannel}, "token": {token}, "hub.mode": {"subscribe"},
+		"hub.topic": {notify.TopicURL(testChannel)}, "hub.challenge": {"chal-123"}, "hub.lease_seconds": {"432000"}}
+
+	// Forged checks are refused before anything is looked up: no or wrong callback token,
+	// a topic of another channel, a verify token of another request, unsubscribe.
+	for name, q := range map[string]url.Values{
+		"no token":           with(verify, "token", ""),
+		"wrong token":        with(verify, "token", strings.Repeat("0", 32)),
+		"token of another":   with(verify, "channel_id", "UCother0000000000000000b"),
+		"topic mismatch":     with(verify, "hub.topic", notify.TopicURL("UCother0000000000000000b")),
+		"other verify token": with(verify, "hub.verify_token", notify.VerifyToken(svc.Cfg.Secret, testChannel, clk.now().Add(-time.Hour))),
+		"unsubscribe":        with(verify, "hub.mode", "unsubscribe"),
+	} {
+		if code, _ := get(q); code != 404 {
+			t.Fatalf("%s: %d", name, code)
+		}
+	}
+	if state, _ := feedState(); state != "requested" {
+		t.Fatalf("refused checks changed the state: %s", state)
+	}
+
+	// The real check (the hub echoes our verify token): accepted once, with the lease the
+	// hub granted, never longer than the one we asked for.
+	good := with(verify, "hub.verify_token", f.Get("hub.verify_token"), "hub.lease_seconds", "999999999999999")
+	if code, body := get(good); code != 200 || body != "chal-123" {
 		t.Fatalf("verify: %d %q", code, body)
 	}
-	var state string
-	var lease time.Time
-	must(t, e.st.Pool.QueryRow(ctx, `SELECT websub_state, websub_lease_until FROM channel_feeds WHERE channel_id = $1`, testChannel).Scan(&state, &lease))
-	if state != "active" || lease.Sub(clk.now()) != 432000*time.Second {
-		t.Fatalf("state = %s lease = %v", state, lease)
+	if state, lease := feedState(); state != "active" || lease == nil || lease.Sub(clk.now()) != 432000*time.Second {
+		t.Fatalf("state = %s lease = %v (must be clamped to the requested 5 days)", state, lease)
 	}
-	bad := url.Values{}
-	for k, v := range verify {
-		bad[k] = v
+	// A replay of the same check (or a forged denial) once the request is used up: refused.
+	if code, _ := get(good); code != 404 {
+		t.Fatalf("replayed verification: %d", code)
 	}
-	bad.Set("hub.topic", notify.TopicURL("UCother0000000000000000b"))
-	if code, _ := get(bad); code != 404 {
-		t.Fatalf("topic mismatch: %d", code)
+	denied := url.Values{"channel_id": {testChannel}, "token": {token}, "hub.mode": {"denied"}, "hub.topic": {notify.TopicURL(testChannel)}}
+	if code, _ := get(denied); code != 404 {
+		t.Fatalf("denial without a pending request: %d", code)
 	}
-	bad.Set("channel_id", "UCother0000000000000000b")
-	if code, _ := get(bad); code != 404 {
-		t.Fatalf("subscription we never asked for: %d", code)
+	if state, _ := feedState(); state != "active" {
+		t.Fatalf("state after refused denial = %s", state)
 	}
-	unsub := url.Values{"channel_id": {testChannel}, "hub.mode": {"unsubscribe"}, "hub.topic": {notify.TopicURL(testChannel)}, "hub.challenge": {"x"}}
-	if code, _ := get(unsub); code != 404 {
-		t.Fatalf("unsubscribe of a wanted channel: %d", code)
-	}
+
 	// Lease is fresh: no renewal; near expiry: renewed.
-	must(t, e.st.Pool.QueryRow(ctx, `UPDATE channel_feeds SET websub_requested_at = now() - interval '1 day' WHERE channel_id = $1 RETURNING 1`, testChannel).Scan(new(int)))
+	_, err := e.st.Pool.Exec(ctx, `UPDATE channel_feeds SET websub_requested_at = websub_requested_at - interval '1 day' WHERE channel_id = $1`, testChannel)
+	must(t, err)
 	must(t, svc.RenewSubscriptions(ctx))
 	if len(hubForms) != 1 {
 		t.Fatal("renewed a fresh lease")
@@ -259,10 +302,41 @@ func TestWebSubFlow(t *testing.T) {
 	if len(hubForms) != 2 {
 		t.Fatal("lease ending within RenewBefore was not renewed")
 	}
+	// A hub without verify tokens (WebSub) still confirms, with the shorter lease it grants.
+	renewal := with(verify, "hub.lease_seconds", "86400")
+	if code, _ := get(renewal); code != 200 {
+		t.Fatalf("renewal verify: %d", code)
+	}
+	if state, lease := feedState(); state != "active" || lease.Sub(clk.now()) != 24*time.Hour {
+		t.Fatalf("renewal: state = %s lease = %v", state, lease)
+	}
+	// Too late: a verification that arrives after the window is not ours any more.
+	clk.set(clk.now().Add(3 * time.Hour))
+	must(t, svc.RenewSubscriptions(ctx)) // lease ends within RenewBefore: request #3
+	if len(hubForms) != 3 {
+		t.Fatalf("hub requests = %d", len(hubForms))
+	}
+	clk.set(clk.now().Add(61 * time.Minute))
+	if code, _ := get(verify); code != 404 {
+		t.Fatalf("verification after the window: %d", code)
+	}
+	// The hub denies a pending request: recorded (RSS keeps covering the channel).
+	clk.set(clk.now().Add(2 * time.Hour))
+	must(t, svc.RenewSubscriptions(ctx))
+	if len(hubForms) != 4 {
+		t.Fatalf("hub requests = %d", len(hubForms))
+	}
+	if code, _ := get(denied); code != 200 {
+		t.Fatalf("denied: %d", code)
+	}
+	if state, _ := feedState(); state != "denied" {
+		t.Fatalf("state after denial = %s", state)
+	}
 
-	// Pushes: signed body -> ingest task; bad signature -> acknowledged and ignored.
-	post := func(sig, body string) int {
-		req, _ := http.NewRequest("POST", e.srv.URL+"/webhooks/youtube/websub?channel_id="+testChannel, strings.NewReader(body))
+	// Pushes: signed body with the callback token -> ingest task; anything else is
+	// acknowledged and ignored.
+	post := func(query, sig, body string) int {
+		req, _ := http.NewRequest("POST", e.srv.URL+"/webhooks/youtube/websub?"+query, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/atom+xml")
 		if sig != "" {
 			req.Header.Set("X-Hub-Signature", sig)
@@ -272,33 +346,29 @@ func TestWebSubFlow(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
+	cb := "channel_id=" + testChannel + "&token=" + token
 	body := feedFor(testChannel, entry("pushvideo01", testChannel, clk.now().Add(-time.Hour)))
-	if code := post("sha1=deadbeef", body); code != 204 {
+	if code := post(cb, "sha1=deadbeef", body); code != 204 {
 		t.Fatalf("bad signature: %d", code)
 	}
-	if code := post("", body); code != 204 {
+	if code := post(cb, "", body); code != 204 {
 		t.Fatalf("no signature: %d", code)
+	}
+	if code := post("channel_id="+testChannel, hubSign(secret, body), body); code != 204 {
+		t.Fatalf("no callback token: %d", code)
 	}
 	if n := len(pendingTasks(t, "default")); n != 0 {
 		t.Fatalf("forged push queued %d tasks", n)
 	}
-	if code := post(hubSign(secret, body), body); code != 204 {
+	if code := post(cb, hubSign(secret, body), body); code != 204 {
 		t.Fatalf("signed push: %d", code)
 	}
 	tasks := pendingTasks(t, "default")
 	if len(tasks) != 1 || tasks[0].Type != notify.TaskIngest || !strings.Contains(string(tasks[0].Payload), "pushvideo01") {
 		t.Fatalf("tasks = %+v", tasks)
 	}
-	if code := post(hubSign(secret, "garbage"), "garbage"); code != 204 {
+	if code := post(cb, hubSign(secret, "garbage"), "garbage"); code != 204 {
 		t.Fatalf("signed garbage must be acknowledged: %d", code)
-	}
-	denied := url.Values{"channel_id": {testChannel}, "hub.mode": {"denied"}, "hub.topic": {notify.TopicURL(testChannel)}}
-	if code, _ := get(denied); code != 200 {
-		t.Fatalf("denied: %d", code)
-	}
-	must(t, e.st.Pool.QueryRow(ctx, `SELECT websub_state FROM channel_feeds WHERE channel_id = $1`, testChannel).Scan(&state))
-	if state != "denied" {
-		t.Fatalf("state after denial = %s", state)
 	}
 
 	// Without WebSub configured the endpoint does not exist.
@@ -621,6 +691,14 @@ func TestFanOutAndDelivery(t *testing.T) {
 	if len(snd.sent) != 1 || pushState(t, e, users["dev:alice"], "vid00000002") != "pending" {
 		t.Fatal("pushed during quiet hours")
 	}
+	// Waiting for 08:00 local, so later runs during the night do not even read alice.
+	morning := time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC)
+	if next := nextPush(t, e, users["dev:alice"]); next == nil || !next.Equal(morning) {
+		t.Fatalf("alice scheduled for %v, want %v", next, morning)
+	}
+	if due, err := e.st.DuePushUsers(ctx, time.Date(2026, 12, 18, 23, 0, 0, 0, time.UTC), time.Time{}, uuid.Nil, 100); err != nil || len(due) != 0 {
+		t.Fatalf("due during quiet hours: %v %v", due, err)
+	}
 	clk.set(time.Date(2026, 12, 19, 1, 5, 0, 0, time.UTC)) // 08:05 local next day
 	must(t, svc.DeliverAll(ctx))
 	if len(snd.sent) != 3 || pushState(t, e, users["dev:alice"], "vid00000002") != "sent" {
@@ -643,6 +721,10 @@ func TestFanOutAndDelivery(t *testing.T) {
 	if pushState(t, e, users["dev:alice"], "vid00000003") != "pending" {
 		t.Fatal("cap exceeded")
 	}
+	// Capped: nothing until the next local day's active hours.
+	if next := nextPush(t, e, users["dev:alice"]); next == nil || !next.Equal(time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC)) {
+		t.Fatalf("capped user scheduled for %v", next)
+	}
 	if len(snd.sent) != before+1 { // bob (unmuted) still has room
 		t.Fatalf("bob's push missing: %d -> %d", before, len(snd.sent))
 	}
@@ -653,16 +735,27 @@ func TestFanOutAndDelivery(t *testing.T) {
 		t.Fatalf("next day: %s", got)
 	}
 
-	// Transient FCM failure: stays pending for the next run.
+	if next := nextPush(t, e, users["dev:alice"]); next != nil {
+		t.Fatalf("nothing pending, still scheduled for %v", next)
+	}
+
+	// Transient FCM failure: stays pending, and due, for the next run.
 	_, err = e.st.Pool.Exec(ctx, `UPDATE notifications SET push_state = 'pending' WHERE user_id = $1 AND video_id = 'vid00000003'`, users["dev:alice"])
 	must(t, err)
 	_, err = e.st.Pool.Exec(ctx, `DELETE FROM push_sends WHERE user_id = $1`, users["dev:alice"])
 	must(t, err)
+	_, err = e.st.Pool.Exec(ctx, `UPDATE push_schedule SET next_push_at = $2 WHERE user_id = $1`, users["dev:alice"], clk.now())
+	must(t, err)
 	snd.fail = true
+	calls := snd.calls
 	must(t, svc.DeliverAll(ctx))
-	if got := pushState(t, e, users["dev:alice"], "vid00000003"); got != "pending" {
-		t.Fatalf("transient failure: %s", got)
+	if got := pushState(t, e, users["dev:alice"], "vid00000003"); got != "pending" || snd.calls != calls+1 {
+		t.Fatalf("transient failure: %s (send calls %d -> %d)", got, calls, snd.calls)
 	}
+	if next := nextPush(t, e, users["dev:alice"]); next == nil || !next.Equal(clk.now()) {
+		t.Fatalf("after a transient failure the user must stay due: %v", next)
+	}
+	snd.fail = false
 
 	// The token moves when another account registers it on the same phone; DELETE drops it.
 	if code := e.doDevice("PUT", "/v1/me/push-token", "dev:dave", "phone2", map[string]any{"token": tok(1)}, nil); code != 204 {
@@ -680,6 +773,116 @@ func TestFanOutAndDelivery(t *testing.T) {
 	if dead != 0 {
 		t.Fatal("token not deleted")
 	}
+}
+
+// nextPush reads a user's push schedule (nil: nothing pending).
+func nextPush(t *testing.T, e *env, user uuid.UUID) *time.Time {
+	t.Helper()
+	var next *time.Time
+	err := e.st.Pool.QueryRow(context.Background(), `SELECT next_push_at FROM push_schedule WHERE user_id = $1`, user).Scan(&next)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal(err)
+	}
+	return next
+}
+
+// Delivery reads only users that can receive now; new notifications and settings
+// changes move a schedule forward, and a delivery run never overwrites a newer schedule.
+func TestPushSchedule(t *testing.T) {
+	e := setup(t)
+	day := time.Date(2026, 12, 18, 3, 0, 0, 0, time.UTC) // 10:00 in Vietnam, 03:00 in London
+	clk := &clock{t: day}
+	svc, _, snd := newNotify(t, e, clk)
+	ctx := context.Background()
+	alice, bob := e.userID("dev:alice"), e.userID("dev:bob")
+	for i, u := range []string{"dev:alice", "dev:bob"} {
+		e.do("PUT", "/v1/channels/"+testChannel+"/follow", u, nil, nil)
+		e.doDevice("PUT", "/v1/me/push-token", u, "phone", map[string]any{"token": fmt.Sprintf("fcm-token-%d-xxxxxxxxxxxxxxxxxx", i)}, nil)
+	}
+	if code := e.do("PATCH", "/v1/me/notification-settings", "dev:bob", map[string]any{"utc_offset_min": 0}, nil); code != 200 {
+		t.Fatalf("settings: %d", code)
+	}
+	markFresh(t, e, "vid00000001")
+	if n, err := svc.FanOut(ctx, "vid00000001"); err != nil || n != 2 {
+		t.Fatalf("fan-out: %d %v", n, err)
+	}
+	for _, u := range []uuid.UUID{alice, bob} {
+		if next := nextPush(t, e, u); next == nil || !next.Equal(day.Add(10*time.Minute)) {
+			t.Fatalf("after fan-out: %v, want the end of the batching window", next)
+		}
+	}
+	if due, _ := e.st.DuePushUsers(ctx, day.Add(9*time.Minute), time.Time{}, uuid.Nil, 10); len(due) != 0 {
+		t.Fatalf("due inside the batching window: %v", due)
+	}
+
+	clk.set(day.Add(15 * time.Minute))
+	must(t, svc.DeliverAll(ctx))
+	if len(snd.sent) != 1 || pushState(t, e, alice, "vid00000001") != "sent" || pushState(t, e, bob, "vid00000001") != "pending" {
+		t.Fatalf("sent = %+v", snd.sent)
+	}
+	bobMorning := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC) // 08:00 in London
+	if next := nextPush(t, e, bob); next == nil || !next.Equal(bobMorning) {
+		t.Fatalf("bob (quiet hours) scheduled for %v", next)
+	}
+	if next := nextPush(t, e, alice); next != nil {
+		t.Fatalf("alice has nothing pending, scheduled for %v", next)
+	}
+	// Runs before 08:00 London do not touch bob at all.
+	calls := snd.calls
+	for _, at := range []time.Duration{30 * time.Minute, 2 * time.Hour, 4*time.Hour + 59*time.Minute} {
+		clk.set(day.Add(at))
+		if due, _ := e.st.DuePushUsers(ctx, clk.now(), time.Time{}, uuid.Nil, 10); len(due) != 0 {
+			t.Fatalf("due at %v: %v", clk.now(), due)
+		}
+		must(t, svc.DeliverAll(ctx))
+	}
+	if snd.calls != calls {
+		t.Fatal("quiet-hours user was planned again")
+	}
+	clk.set(bobMorning)
+	must(t, svc.DeliverAll(ctx))
+	if pushState(t, e, bob, "vid00000001") != "sent" || nextPush(t, e, bob) != nil {
+		t.Fatalf("bob in the morning: %s %v", pushState(t, e, bob, "vid00000001"), nextPush(t, e, bob))
+	}
+
+	// A run that planned from older data never overwrites the schedule a newer fan-out set.
+	seq, err := e.st.PushScheduleSeq(ctx, alice)
+	must(t, err)
+	markFresh(t, e, "vid00000002")
+	clk.set(bobMorning.Add(time.Hour))
+	if _, err := svc.FanOut(ctx, "vid00000002"); err != nil {
+		t.Fatal(err)
+	}
+	far := clk.now().Add(48 * time.Hour)
+	must(t, e.st.SchedulePush(ctx, alice, seq, &far))
+	if next := nextPush(t, e, alice); next == nil || !next.Equal(clk.now().Add(10*time.Minute)) {
+		t.Fatalf("stale schedule won: %v", next)
+	}
+	// New active hours move a waiting schedule forward (due at once, the next run re-plans).
+	must(t, e.st.SchedulePush(ctx, bob, mustSeq(t, e, bob), &far))
+	if code := e.do("PATCH", "/v1/me/notification-settings", "dev:bob", map[string]any{"active_start_min": 0, "active_end_min": 0}, nil); code != 200 {
+		t.Fatalf("settings: %d", code)
+	}
+	var dueNow bool
+	must(t, e.st.Pool.QueryRow(ctx, `SELECT next_push_at <= now() FROM push_schedule WHERE user_id = $1`, bob).Scan(&dueNow))
+	if !dueNow {
+		t.Fatal("settings change did not reschedule")
+	}
+	// A deleted account's schedule is cleared by the next run.
+	_, err = e.st.Pool.Exec(ctx, `UPDATE users SET deleted_at = now() WHERE id = $1`, alice)
+	must(t, err)
+	clk.set(clk.now().Add(time.Hour))
+	must(t, svc.DeliverAll(ctx))
+	if next := nextPush(t, e, alice); next != nil {
+		t.Fatalf("deleted account still scheduled: %v", next)
+	}
+}
+
+func mustSeq(t *testing.T, e *env, user uuid.UUID) int64 {
+	t.Helper()
+	seq, err := e.st.PushScheduleSeq(context.Background(), user)
+	must(t, err)
+	return seq
 }
 
 func TestDeliverySummaryAcrossChannels(t *testing.T) {

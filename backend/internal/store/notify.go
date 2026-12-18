@@ -181,6 +181,13 @@ func (s *Store) UpdateNotificationPrefs(ctx context.Context, user uuid.UUID, p N
 		user, p.Enabled, p.ActiveStartMin, p.ActiveEndMin, p.UTCOffsetMin,
 		d.Enabled, d.ActiveStartMin, d.ActiveEndMin, d.UTCOffsetMin).
 		Scan(&out.Enabled, &out.ActiveStartMin, &out.ActiveEndMin, &out.UTCOffsetMin)
+	if err != nil {
+		return out, err
+	}
+	// New active hours or time zone: pending pushes may go out sooner than scheduled.
+	_, err = s.Pool.Exec(ctx, `
+		UPDATE push_schedule SET next_push_at = LEAST(next_push_at, now()), seq = seq + 1
+		WHERE user_id = $1 AND next_push_at IS NOT NULL`, user)
 	return out, err
 }
 
@@ -263,10 +270,11 @@ func (s *Store) FreshReadyWithoutFanout(ctx context.Context, now time.Time, read
 }
 
 // FanOutVideo gives every follower of the video's channel an inbox row, in batches of
-// batch followers so no single transaction grows with the channel's audience. It is
-// idempotent: re-running it (crash, retry) adds nothing twice. Only a fresh, ready,
-// long-form upload fans out (see FreshReadyWithoutFanout); returns the recipients.
-func (s *Store) FanOutVideo(ctx context.Context, videoID string, now time.Time, maxAge time.Duration, batch int) (int, error) {
+// batch followers so no single transaction grows with the channel's audience, and
+// schedules their push for pushAt at the latest (see DuePushUsers). It is idempotent:
+// re-running it (crash, retry) adds nothing twice. Only a fresh, ready, long-form upload
+// fans out (see FreshReadyWithoutFanout); returns the recipients.
+func (s *Store) FanOutVideo(ctx context.Context, videoID string, now, pushAt time.Time, maxAge time.Duration, batch int) (int, error) {
 	var channelID string
 	err := s.Pool.QueryRow(ctx, `
 		SELECT channel_id FROM videos
@@ -280,15 +288,22 @@ func (s *Store) FanOutVideo(ctx context.Context, videoID string, now time.Time, 
 	for {
 		var last uuid.UUID
 		var n int
+		// follows_channel_user_idx makes every page an index range scan.
 		err := s.Pool.QueryRow(ctx, `
 			WITH page AS (
 				SELECT user_id FROM follows WHERE channel_id = $1 AND user_id > $2 ORDER BY user_id LIMIT $3),
 			ins AS (
 				INSERT INTO notifications (user_id, kind, channel_id, video_id, created_at)
 				SELECT user_id, 'new_video', $1, $4, $5 FROM page
-				ON CONFLICT (user_id, kind, video_id) DO NOTHING)
+				ON CONFLICT (user_id, kind, video_id) DO NOTHING
+				RETURNING user_id),
+			due AS (
+				INSERT INTO push_schedule AS ps (user_id, next_push_at)
+				SELECT user_id, $6 FROM ins
+				ON CONFLICT (user_id) DO UPDATE SET
+					next_push_at = LEAST(ps.next_push_at, EXCLUDED.next_push_at), seq = ps.seq + 1)
 			SELECT COALESCE(max(user_id::text), '00000000-0000-0000-0000-000000000000')::uuid, count(*)::int FROM page`,
-			channelID, after, batch, videoID, now).Scan(&last, &n)
+			channelID, after, batch, videoID, now, pushAt).Scan(&last, &n)
 		if err != nil {
 			return total, err
 		}
@@ -306,15 +321,47 @@ func (s *Store) FanOutVideo(ctx context.Context, videoID string, now time.Time, 
 
 // ---------------------------------------------------------------- push delivery
 
-// UsersWithPendingPush pages through users that have notifications waiting for push.
-func (s *Store) UsersWithPendingPush(ctx context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
+// DueUser is a user whose pending pushes are due (push_schedule).
+type DueUser struct {
+	ID    uuid.UUID
+	DueAt time.Time
+	Seq   int64 // pass to SchedulePush: a newer fan-out wins over this run's schedule
+}
+
+// DuePushUsers pages through users whose next push is due at now, in due order. The
+// keyset (afterDue, afterID) is the last row of the previous page (zero values: from
+// the start). Users waiting for their active hours, the next local day or a batching
+// window are not read at all.
+func (s *Store) DuePushUsers(ctx context.Context, now, afterDue time.Time, afterID uuid.UUID, limit int) ([]DueUser, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT DISTINCT user_id FROM notifications
-		WHERE push_state = 'pending' AND user_id > $1 ORDER BY user_id LIMIT $2`, after, limit)
+		SELECT user_id, next_push_at, seq FROM push_schedule
+		WHERE next_push_at <= $1 AND (next_push_at, user_id) > ($2, $3)
+		ORDER BY next_push_at, user_id LIMIT $4`, now, afterDue, afterID, limit)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[DueUser])
+}
+
+// PushScheduleSeq returns the user's schedule version (0 when there is none).
+func (s *Store) PushScheduleSeq(ctx context.Context, user uuid.UUID) (int64, error) {
+	var seq int64
+	err := s.Pool.QueryRow(ctx, `SELECT seq FROM push_schedule WHERE user_id = $1`, user).Scan(&seq)
+	if notFound(err) == ErrNotFound {
+		return 0, nil
+	}
+	return seq, err
+}
+
+// SchedulePush stores when the user's pending pushes can go out next (nil: nothing is
+// pending). It only applies if nothing new arrived since the caller read seq; otherwise
+// the newer schedule (which is already due) stays and the next run plans again.
+func (s *Store) SchedulePush(ctx context.Context, user uuid.UUID, seq int64, next *time.Time) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO push_schedule AS ps (user_id, next_push_at, seq) VALUES ($1, $3, $2)
+		ON CONFLICT (user_id) DO UPDATE SET next_push_at = EXCLUDED.next_push_at
+		WHERE ps.seq = $2`, user, seq, next)
+	return err
 }
 
 // PendingPush is a notification waiting for push, with what the message needs.
@@ -327,6 +374,9 @@ type PendingPush struct {
 	CreatedAt    time.Time
 	Muted        bool // the channel is muted or no longer followed
 }
+
+// MaxPendingPushLoad bounds the pending notifications one delivery pass loads per user.
+const MaxPendingPushLoad = 500
 
 // PushContext is everything the delivery job needs to decide about one user.
 type PushContext struct {
@@ -360,7 +410,7 @@ func (s *Store) LoadPushContext(ctx context.Context, user uuid.UUID) (PushContex
 		LEFT JOIN videos v ON v.id = n.video_id
 		LEFT JOIN follows f ON f.user_id = n.user_id AND f.channel_id = n.channel_id
 		WHERE n.user_id = $1 AND n.push_state = 'pending'
-		ORDER BY n.created_at, n.id LIMIT 500`, user)
+		ORDER BY n.created_at, n.id LIMIT $2`, user, MaxPendingPushLoad)
 	if err != nil {
 		return pc, err
 	}
@@ -453,13 +503,44 @@ func (s *Store) ChannelsToSubscribe(ctx context.Context, now time.Time, renewBef
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// MarkWebSubRequested records a subscription request sent to the hub.
+// MarkWebSubRequested records a subscription request about to be sent to the hub. at
+// identifies the request: the hub's verification must come back within the verify
+// window and is accepted once (ConfirmWebSubRequest).
 func (s *Store) MarkWebSubRequested(ctx context.Context, channelID string, at time.Time) error {
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE channel_feeds SET websub_requested_at = $2,
 		       websub_state = CASE WHEN websub_state = 'active' THEN 'active' ELSE 'requested' END
 		WHERE channel_id = $1`, channelID, at)
 	return err
+}
+
+// PendingWebSubRequest returns when the subscription request awaiting the hub's
+// verification was sent: one sent after now-window and not verified yet. ok is false
+// when there is none (the verification is not for a request of ours).
+func (s *Store) PendingWebSubRequest(ctx context.Context, channelID string, now time.Time, window time.Duration) (time.Time, bool, error) {
+	var at time.Time
+	err := s.Pool.QueryRow(ctx, `
+		SELECT websub_requested_at FROM channel_feeds
+		WHERE channel_id = $1 AND websub_requested_at > $2::timestamptz - $3::interval
+		  AND websub_requested_at <= $2::timestamptz
+		  AND (websub_verified_at IS NULL OR websub_verified_at < websub_requested_at)`,
+		channelID, now, interval(window)).Scan(&at)
+	if notFound(err) == ErrNotFound {
+		return time.Time{}, false, nil
+	}
+	return at, err == nil, err
+}
+
+// ConfirmWebSubRequest applies the hub's answer to the pending request sent at
+// requestedAt (active with a lease, or denied) and uses the request up, so the same
+// verification cannot be replayed. Returns false when that request is no longer pending.
+func (s *Store) ConfirmWebSubRequest(ctx context.Context, channelID string, requestedAt, now time.Time, state string, leaseUntil *time.Time) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE channel_feeds SET websub_state = $3, websub_lease_until = $4, websub_verified_at = $5
+		WHERE channel_id = $1 AND websub_requested_at = $2
+		  AND (websub_verified_at IS NULL OR websub_verified_at < websub_requested_at)`,
+		channelID, requestedAt, state, leaseUntil, now)
+	return err == nil && tag.RowsAffected() == 1, err
 }
 
 // WantsWebSub reports whether a subscription to this channel is wanted (it has followers
@@ -470,13 +551,6 @@ func (s *Store) WantsWebSub(ctx context.Context, channelID string) (bool, error)
 		SELECT EXISTS (SELECT 1 FROM channel_feeds cf WHERE cf.channel_id = $1)
 		   AND EXISTS (SELECT 1 FROM follows f WHERE f.channel_id = $1)`, channelID).Scan(&ok)
 	return ok, err
-}
-
-// SetWebSubState stores the hub's answer: active with a lease, denied or expired.
-func (s *Store) SetWebSubState(ctx context.Context, channelID, state string, leaseUntil *time.Time) error {
-	_, err := s.Pool.Exec(ctx, `
-		UPDATE channel_feeds SET websub_state = $2, websub_lease_until = $3 WHERE channel_id = $1`, channelID, state, leaseUntil)
-	return err
 }
 
 // MarkWebSubPush records that the hub delivered a notification for the channel.
@@ -522,7 +596,8 @@ func (s *Store) KnownVideoIDs(ctx context.Context, ids []string) (map[string]boo
 }
 
 // StaleVideoIDs lists catalog videos whose YouTube metadata is older than age (YouTube
-// API terms: refresh stored data at least every 30 days), oldest first.
+// API terms: refresh stored data at least every 30 days), oldest first. Served by
+// videos_metadata_refresh_idx (same predicate).
 func (s *Store) StaleVideoIDs(ctx context.Context, now time.Time, age time.Duration, limit int) ([]string, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id FROM videos
@@ -532,6 +607,14 @@ func (s *Store) StaleVideoIDs(ctx context.Context, now time.Time, age time.Durat
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// EstimateVideoCount is the planner's estimate of the catalog size (no table scan; 0
+// before the first ANALYZE). Good enough to size batch jobs.
+func (s *Store) EstimateVideoCount(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.Pool.QueryRow(ctx, `SELECT GREATEST(reltuples, 0)::bigint FROM pg_class WHERE oid = 'videos'::regclass`).Scan(&n)
+	return n, err
 }
 
 func interval(d time.Duration) string { return fmt.Sprintf("%d seconds", int64(d.Seconds())) }

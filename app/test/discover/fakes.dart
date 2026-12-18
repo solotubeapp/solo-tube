@@ -10,6 +10,10 @@ import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/learning.dart';
 
+import '../support/fakes.dart' show FakeAuth;
+
+export '../support/fakes.dart' show FakeAuth;
+
 /// A repository for search / notification tests. Only what those features use is
 /// implemented; anything else fails loudly.
 class FakeRepo with FollowChangeEvents implements SoloRepository {
@@ -79,11 +83,26 @@ class FakeRepo with FollowChangeEvents implements SoloRepository {
     unread = 0;
   }
 
-  @override
-  Future<NotificationSettings> notificationSettings() async => const NotificationSettings();
+  /// The server's push settings per account (uid from [auth]), what was sent, and
+  /// whether those calls fail.
+  final serverSettings = <String, NotificationSettings>{};
+  final settingsUpdates = <(String?, NotificationSettings)>[];
+  bool settingsOffline = false;
+  FakeAuth? auth;
 
   @override
-  Future<NotificationSettings> updateNotificationSettings(NotificationSettings settings) async => settings;
+  Future<NotificationSettings> notificationSettings() async {
+    if (settingsOffline) throw Exception('offline');
+    return serverSettings[auth?.current.uid] ?? const NotificationSettings();
+  }
+
+  @override
+  Future<NotificationSettings> updateNotificationSettings(NotificationSettings settings) async {
+    if (settingsOffline) throw Exception('offline');
+    settingsUpdates.add((auth?.current.uid, settings));
+    serverSettings[auth?.current.uid ?? ''] = settings;
+    return settings;
+  }
 
   @override
   Future<void> registerPushToken(String token, {required String deviceId, required String platform, required int utcOffsetMin}) async =>
@@ -134,11 +153,14 @@ Future<LocalStore> memoryStore([Map<String, Object> values = const {}]) async {
   return LocalStore.open();
 }
 
-ProviderContainer discoverContainer(LocalStore local, SoloRepository repo, {PushMessaging? push}) {
+ProviderContainer discoverContainer(LocalStore local, SoloRepository repo, {PushMessaging? push, FakeAuth? auth}) {
+  final a = auth ?? FakeAuth();
+  if (repo is FakeRepo) repo.auth = a;
   final c = ProviderContainer(
     overrides: [
       localStoreProvider.overrideWithValue(local),
       repositoryProvider.overrideWithValue(repo),
+      authServiceProvider.overrideWithValue(a),
       if (push != null) pushMessagingProvider.overrideWithValue(push),
     ],
   );

@@ -2,6 +2,7 @@
 // transcript import and synchronous processing (useful before the worker fleet runs).
 //
 //	stctl migrate
+//	stctl maintenance          (partition indexes, search backfill: resumable, runs to the end)
 //	stctl import-channels -csv channels.csv -top 20
 //	stctl crawl [-backfill] <channel_id>|all
 //	stctl add-video <video_id>
@@ -62,6 +63,10 @@ func main() {
 	switch os.Args[1] {
 	case "migrate":
 		fmt.Println("migrations applied")
+	case "maintenance":
+		if err = d.Pipeline.RunMaintenance(ctx, 0); err == nil {
+			fmt.Println("maintenance done")
+		}
 	case "import-channels":
 		err = importChannels(ctx, d, args)
 	case "crawl":
@@ -94,7 +99,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi]")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | maintenance | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi]")
 	os.Exit(2)
 }
 
