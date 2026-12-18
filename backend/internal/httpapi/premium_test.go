@@ -158,7 +158,8 @@ func TestEntitlementAndDeviceLimit(t *testing.T) {
 			t.Fatalf("free device %d: %+v", i, ent)
 		}
 	}
-	e.grantPremium(tok, 30*24*time.Hour)
+	uid := e.grantPremium(tok, 30*24*time.Hour)
+	h := func(device string) string { return store.DeviceHandle(uid, device) }
 	// The first three devices seen while Premium take the slots.
 	for _, d := range []string{"phone", "tablet", "web"} {
 		if ent := e.entitlement(tok, d); !ent.Premium || ent.Device != store.DeviceOK {
@@ -196,14 +197,14 @@ func TestEntitlementAndDeviceLimit(t *testing.T) {
 		t.Fatalf("devices: %d %+v", code, devs)
 	}
 	// A device cannot remove itself; unknown devices are 404.
-	if code := e.doFrom("phone", "DELETE", "/v1/me/devices/phone", tok, nil, nil); code != 400 {
+	if code := e.doFrom("phone", "DELETE", "/v1/me/devices/"+h("phone"), tok, nil, nil); code != 400 {
 		t.Fatalf("self removal: %d", code)
 	}
-	if code := e.doFrom("laptop", "DELETE", "/v1/me/devices/nope", tok, nil, nil); code != 404 {
+	if code := e.doFrom("laptop", "DELETE", "/v1/me/devices/"+h("nope"), tok, nil, nil); code != 404 {
 		t.Fatalf("unknown device: %d", code)
 	}
 	// The DeviceLimit screen: sign out "web", Premium moves to this laptop at once.
-	if code := e.doFrom("laptop", "DELETE", "/v1/me/devices/web?claim=1", tok, nil, &devs); code != 200 || devs.RemovalsLeft != 2 || devs.Device != store.DeviceOK {
+	if code := e.doFrom("laptop", "DELETE", "/v1/me/devices/"+h("web")+"?claim=1", tok, nil, &devs); code != 200 || devs.RemovalsLeft != 2 || devs.Device != store.DeviceOK {
 		t.Fatalf("remove+claim: %d %+v", code, devs)
 	}
 	if ent := e.entitlement(tok, "laptop"); !ent.Premium {
@@ -222,7 +223,7 @@ func TestEntitlementAndDeviceLimit(t *testing.T) {
 	if w.Premium || w.Limit != 5 {
 		t.Fatalf("removed device still Premium for dictation: %+v", w)
 	}
-	if code := e.doFrom("tablet", "DELETE", "/v1/me/devices/phone", tok, nil, nil); code != 200 {
+	if code := e.doFrom("tablet", "DELETE", "/v1/me/devices/"+h("phone"), tok, nil, nil); code != 200 {
 		t.Fatalf("remove phone: %d", code)
 	}
 	if ent := e.entitlement(tok, "web"); ent.Device != store.DeviceRemoved {
@@ -246,14 +247,14 @@ func TestEntitlementAndDeviceLimit(t *testing.T) {
 		t.Fatalf("claim on full: %d %+v", code, lim)
 	}
 	// Third removal in 30 days is fine, the fourth is refused.
-	if code := e.doFrom("tablet", "DELETE", "/v1/me/devices/web", tok, nil, nil); code != 200 {
+	if code := e.doFrom("tablet", "DELETE", "/v1/me/devices/"+h("web"), tok, nil, nil); code != 200 {
 		t.Fatalf("3rd removal: %d", code)
 	}
 	e.doFrom("phone", "POST", "/v1/me/devices/claim", tok, nil, nil)
 	var errOut struct {
 		Error struct{ Code string } `json:"error"`
 	}
-	if code := e.doFrom("tablet", "DELETE", "/v1/me/devices/phone", tok, nil, &errOut); code != 409 || errOut.Error.Code != "removal_limit" {
+	if code := e.doFrom("tablet", "DELETE", "/v1/me/devices/"+h("phone"), tok, nil, &errOut); code != 409 || errOut.Error.Code != "removal_limit" {
 		t.Fatalf("4th removal: %d %+v", code, errOut)
 	}
 	// A Free account has no Premium to claim.

@@ -143,3 +143,102 @@ func scratchDatabase(t *testing.T, base string) string {
 	u.Path = "/" + name
 	return u.String()
 }
+
+// The wave-3 migrations (00009-00013) are safe on a live database and re-runnable:
+// users' CHECK is added NOT VALID and validated separately, indexes on existing tables
+// are built CONCURRENTLY (an INVALID one left by a failed build is rebuilt), the
+// duplicate handle index is gone, and Down/Up/Up round-trips.
+func TestWave3MigrationsUpDownUp(t *testing.T) {
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	url := scratchDatabase(t, base)
+	if err := Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	sqldb := stdlib.OpenDBFromPool(pool)
+	defer sqldb.Close()
+	goose.SetBaseFS(migrations.FS)
+	goose.SetLogger(goose.NopLogger())
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	check := func(when string) {
+		t.Helper()
+		if n := count(`SELECT count(*) FROM pg_constraint WHERE conname = 'users_bonus_translations_check' AND convalidated`); n != 1 {
+			t.Fatalf("%s: users bonus CHECK validated: %d", when, n)
+		}
+		if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'channels_handle_lower_idx'`); n != 0 {
+			t.Fatalf("%s: duplicate handle index still built", when)
+		}
+		if n := count(`SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+			WHERE NOT i.indisvalid AND c.relkind = 'i'`); n != 0 {
+			t.Fatalf("%s: %d invalid indexes", when, n)
+		}
+		for _, ix := range []string{"user_devices_premium_idx", "user_devices_premium_seen_idx", "video_tags_tag_idx", "referral_redemptions_pending_idx"} {
+			if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname = $1`, ix); n != 1 {
+				t.Fatalf("%s: index %s missing", when, ix)
+			}
+		}
+		for _, col := range []string{"premium_removed_at", "premium_removed_reason", "key_hash"} {
+			if n := count(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'user_devices' AND column_name = $1`, col); n != 1 {
+				t.Fatalf("%s: user_devices.%s missing", when, col)
+			}
+		}
+	}
+	check("first up")
+	if err := goose.DownToContext(ctx, sqldb, ".", 8); err != nil {
+		t.Fatalf("down to 8: %v", err)
+	}
+	if n := count(`SELECT count(*) FROM pg_class WHERE relname IN ('subscriptions', 'device_removals', 'referral_codes', 'short_links',
+		'seasonal_config', 'channel_suggestions', 'user_devices_premium_idx', 'video_tags_tag_idx')`); n != 0 {
+		t.Fatalf("%d wave-3 relations left after Down", n)
+	}
+	if n := count(`SELECT count(*) FROM information_schema.columns WHERE table_name IN ('users', 'user_devices')
+		AND column_name IN ('bonus_translations', 'premium_at', 'premium_removed_at', 'key_hash')`); n != 0 {
+		t.Fatalf("%d wave-3 columns left after Down", n)
+	}
+	if err := goose.UpContext(ctx, sqldb, "."); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	check("second up")
+
+	// A first run that stopped half-way: 00009's slot index left INVALID by a failed
+	// concurrent build. Running again rebuilds it.
+	if err := goose.DownToContext(ctx, sqldb, ".", 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE user_devices ADD COLUMN premium_at timestamptz`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `CREATE INDEX user_devices_premium_idx ON user_devices (device_id)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'user_devices_premium_idx'::regclass`); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.UpContext(ctx, sqldb, "."); err != nil {
+		t.Fatalf("re-run: %v", err)
+	}
+	check("re-run")
+	var def string
+	if err := pool.QueryRow(ctx, `SELECT pg_get_indexdef('user_devices_premium_idx'::regclass)`).Scan(&def); err != nil ||
+		def != "CREATE INDEX user_devices_premium_idx ON public.user_devices USING btree (user_id) WHERE (premium_at IS NOT NULL)" {
+		t.Fatalf("invalid index not rebuilt: %q %v", def, err)
+	}
+}

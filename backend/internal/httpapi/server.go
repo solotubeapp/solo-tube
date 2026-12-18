@@ -3,6 +3,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -47,7 +48,9 @@ type Server struct {
 	Vetter ChannelVetter
 
 	users      userCache
-	deviceSeen userCache  // user|device pairs whose last use was recorded recently
+	deviceSeen userCache  // user|device|key whose last use was recorded recently
+	// user|device|key refused recently: the device is bound to another install key
+	deviceBadKey userCache
 	theme      themeCache // rendered GET /v1/config/theme (wave 3)
 }
 
@@ -283,13 +286,25 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		// Each device's last use is recorded every few minutes (Premium devices unused
 		// for 60 days lose their slot, so every device must be seen, not only the one
-		// that filled the user cache).
+		// that filled the user cache). A device id sent without the install key it is
+		// bound to (X-Device-Key) does not name that device: the request has none.
 		if c.DeviceID != "" {
-			if dk := c.ID.String() + "|" + c.DeviceID; !s.deviceSeen.seen(dk) {
-				if err := s.Store.TouchDevice(r.Context(), c.ID, c.DeviceID, c.Platform, clip(r.Header.Get("X-Device-Name"), 64), c.Version); err != nil {
+			keyHash := store.DeviceKeyHash(clip(r.Header.Get("X-Device-Key"), 128))
+			dk := c.ID.String() + "|" + c.DeviceID + "|" + hex.EncodeToString(keyHash)
+			switch {
+			case s.deviceSeen.seen(dk):
+			case s.deviceBadKey.seen(dk):
+				c.DeviceID = ""
+			default:
+				ok, err := s.Store.SeenDevice(r.Context(), c.ID, c.DeviceID, keyHash, c.Platform, clip(r.Header.Get("X-Device-Name"), 64), c.Version)
+				switch {
+				case err != nil:
 					s.Log.Warn("touch device", "err", err)
-				} else {
+				case ok:
 					s.deviceSeen.put(dk, c.ID)
+				default:
+					s.deviceBadKey.put(dk, c.ID)
+					c.DeviceID = ""
 				}
 			}
 		}
@@ -375,7 +390,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		if origin != "" && (allowed[origin] || allowed["*"]) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device-Id, X-Platform, X-App-Version, X-Device-Name")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device-Id, X-Device-Key, X-Platform, X-App-Version, X-Device-Name")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			// The web app reads today's translation count from these (wave 3).
 			w.Header().Set("Access-Control-Expose-Headers", "X-Translations-Used, X-Translations-Limit, X-Translations-Bonus")
