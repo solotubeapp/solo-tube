@@ -24,10 +24,13 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/translate"
 )
 
-// Source quality levels.
+// Source quality levels. An entry the model wrote while looking at an inflected form
+// ("countries", "said") ranks just below one written for the lemma itself, so within a
+// batch, and later, the lemma's own entry wins.
 const (
-	QualityLLM     = 10
-	QualityCurated = 50
+	QualityLLMInflected = 9
+	QualityLLM          = 10
+	QualityCurated      = store.QualityCurated
 )
 
 // Service resolves words to entries.
@@ -188,11 +191,11 @@ const genSystem = `You write entries for an English learner's dictionary. The le
 For EACH input word form return one object:
 - "form": the input form, unchanged
 - "is_word": false if the input is not a real English word, name or common abbreviation (then leave the other fields empty)
-- "lemma": dictionary form (running -> run, went -> go, children -> child). Contractions stay as they are (isn't -> isn't). Names, days and months keep their capital letter.
-- "pos": the word's common parts of speech in English, most common first, comma separated (noun, verb, adjective, adverb, preposition, conjunction, pronoun, determiner, interjection, proper noun)
+- "lemma": dictionary form (running -> run, went -> go, children -> child). Contractions and "cannot" stay as they are (isn't -> isn't). Names, days and months keep their capital letter.
+- "pos": the LEMMA's common parts of speech in English, most common first, comma separated (noun, verb, adjective, adverb, preposition, conjunction, pronoun, determiner, interjection, proper noun)
 - "ipa_us" and "ipa_uk": IPA of the LEMMA (not of the input form) between slashes, General American and Received Pronunciation, with stress marks
-- "meaning": the most common meanings in {{LANG}}, covering the parts of speech you listed, short glosses separated by "; " (max 70 characters)
-- "definition": one short sentence in {{LANG}} explaining the main meaning
+- "meaning": the LEMMA's most common meanings in {{LANG}}, covering the parts of speech you listed, short glosses separated by "; " (max 70 characters). Translate the base word, never the input form: for "countries" give the meanings of "country", for "said" those of "say", for "biggest" those of "big". No plural, tense, -ing, comparative or negative markers.
+- "definition": one short sentence in {{LANG}} explaining the LEMMA's main meaning; never describe the inflection ("plural of ...", "past tense of ...")
 - "tip": one short pronunciation tip in {{LANG}} for a {{LANG}} speaker about the LEMMA: the usual mistake, a silent letter, the stressed syllable written in capitals (e.g. "Nhấn âm hai: di-SAP-pear"), or the US/UK difference (max 110 characters). It must agree with your IPA; count syllables carefully. Never invent a rule.
 Output ONLY a JSON array.`
 
@@ -251,9 +254,9 @@ func (s *Service) Generate(ctx context.Context, forms []string, lang string) err
 			if !want[form] || !it.IsWord || lemma == "" || strings.TrimSpace(it.Meaning) == "" {
 				continue
 			}
-			// A contraction ("you're", "I'd", "that'll") gets an entry of its own: under
-			// its lemma ("you") it would overwrite the entry of the plain word.
-			if strings.Contains(form, "'") {
+			// A contraction ("you're", "I'd", "that'll") or "cannot" gets an entry of its own:
+			// under its lemma ("you", "can") it would overwrite the entry of the plain word.
+			if strings.Contains(form, "'") || form == "cannot" {
 				lemma = strings.TrimSpace(it.Form)
 			}
 			// Keep the model's casing: it capitalises names, days and months ("Wednesday").
@@ -261,7 +264,7 @@ func (s *Service) Generate(ctx context.Context, forms []string, lang string) err
 				Lemma: lemma, Lang: lang, POS: strings.TrimSpace(it.POS),
 				IPAUS: cleanIPA(it.IPAUS), IPAUK: cleanIPA(it.IPAUK),
 				Meaning: strings.TrimSpace(it.Meaning), Definition: strings.TrimSpace(it.Definition),
-				Tip: strings.TrimSpace(it.Tip), Source: "llm:" + model, Quality: QualityLLM,
+				Tip: strings.TrimSpace(it.Tip), Source: "llm:" + model, Quality: generatedQuality(form, lemma),
 			}
 			if err := s.Store.SaveDictEntry(ctx, e, []string{form, strings.ToLower(lemma)}); err != nil {
 				return err
@@ -269,6 +272,16 @@ func (s *Service) Generate(ctx context.Context, forms []string, lang string) err
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// generatedQuality ranks a generated entry: one written for an inflected form of its
+// lemma ranks below one written for the lemma, so it never replaces it and is replaced
+// by it.
+func generatedQuality(form, lemma string) int16 {
+	if strings.EqualFold(form, lemma) {
+		return QualityLLM
+	}
+	return QualityLLMInflected
 }
 
 // generateBatch asks the model for one batch, retrying once on malformed JSON.

@@ -1,6 +1,7 @@
-// Package pron reads the pre-generated pronunciation data: per-lemma tips (and IPA
-// corrections) written for one native language, and the manifest of Kokoro audio clips
-// produced by tools/tts. stctl import-pronunciation joins them into dictionary rows.
+// Package pron reads the pre-generated pronunciation data: per-lemma tips (with IPA
+// corrections, and hand-written corrections of the meaning) written for one native
+// language, and the manifest of Kokoro audio clips produced by tools/tts. stctl
+// import-pronunciation joins them into dictionary rows.
 package pron
 
 import (
@@ -16,15 +17,31 @@ import (
 // MaxTipRunes bounds a tip so it fits the word sheet's single hint line (two at most).
 const MaxTipRunes = 160
 
+// MaxMeaningRunes and MaxDefinitionRunes bound corrected meanings like the generator's
+// ("max 70 characters") and keep a definition to a sentence or two.
+const (
+	MaxMeaningRunes    = 70
+	MaxDefinitionRunes = 200
+)
+
 // Tip is one line of backend/data/pron_tips/<lang>.jsonl.
 type Tip struct {
-	Lemma   string `json:"lemma"`
-	Tip     string `json:"tip"`
-	IPAUS   string `json:"ipa_us,omitempty"` // corrected IPA; empty keeps the dictionary's
-	IPAUK   string `json:"ipa_uk,omitempty"`
-	Source  string `json:"source"`
-	Version int    `json:"version"`
+	Lemma string `json:"lemma"`
+	Tip   string `json:"tip"`
+	IPAUS string `json:"ipa_us,omitempty"` // corrected IPA; empty keeps the dictionary's
+	IPAUK string `json:"ipa_uk,omitempty"`
+	// Corrected part of speech, meaning and definition (of the lemma itself); empty keeps
+	// the dictionary's. Used where the generated entry described an inflected form
+	// ("countries", "said") instead of the lemma.
+	POS        string `json:"pos,omitempty"`
+	Meaning    string `json:"meaning,omitempty"`
+	Definition string `json:"definition,omitempty"`
+	Source     string `json:"source"`
+	Version    int    `json:"version"`
 }
+
+// CorrectsMeaning reports whether t carries a hand-written meaning correction.
+func (t Tip) CorrectsMeaning() bool { return t.POS != "" || t.Meaning != "" || t.Definition != "" }
 
 // ReadTips parses a tips JSONL stream, rejecting duplicates, empty lemmas and tips that
 // would overflow the sheet.
@@ -44,6 +61,7 @@ func ReadTips(r io.Reader) ([]Tip, error) {
 		}
 		t.Lemma, t.Tip = strings.TrimSpace(t.Lemma), strings.TrimSpace(t.Tip)
 		t.IPAUS, t.IPAUK = strings.TrimSpace(t.IPAUS), strings.TrimSpace(t.IPAUK)
+		t.POS, t.Meaning, t.Definition = strings.TrimSpace(t.POS), strings.TrimSpace(t.Meaning), strings.TrimSpace(t.Definition)
 		switch {
 		case t.Lemma == "":
 			return nil, fmt.Errorf("line %d: empty lemma", n)
@@ -53,6 +71,12 @@ func ReadTips(r io.Reader) ([]Tip, error) {
 			return nil, fmt.Errorf("line %d: tip for %q is longer than %d characters", n, t.Lemma, MaxTipRunes)
 		case !validIPA(t.IPAUS) || !validIPA(t.IPAUK):
 			return nil, fmt.Errorf("line %d: IPA for %q must be written between slashes", n, t.Lemma)
+		case utf8.RuneCountInString(t.Meaning) > MaxMeaningRunes:
+			return nil, fmt.Errorf("line %d: meaning for %q is longer than %d characters", n, t.Lemma, MaxMeaningRunes)
+		case utf8.RuneCountInString(t.Definition) > MaxDefinitionRunes:
+			return nil, fmt.Errorf("line %d: definition for %q is longer than %d characters", n, t.Lemma, MaxDefinitionRunes)
+		case (t.POS != "" || t.Definition != "") && t.Meaning == "":
+			return nil, fmt.Errorf("line %d: a corrected part of speech or definition for %q needs its meaning too", n, t.Lemma)
 		}
 		seen[t.Lemma] = true
 		out = append(out, t)

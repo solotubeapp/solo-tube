@@ -73,7 +73,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Opens the word sheet. In fullscreen ([sheetContext] is the fullscreen overlay)
   /// it slides in as a side panel over the paused video, as designed.
-  Future<void> _openWord(String word, String line, [BuildContext? sheetContext, bool fullscreen = false, int? cueIndex]) async {
+  Future<void> _openWord(String word, String line, [BuildContext? sheetContext, bool fullscreen = false, int? cueIndex, int? wordIndex]) async {
     HapticFeedback.selectionClick();
     final idx = cueIndex ?? s.index; // the tapped line (transcript) or the playing one
     final at = idx >= 0 && idx < s.cues.length ? s.cues[idx].start : s.position;
@@ -84,6 +84,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     Widget sheet(BuildContext _) => WordSheet(
       word: word,
       sentence: line,
+      wordIndex: wordIndex,
       videoId: widget.videoId,
       at: at,
       onReplay: () {
@@ -187,7 +188,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       value: SystemUiOverlayStyle.light,
       child: YoutubePlayerScaffoldLite(
         session: s,
-        onWord: (word, line, ctx) => _openWord(word, line, ctx, true),
+        onWord: (word, line, ctx, wordIndex) => _openWord(word, line, ctx, true, null, wordIndex),
         builder: (context, player) => Scaffold(
           backgroundColor: StColors.black,
           body: SafeArea(
@@ -281,7 +282,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         tr: cue.tr,
                         showEn: prefs.showEn,
                         showTr: prefs.showNative,
-                        onWord: _openWord,
+                        onWord: (w, line, i) => _openWord(w, line, null, false, null, i),
                         highlight: _lookupWord,
                         scale: 1.1 * prefs.subSize,
                       ),
@@ -328,7 +329,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 tr: cue.tr,
                 showEn: prefs.showEn,
                 showTr: prefs.showNative,
-                onWord: _openWord,
+                onWord: (w, line, i) => _openWord(w, line, null, false, null, i),
                 highlight: _lookupWord,
                 scale: prefs.subSize,
               ),
@@ -432,7 +433,7 @@ String _fmtRate(double r) => r == r.roundToDouble() ? r.toStringAsFixed(0) : r.t
 class YoutubePlayerScaffoldLite extends ConsumerWidget {
   const YoutubePlayerScaffoldLite({super.key, required this.session, required this.builder, required this.onWord});
   final PlayerSession session;
-  final void Function(String word, String line, BuildContext context) onWord;
+  final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
   final Widget Function(BuildContext context, Widget player) builder;
 
   @override
@@ -453,7 +454,7 @@ class _PlayerOverlay extends ConsumerStatefulWidget {
   const _PlayerOverlay({required this.session, required this.fullscreen, required this.onWord});
   final PlayerSession session;
   final bool fullscreen;
-  final void Function(String word, String line, BuildContext context) onWord;
+  final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
 
   @override
   ConsumerState<_PlayerOverlay> createState() => _PlayerOverlayState();
@@ -552,7 +553,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                             showTr: prefs.showNative,
                             overlay: true,
                             scale: 1.05 * prefs.subSize,
-                            onWord: (w, line) => widget.onWord(w, line, context),
+                            onWord: (w, line, i) => widget.onWord(w, line, context, i),
                           ),
                         ),
                       ),

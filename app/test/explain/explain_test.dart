@@ -38,6 +38,19 @@ class _FilesAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Answers every request with [body] (status 200), as SPA hosting does for a
+/// missing file.
+class _RawAdapter implements HttpClientAdapter {
+  _RawAdapter(this.body);
+  final String body;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions o, Stream<Uint8List>? body, Future<void>? cancel) async => ResponseBody.fromString(this.body, 200);
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// Records request bodies and answers with an empty explanation.
 class _EchoAdapter implements HttpClientAdapter {
   _EchoAdapter(this.sent);
@@ -107,14 +120,23 @@ void main() {
   }
 
   group('button', () {
-    testWidgets('5 FREE badge while no use is spent', (tester) async {
-      await pumpButton(tester);
-      expect(find.text('5 FREE'), findsOneWidget);
+    testWidgets('crown, no counter, while plenty of Free uses are left', (tester) async {
+      for (final used in [0, 2, 3]) {
+        await tester.pumpWidget(const SizedBox()); // a fresh ProviderScope each time
+        await pumpButton(tester, repo: FakeRepo()..freeUsed = used);
+        expect(find.textContaining('FREE'), findsNothing, reason: '$used used: counters show only below 20%');
+        expect(find.byIcon(Icons.workspace_premium_outlined), findsOneWidget);
+        expect(find.text('AI explain'), findsOneWidget);
+      }
     });
 
-    testWidgets('crown once a Free use is spent', (tester) async {
-      await pumpButton(tester, repo: FakeRepo()..freeUsed = 2);
-      expect(find.text('5 FREE'), findsNothing);
+    testWidgets('"1 FREE" when one use is left, the crown again when none are', (tester) async {
+      await pumpButton(tester, repo: FakeRepo()..freeUsed = 4);
+      expect(find.text('1 FREE'), findsOneWidget);
+      expect(find.byIcon(Icons.workspace_premium_outlined), findsNothing);
+      await tester.pumpWidget(const SizedBox()); // a fresh ProviderScope
+      await pumpButton(tester, repo: FakeRepo()..freeUsed = 5);
+      expect(find.textContaining('FREE'), findsNothing);
       expect(find.byIcon(Icons.workspace_premium_outlined), findsOneWidget);
     });
 
@@ -157,6 +179,43 @@ void main() {
       await pumpButton(tester, repo: FakeRepo()..freeUsed = 4);
       await open(tester);
       expect(find.text('Last free use'), findsOneWidget);
+    });
+
+    testWidgets('re-opening a sentence explained before, with no uses left: no "Last free use"', (tester) async {
+      await pumpButton(
+        tester,
+        repo: FakeRepo()
+          ..freeUsed = 5
+          ..chargesExplain = false,
+      );
+      await open(tester);
+      expect(find.textContaining('Ý chính:', findRichText: true), findsOneWidget);
+      expect(find.text('Last free use'), findsNothing);
+      expect(find.text('No free uses left'), findsOneWidget);
+    });
+
+    testWidgets('a sentence without an answer: clear message, nothing to type into', (tester) async {
+      final repo = await pumpButton(tester, repo: FakeRepo()..explainFails = ExplainFailure.fullAppOnly);
+      await open(tester);
+      expect(find.text('AI explain for this sentence works in the full app.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('explain-ask')), findsNothing);
+      expect(find.bySemanticsLabel('Send'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
+      expect(repo.freeUsed, 0);
+    });
+
+    testWidgets('the ask field looks disabled while the answer loads', (tester) async {
+      final repo = FakeRepo()..explainGate = Completer<void>();
+      await pumpButton(tester, repo: repo);
+      await tester.tap(find.byKey(const ValueKey('ai-explain-button')));
+      await tester.pump(const Duration(milliseconds: 300));
+      final field = find.byKey(const ValueKey('explain-ask'));
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      expect(tester.widget<Opacity>(find.ancestor(of: field, matching: find.byType(Opacity)).first).opacity, lessThan(1));
+      repo.explainGate!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).enabled, isTrue);
+      expect(find.ancestor(of: field, matching: find.byType(Opacity)), findsNothing);
     });
 
     testWidgets('two follow-ups, then the input closes', (tester) async {
@@ -305,6 +364,21 @@ void main() {
       await local.mergeSettings({'dev_premium': true});
       expect((await repo.explainQuota()).premium, isTrue);
       expect(local.explainUsed, isEmpty);
+    });
+
+    test('a video without an answers file on SPA hosting (app page or odd JSON): full app, no use spent', () async {
+      for (final body in ['<!DOCTYPE html><html></html>', '[1, 2]', '{"items": "x"}']) {
+        final local = await freshStore();
+        final dio = Dio()..httpClientAdapter = _RawAdapter(body);
+        final repo = StaticRepository(local, dio: dio, base: 'data');
+        await expectLater(
+          repo.explain(videoId: 'm4sSThxGQL4', cue: 1, lang: 'vi', idempotencyKey: 'k'),
+          throwsA(isA<ExplainException>().having((e) => e.failure, 'failure', ExplainFailure.fullAppOnly)),
+          reason: body,
+        );
+        expect(local.explainUsed, isEmpty);
+        expect((await repo.explainQuota()).freeUsed, 0);
+      }
     });
   });
 

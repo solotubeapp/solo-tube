@@ -160,6 +160,13 @@ Uri? resolveAudioUrl(String raw, {Uri? base}) {
 /// [ClipPlayer] on just_audio, with the audio session set up like a dictionary
 /// app: playback category (plays with the iOS silent switch on), spoken-audio
 /// mode, and other apps' audio ducked only while a word plays.
+///
+/// Every URL gets its own [AudioPlayer]: one is kept for the clip loaded last
+/// (so replaying or a preloaded first tap starts at once), and it is disposed as
+/// soon as another URL is asked for. A player is never pointed at a second URL,
+/// because just_audio's platform side caches its sources by id (the web plugin
+/// keeps the first `<audio>` source of a player for good), so `setUrl` on a used
+/// player can keep playing the old recording.
 class JustAudioClipPlayer implements ClipPlayer {
   JustAudioClipPlayer({
     @visibleForTesting AudioPlayer Function()? createPlayer,
@@ -177,20 +184,15 @@ class JustAudioClipPlayer implements ClipPlayer {
   /// tap (WebKit, when loading the clip took a while) by rejecting it right away.
   final Duration startGrace;
 
-  AudioPlayer? _player;
-  Uri? _loaded;
+  _Clip? _clip; // the player for the URL loaded last
   Future<void>? _session;
-  StreamSubscription<PlayerState>? _sub;
   int _gen = 0; // bumped by stop(): a play still loading then never starts
   Completer<void>? _starting;
+  bool _disposed = false;
 
-  AudioPlayer get _p {
-    final p = _player ??= _create();
-    _sub ??= p.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed) unawaited(_release());
-    });
-    return p;
-  }
+  /// The URL whose player is kept, for tests.
+  @visibleForTesting
+  Uri? get loadedUrl => _clip?.url;
 
   Future<void> _configure() => _session ??= () async {
     if (!_configureSession) return;
@@ -216,35 +218,52 @@ class JustAudioClipPlayer implements ClipPlayer {
     } catch (_) {}
   }
 
-  Future<void> _load(Uri url) async {
-    if (_loaded == url) return;
-    _loaded = null;
-    await _p.setUrl(url.toString());
-    _loaded = url;
+  /// The player for [url], loaded: the kept one when it already holds [url],
+  /// otherwise a new one (and the old one is disposed).
+  Future<_Clip> _clipFor(Uri url) async {
+    if (_disposed) throw PlayerInterruptedException('Player disposed');
+    final kept = _clip;
+    if (kept != null && kept.url == url) {
+      await kept.loaded;
+      return kept;
+    }
+    final c = _clip = _Clip(url, _create(), onCompleted: () => unawaited(_release()));
+    if (kept != null) unawaited(kept.dispose());
+    try {
+      await c.loaded;
+    } catch (_) {
+      // Not kept: a later tap loads it afresh.
+      if (identical(_clip, c)) _clip = null;
+      unawaited(c.dispose());
+      rethrow;
+    }
+    return c;
   }
 
   @override
   Future<void> preload(Uri url) async {
     await _configure();
-    if (_p.playing) return;
-    await _load(url);
+    // Never replace a clip that is playing: the learner hears it out.
+    if (_disposed || (_clip?.player.playing ?? false)) return;
+    await _clipFor(url);
   }
 
   @override
   Future<void> play(Uri url) async {
     final gen = ++_gen;
     await _configure();
-    final p = _p;
+    if (gen != _gen) return;
+    final _Clip c;
     try {
-      await _load(url);
+      c = await _clipFor(url);
     } catch (_) {
-      _loaded = null;
+      if (gen != _gen) return; // overtaken: its player was disposed on purpose
       rethrow;
     }
-    if (gen != _gen) return;
-    await p.seek(Duration.zero);
-    if (gen != _gen) return;
-    await _start(p, gen);
+    if (gen != _gen || c.disposed) return;
+    await c.player.seek(Duration.zero);
+    if (gen != _gen || c.disposed) return;
+    await _start(c.player, gen);
   }
 
   /// Starts [p] and completes once it is really playing: the player is playing and
@@ -304,19 +323,53 @@ class JustAudioClipPlayer implements ClipPlayer {
     _gen++;
     final s = _starting;
     if (s != null && !s.isCompleted) s.complete(); // a newer tap or stop(): nothing to wait for
-    final p = _player;
-    if (p == null || !p.playing) return;
-    await p.pause();
-    await p.seek(Duration.zero);
+    final c = _clip;
+    if (c == null || c.disposed || !c.player.playing) return;
+    try {
+      await c.player.pause();
+      await c.player.seek(Duration.zero);
+    } catch (err) {
+      debugPrint('pronouncer: stop failed ($err)');
+    }
   }
 
   @override
   Future<void> dispose() async {
+    if (_disposed) return;
     await stop();
-    await _sub?.cancel();
-    await _player?.dispose();
-    _player = null;
-    _loaded = null;
+    _disposed = true;
+    final c = _clip;
+    _clip = null;
+    await c?.dispose();
+  }
+}
+
+/// One [AudioPlayer] bound to one URL for its whole life.
+class _Clip {
+  _Clip(this.url, this.player, {required void Function() onCompleted}) {
+    _sub = player.playerStateStream.listen((s) {
+      if (s.processingState == ProcessingState.completed) onCompleted();
+    }, onError: (Object _) {});
+    loaded = player.setUrl(url.toString());
+    // Failures surface to whoever awaits [loaded]; don't report them as unhandled.
+    loaded.ignore();
+  }
+
+  final Uri url;
+  final AudioPlayer player;
+  late final Future<void> loaded;
+  late final StreamSubscription<PlayerState> _sub;
+  bool disposed = false;
+
+  Future<void> dispose() async {
+    if (disposed) return;
+    disposed = true;
+    unawaited(_sub.cancel());
+    try {
+      await player.dispose();
+    } catch (err) {
+      debugPrint('pronouncer: dispose failed ($err)');
+    }
   }
 }
 

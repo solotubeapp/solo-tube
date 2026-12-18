@@ -63,7 +63,15 @@ func (e *DictEntry) fillSlow() {
 // fields leave the stored value unchanged.
 type PronUpdate struct {
 	Lemma, Tip, IPAUS, IPAUK, AudioUS, AudioUK string
+	// Hand-written corrections of the entry's part of speech, meaning and definition.
+	// An entry given a meaning becomes curated (QualityCurated), so the LLM generator
+	// never writes over it again.
+	POS, Meaning, Definition string
 }
+
+// QualityCurated is the quality of hand-checked dictionary data; generated entries
+// (lower quality) never overwrite it.
+const QualityCurated = 50
 
 // ImportPronunciation writes tips, IPA corrections and audio URLs for existing entries
 // of a language in one statement, and returns the lemmas that have no entry.
@@ -71,16 +79,16 @@ func (s *Store) ImportPronunciation(ctx context.Context, lang string, rows []Pro
 	if len(rows) == 0 {
 		return 0, nil, nil
 	}
-	cols := make([][]string, 6)
+	cols := make([][]string, 9)
 	for _, r := range rows {
-		for i, v := range []string{r.Lemma, r.Tip, r.IPAUS, r.IPAUK, r.AudioUS, r.AudioUK} {
+		for i, v := range []string{r.Lemma, r.Tip, r.IPAUS, r.IPAUK, r.AudioUS, r.AudioUK, r.POS, r.Meaning, r.Definition} {
 			cols[i] = append(cols[i], v)
 		}
 	}
 	q, err := s.Pool.Query(ctx, `
 		WITH u AS (
-			SELECT * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[])
-				AS u(lemma, tip, ipa_us, ipa_uk, audio_us, audio_uk)
+			SELECT * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[])
+				AS u(lemma, tip, ipa_us, ipa_uk, audio_us, audio_uk, pos, meaning, definition)
 		), upd AS (
 			UPDATE dictionary_entries d SET
 				tip        = CASE WHEN u.tip <> '' THEN u.tip ELSE d.tip END,
@@ -88,12 +96,16 @@ func (s *Store) ImportPronunciation(ctx context.Context, lang string, rows []Pro
 				ipa_uk     = CASE WHEN u.ipa_uk <> '' THEN u.ipa_uk ELSE d.ipa_uk END,
 				audio_us   = CASE WHEN u.audio_us <> '' THEN u.audio_us ELSE d.audio_us END,
 				audio_uk   = CASE WHEN u.audio_uk <> '' THEN u.audio_uk ELSE d.audio_uk END,
+				pos        = CASE WHEN u.pos <> '' THEN u.pos ELSE d.pos END,
+				meaning    = CASE WHEN u.meaning <> '' THEN u.meaning ELSE d.meaning END,
+				definition = CASE WHEN u.definition <> '' THEN u.definition ELSE d.definition END,
+				quality    = CASE WHEN u.meaning <> '' THEN GREATEST(d.quality, $11::smallint) ELSE d.quality END,
 				updated_at = now()
 			FROM u WHERE d.lang = $1 AND d.lemma = u.lemma
 			RETURNING d.lemma
 		)
 		SELECT u.lemma, upd.lemma IS NOT NULL FROM u LEFT JOIN upd ON upd.lemma = u.lemma`,
-		lang, cols[0], cols[1], cols[2], cols[3], cols[4], cols[5])
+		lang, cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], cols[6], cols[7], cols[8], QualityCurated)
 	if err != nil {
 		return 0, nil, err
 	}

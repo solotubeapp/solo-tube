@@ -11,6 +11,7 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
 import '../explain/explain_button.dart';
+import '../player/subtitle_band.dart' show tokenize;
 import '../words/word_limit_sheet.dart';
 import 'pronouncer.dart';
 
@@ -21,9 +22,13 @@ final _lookupProvider = FutureProvider.autoDispose.family<DictEntry, (String, St
 /// Bottom sheet for a tapped word: IPA, pronunciation tip, US/UK/slow audio,
 /// meaning in the native language, the sentence from the video, Save word.
 class WordSheet extends ConsumerStatefulWidget {
-  const WordSheet({super.key, required this.word, required this.sentence, required this.videoId, required this.at, this.onReplay});
+  const WordSheet({super.key, required this.word, required this.sentence, required this.videoId, required this.at, this.wordIndex, this.onReplay});
   final String word, sentence, videoId;
   final double at;
+
+  /// Which token of [sentence] (as [tokenize] splits it) was tapped, so "In this
+  /// video" highlights that occurrence. Without it, the first whole-word match.
+  final int? wordIndex;
   final VoidCallback? onReplay;
 
   @override
@@ -298,19 +303,19 @@ class _WordSheetState extends ConsumerState<WordSheet> {
 
   Widget _sentence() {
     final s = widget.sentence;
-    final i = s.toLowerCase().indexOf(widget.word.toLowerCase());
+    final r = tappedWordRange(s, widget.word, widget.wordIndex);
     const base = TextStyle(fontSize: 14, height: 1.45, color: StColors.text);
-    if (i < 0) return Text(s, style: base);
+    if (r == null) return Text(s, style: base);
     return Text.rich(
       TextSpan(
         style: base,
         children: [
-          TextSpan(text: s.substring(0, i)),
+          TextSpan(text: s.substring(0, r.start)),
           TextSpan(
-            text: s.substring(i, i + widget.word.length),
+            text: s.substring(r.start, r.end),
             style: const TextStyle(fontWeight: FontWeight.w700, color: StColors.green),
           ),
-          TextSpan(text: s.substring(i + widget.word.length)),
+          TextSpan(text: s.substring(r.end)),
         ],
       ),
     );
@@ -406,4 +411,31 @@ List<(String, bool)> splitStress(String tip) {
   }
   if (at < tip.length) out.add((tip.substring(at), false));
   return out;
+}
+
+/// Where [word] sits in [sentence]: the token at [wordIndex] (as [tokenize]
+/// splits the line) when it is that word, otherwise the first token that is the
+/// whole word ("a" never matches inside "Singapore"). Null when the word isn't
+/// in the sentence.
+@visibleForTesting
+TextRange? tappedWordRange(String sentence, String word, int? wordIndex) {
+  final w = word.toLowerCase();
+  if (w.isEmpty) return null;
+  final tokens = tokenize(sentence);
+  TextRange? rangeOf(int i) {
+    final t = tokens[i];
+    if (t.word.toLowerCase() != w) return null;
+    final start = t.start + t.text.indexOf(t.word);
+    return TextRange(start: start, end: start + t.word.length);
+  }
+
+  if (wordIndex != null && wordIndex >= 0 && wordIndex < tokens.length) {
+    final r = rangeOf(wordIndex);
+    if (r != null) return r;
+  }
+  for (var i = 0; i < tokens.length; i++) {
+    final r = rangeOf(i);
+    if (r != null) return r;
+  }
+  return null;
 }

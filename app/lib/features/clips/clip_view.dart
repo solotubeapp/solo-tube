@@ -26,7 +26,7 @@ class ClipActions {
     required this.onWatchFull,
   });
 
-  final void Function(Clip clip, String word, Cue cue) onWord;
+  final void Function(Clip clip, String word, Cue cue, int wordIndex) onWord;
   final void Function(ClipPlayback playback) onSpeed;
   final void Function(Clip clip) onSave, onShare, onFollow, onWatchFull;
 }
@@ -75,7 +75,7 @@ class ClipView extends ConsumerWidget {
                             showTr: prefs.showNative,
                             savedWords: saved,
                             highlight: highlight,
-                            onWord: (w, cue) => actions.onWord(clip, w, cue),
+                            onWord: (w, cue, i) => actions.onWord(clip, w, cue, i),
                           );
                         },
                       ),

@@ -42,7 +42,9 @@ class ClipLines extends StatefulWidget {
   final ValueListenable<double> position;
   final bool showEn, showTr;
   final Set<String> savedWords;
-  final void Function(String word, Cue cue) onWord;
+
+  /// A tapped word, its cue, and its index in [tokenize] of the cue's line.
+  final void Function(String word, Cue cue, int wordIndex) onWord;
   final String? highlight;
 
   @override
@@ -111,7 +113,7 @@ class _ClipLinesState extends State<ClipLines> {
           Text.rich(
             TextSpan(
               children: [
-                for (final t in tokenize(cue.en)) ...[if (t.start > 0) const TextSpan(text: ' '), _word(t, cue)],
+                for (final (i, t) in tokenize(cue.en).indexed) ...[if (t.start > 0) const TextSpan(text: ' '), _word(t, i, cue)],
               ],
             ),
             key: const ValueKey('clip-en'),
@@ -129,7 +131,7 @@ class _ClipLinesState extends State<ClipLines> {
     );
   }
 
-  InlineSpan _word(WordToken t, Cue cue) {
+  InlineSpan _word(WordToken t, int index, Cue cue) {
     if (t.word.isEmpty) return TextSpan(text: t.text);
     final i = t.text.indexOf(t.word);
     final before = i > 0 ? t.text.substring(0, i) : '';
@@ -163,7 +165,7 @@ class _ClipLinesState extends State<ClipLines> {
                     decorationThickness: 2,
                   )
                 : null,
-            recognizer: (TapGestureRecognizer()..onTap = () => widget.onWord(t.word, cue))..also(_recognizers.add),
+            recognizer: (TapGestureRecognizer()..onTap = () => widget.onWord(t.word, cue, index))..also(_recognizers.add),
             mouseCursor: SystemMouseCursors.click,
           ),
         if (after.isNotEmpty) TextSpan(text: after),

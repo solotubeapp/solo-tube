@@ -17,12 +17,27 @@ func TestReadTips(t *testing.T) {
 	if len(tips) != 2 || tips[1].Lemma != "old" || tips[1].Tip != "Cuối /ld/." || tips[1].IPAUK != "/əʊld/" {
 		t.Fatalf("tips = %+v", tips)
 	}
+	if tips[0].CorrectsMeaning() {
+		t.Fatal("a tip without corrections corrects the meaning")
+	}
+
+	fixed, err := ReadTips(strings.NewReader(`{"lemma":"country","tip":"x","pos":" noun ","meaning":" đất nước; quốc gia ","definition":"Một quốc gia.","source":"claude","version":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := fixed[0]; !f.CorrectsMeaning() || f.POS != "noun" || f.Meaning != "đất nước; quốc gia" || f.Definition != "Một quốc gia." {
+		t.Fatalf("correction = %+v", f)
+	}
 	for name, bad := range map[string]string{
 		"duplicate": `{"lemma":"a","tip":"x"}` + "\n" + `{"lemma":"a","tip":"y"}`,
 		"empty":     `{"lemma":" ","tip":"x"}`,
 		"too long":  `{"lemma":"a","tip":"` + strings.Repeat("ư", MaxTipRunes+1) + `"}`,
 		"ipa":       `{"lemma":"a","tip":"x","ipa_us":"eɪ"}`,
 		"json":      `{"lemma":`,
+		"meaning":   `{"lemma":"a","tip":"x","meaning":"` + strings.Repeat("ư", MaxMeaningRunes+1) + `"}`,
+		"def":       `{"lemma":"a","tip":"x","meaning":"một","definition":"` + strings.Repeat("ư", MaxDefinitionRunes+1) + `"}`,
+		"def alone": `{"lemma":"a","tip":"x","definition":"Mạo từ."}`,
+		"pos alone": `{"lemma":"a","tip":"x","pos":"determiner"}`,
 	} {
 		if _, err := ReadTips(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)

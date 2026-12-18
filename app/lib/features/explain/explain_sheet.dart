@@ -193,10 +193,12 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
   String? _pendingKey;
   ExplainFailure? _followError;
   String? _note; // short inline note (static preview, no follow-ups left)
+  int? _usedBefore; // Free uses spent before this opening, when known
 
   @override
   void initState() {
     super.initState();
+    _usedBefore = ref.read(explainQuotaProvider).value?.freeUsed;
     _load();
   }
 
@@ -392,7 +394,15 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
     final p = context.pal;
     String? badge;
     if (q != null && !q.premium && _r != null && showFreeCounter(q.freeLeft, q.freeLimit)) {
-      badge = q.freeLeft == 0 ? 'Last free use' : '${q.freeLeft} free use${q.freeLeft == 1 ? '' : 's'} left';
+      // "Last free use" only when this opening spent it; re-opening a sentence
+      // explained before is free and must not claim otherwise.
+      final before = _usedBefore;
+      final spentNow = before != null && q.freeUsed > before;
+      badge = q.freeLeft > 0
+          ? '${q.freeLeft} free use${q.freeLeft == 1 ? '' : 's'} left'
+          : spentNow
+          ? 'Last free use'
+          : 'No free uses left';
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
@@ -597,6 +607,8 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
     final p = context.pal;
     final mq = MediaQuery.of(context);
     final bottom = (mq.viewInsets.bottom > 0 ? 12 : 30 + mq.padding.bottom * 0.3).toDouble();
+    // Nothing to ask about when the sentence couldn't be explained.
+    if (r == null && _error != null) return SizedBox(height: bottom);
     if (r != null && !r.followupsSupported) {
       return Container(
         padding: EdgeInsets.fromLTRB(20, 14, 20, bottom),
@@ -611,7 +623,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
       );
     }
     final enabled = r != null && r.followupsLeft > 0 && _pending == null;
-    return Container(
+    final field = Container(
       padding: EdgeInsets.fromLTRB(16, 12, 16, bottom),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: p.border)),
@@ -671,6 +683,8 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
         ],
       ),
     );
+    // A field that can't be typed in (loading, no follow-ups left) looks disabled.
+    return enabled ? field : Opacity(opacity: 0.5, child: field);
   }
 
   /// Text with **bold** runs.

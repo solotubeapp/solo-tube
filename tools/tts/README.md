@@ -52,8 +52,9 @@ or `PIPELINE` version change) and exit non-zero when any clip failed.
 Upload `out/audio/v1/` to the bucket, then `stctl import-pronunciation` (see backend/README.md).
 For a new render that changes existing clips use `--version v2` so CDN caches never serve old audio.
 
-For the static web preview (no database), `preview_dict.py` applies the same tips, IPA
-corrections and audio URLs to an exported `dict.<lang>.json`:
+For the static web preview (no database), `preview_dict.py` applies the same tips, IPA and
+meaning corrections and audio URLs to an exported `dict.<lang>.json` (it can be re-run on its own
+output, e.g. `deploy/web-preview/data/dict.vi.json` after editing the tips file):
 
 ```sh
 python3 preview_dict.py --dict <dict.vi.json> --tips ../../backend/data/pron_tips/vi.jsonl \

@@ -440,6 +440,7 @@ func pronunciationRows(tipsPath, manifestPath, base string) ([]store.PronUpdate,
 	}
 	byLemma := map[string]*store.PronUpdate{}
 	var order []string
+	corrected := 0
 	add := func(lemma string) *store.PronUpdate {
 		if u, ok := byLemma[lemma]; ok {
 			return u
@@ -452,9 +453,13 @@ func pronunciationRows(tipsPath, manifestPath, base string) ([]store.PronUpdate,
 	for _, t := range tips {
 		u := add(t.Lemma)
 		u.Tip, u.IPAUS, u.IPAUK = t.Tip, t.IPAUS, t.IPAUK
+		u.POS, u.Meaning, u.Definition = t.POS, t.Meaning, t.Definition
+		if t.CorrectsMeaning() {
+			corrected++
+		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d tips\n", len(tips))
+	fmt.Fprintf(&b, "%d tips, %d meaning corrections\n", len(tips), corrected)
 	if manifestPath != "" {
 		if base == "" {
 			return nil, "", errors.New("-base-url (or AUDIO_BASE_URL) is required with -manifest")

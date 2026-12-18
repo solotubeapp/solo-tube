@@ -109,6 +109,7 @@ class FakeRepo implements SoloRepository {
   ExplainFailure? explainFails;
   ExplainFailure? followupFails;
   int freeUsed = 0;
+  bool chargesExplain = true; // false: a sentence explained before (free to re-open)
   bool premium = false;
   bool followupsSupported = true;
   final explainCalls = <String>[];
@@ -149,7 +150,7 @@ class FakeRepo implements SoloRepository {
     lastFocus = focus;
     await explainGate?.future;
     if (explainFails != null) throw ExplainException(explainFails!);
-    freeUsed++;
+    if (chargesExplain) freeUsed++;
     return _result();
   }
 

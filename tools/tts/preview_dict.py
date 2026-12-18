@@ -3,8 +3,10 @@
 
 The static web preview reads data/dict.<lang>.json. This applies the same
 changes `stctl import-pronunciation` makes in the database, without one:
-tips and IPA corrections from backend/data/pron_tips/<lang>.jsonl, and audio
-URLs from the generator's manifest (only for lemmas with all four clips).
+tips, IPA corrections and meaning corrections (pos / meaning / definition)
+from backend/data/pron_tips/<lang>.jsonl, and audio URLs from the generator's
+manifest (only for lemmas with all four clips). Running it again on its own
+output changes nothing.
 
   python preview_dict.py --dict base/dict.vi.json \
       --tips ../../backend/data/pron_tips/vi.jsonl \
@@ -39,7 +41,7 @@ def main() -> int:
     tips = [json.loads(line) for line in args.tips.read_text(encoding="utf-8").splitlines() if line.strip()]
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))["entries"]
 
-    missing, tipped, ipa_fixed, with_audio = [], 0, 0, 0
+    missing, tipped, ipa_fixed, meaning_fixed, with_audio = [], 0, 0, 0, 0
     for t in tips:
         e = entries.get(t["lemma"])
         if e is None:
@@ -51,6 +53,12 @@ def main() -> int:
             if t.get(k):
                 ipa_fixed += e.get(k) != t[k]
                 e[k] = t[k]
+        changed = False
+        for k in ("pos", "meaning", "definition"):
+            if t.get(k):
+                changed |= e.get(k) != t[k]
+                e[k] = t[k]
+        meaning_fixed += changed
     for lemma, e in entries.items():
         files = manifest.get(lemma, {}).get("files", {})
         if all(c in files for c in CLIPS):
@@ -62,7 +70,7 @@ def main() -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{len(entries)} entries: {tipped} tips, {ipa_fixed} IPA changes, {with_audio} with audio; "
+    print(f"{len(entries)} entries: {tipped} tips, {ipa_fixed} IPA changes, {meaning_fixed} meaning changes, {with_audio} with audio; "
           f"{len(missing)} tip lemmas not in the dictionary {missing[:10]}")
     return 1 if missing else 0
 

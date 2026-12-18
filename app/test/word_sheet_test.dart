@@ -55,7 +55,7 @@ void main() {
   late FakeSpeech speech;
   late Pronouncer pronouncer;
 
-  Future<void> pumpSheet(WidgetTester t, DictEntry e) async {
+  Future<void> pumpSheet(WidgetTester t, DictEntry e, {String word = 'commuting', String sentence = 'I hate commuting.', int? wordIndex}) async {
     SharedPreferences.setMockInitialValues({});
     final local = await LocalStore.open();
     clips = FakeClips();
@@ -68,11 +68,11 @@ void main() {
           repositoryProvider.overrideWithValue(_Repo(e)),
           pronouncerProvider.overrideWithValue(pronouncer),
         ],
-        child: const MaterialApp(
+        child: MaterialApp(
           home: Scaffold(
             body: Align(
               alignment: Alignment.bottomCenter,
-              child: WordSheet(word: 'commuting', sentence: 'I hate commuting.', videoId: 'v1', at: 12),
+              child: WordSheet(word: word, sentence: sentence, wordIndex: wordIndex, videoId: 'v1', at: 12),
             ),
           ),
         ),
@@ -134,5 +134,41 @@ void main() {
     expect(splitStress('Nhấn âm 2: com-MUTE.'), [('Nhấn âm 2: com-', false), ('MUTE', true), ('.', false)]);
     expect(splitStress('A-li và Mỹ'), [('A', true), ('-li và Mỹ', false)]);
     expect(splitStress('không nhấn'), [('không nhấn', false)]);
+  });
+
+  group('"In this video" highlights the tapped word', () {
+    String? hl(String sentence, String word, [int? index]) {
+      final r = tappedWordRange(sentence, word, index);
+      return r == null ? null : '${sentence.substring(0, r.start)}[${r.textInside(sentence)}]${sentence.substring(r.end)}';
+    }
+
+    test('whole words only, never inside another word', () {
+      expect(hl('Singapore is a tiny country.', 'a'), 'Singapore is [a] tiny country.');
+      expect(hl('Singapore is a tiny country.', 'A', 2), 'Singapore is [a] tiny country.');
+      expect(hl('In Asia, an island.', 'a'), isNull);
+      expect(hl('"Island", she said.', 'island'), '"[Island]", she said.');
+      expect(hl("It's a dog's life", "dog's", 2), "It's a [dog's] life");
+    });
+
+    test('the tapped occurrence when a word repeats', () {
+      const s = 'a cat and a dog, a bird';
+      expect(hl(s, 'a', 0), '[a] cat and a dog, a bird');
+      expect(hl(s, 'a', 3), 'a cat and [a] dog, a bird');
+      expect(hl(s, 'a', 5), 'a cat and a dog, [a] bird');
+      // An index that doesn't point at the word (stale or from another line): first match.
+      expect(hl(s, 'a', 1), '[a] cat and a dog, a bird');
+      expect(hl(s, 'a', 99), '[a] cat and a dog, a bird');
+    });
+
+    testWidgets('in the sheet', (t) async {
+      await pumpSheet(t, _commute, word: 'a', sentence: 'Singapore is a tiny country, a city.', wordIndex: 5);
+      final line = t.widget<RichText>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'Singapore is a tiny country, a city.'));
+      final parts = <String>[];
+      line.text.visitChildren((s) {
+        if (s is TextSpan && s.text != null) parts.add(s.style?.fontWeight == FontWeight.w700 ? '[${s.text}]' : s.text!);
+        return true;
+      });
+      expect(parts.join(), 'Singapore is a tiny country, [a] city.');
+    });
   });
 }

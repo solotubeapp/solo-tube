@@ -3,11 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/entitlements.dart';
 import '../../theme/colors.dart';
+import '../dictation/dictation_controller.dart' show showFreeCounter;
 import 'explain_sheet.dart';
 
-/// "AI explain" button (tap-word sheet, sentence views). Shows a "5 FREE" badge
-/// while no Free use has been spent, a crown otherwise (Premium feature); Premium
-/// learners see neither.
+/// "AI explain" button (tap-word sheet, sentence views). Free learners see the
+/// Premium crown, or "1 FREE" once few Free uses are left (the app shows free
+/// counters only below 20%, see [showFreeCounter]); Premium learners see neither.
 class AiExplainButton extends ConsumerWidget {
   const AiExplainButton({super.key, required this.videoId, required this.sentence, this.at, this.cue, this.focus = '', this.translation = ''});
   final String videoId, sentence, focus, translation;
@@ -19,7 +20,8 @@ class AiExplainButton extends ConsumerWidget {
     final p = context.pal;
     final q = ref.watch(explainQuotaProvider).value;
     final premium = q?.premium ?? ref.watch(entitlementProvider).isPremium;
-    final untouched = q == null || q.freeUsed == 0;
+    final left = q == null ? 0 : q.freeLeft;
+    final counter = q != null && left > 0 && showFreeCounter(left, q.freeLimit);
     return SizedBox(
       height: 52,
       child: OutlinedButton(
@@ -41,12 +43,12 @@ class AiExplainButton extends ConsumerWidget {
             const Flexible(child: Text('AI explain', maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (!premium) ...[
               const SizedBox(width: 8),
-              if (untouched)
+              if (counter)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(color: StColors.green.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
                   child: Text(
-                    '${q?.freeLimit ?? FreeLimits.aiExplainLifetime} FREE',
+                    '$left FREE',
                     style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: StColors.green),
                   ),
                 )

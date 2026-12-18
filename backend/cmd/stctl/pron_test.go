@@ -23,8 +23,11 @@ func TestPronunciationRows(t *testing.T) {
 	if z.Tip == "" || z.AudioUS != "https://cdn.example.com/audio/v1/zebra/us.mp3" || z.AudioUK != "https://cdn.example.com/audio/v1/zebra/uk.mp3" {
 		t.Fatalf("zebra = %+v", z)
 	}
-	if th := got["think"]; th.IPAUS != "/θɪŋk/" || th.AudioUS != "" {
+	if th := got["think"]; th.IPAUS != "/θɪŋk/" || th.AudioUS != "" || th.Meaning != "nghĩ; suy nghĩ" || th.Definition != "Dùng đầu óc để cân nhắc." || th.POS != "" {
 		t.Fatalf("think = %+v", th)
+	}
+	if z.Meaning != "" || !strings.Contains(report, "2 tips, 1 meaning corrections") {
+		t.Fatalf("zebra meaning %q, report %q", z.Meaning, report)
 	}
 	if a := got["apple"]; a.Tip != "" || a.AudioUK == "" {
 		t.Fatalf("audio-only lemma = %+v", a)

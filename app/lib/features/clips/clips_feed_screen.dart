@@ -272,7 +272,7 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
 
   // Actions -------------------------------------------------------------------
 
-  Future<void> _openWord(Clip clip, String word, Cue cue) async {
+  Future<void> _openWord(Clip clip, String word, Cue cue, int wordIndex) async {
     final pb = _pool[clip.id];
     HapticFeedback.selectionClick();
     final wasPlaying = pb?.playing ?? false;
@@ -289,6 +289,7 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
       builder: (_) => WordSheet(
         word: word,
         sentence: cue.en,
+        wordIndex: wordIndex,
         videoId: clip.videoId,
         at: cue.start,
         onReplay: pb == null

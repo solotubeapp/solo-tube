@@ -42,7 +42,9 @@ class BilingualLine extends StatefulWidget {
 
   final String en, tr;
   final bool showEn, showTr, center, overlay;
-  final void Function(String word, String line)? onWord;
+
+  /// A tapped word, its line, and its index in [tokenize] of the line.
+  final void Function(String word, String line, int wordIndex)? onWord;
   final String? highlight; // word to highlight (open lookup)
   final double scale;
 
@@ -74,7 +76,7 @@ class _BilingualLineState extends State<BilingualLine> {
   bool get overlay => widget.overlay;
   double get scale => widget.scale;
   String? get highlight => widget.highlight;
-  void Function(String word, String line)? get onWord => widget.onWord;
+  void Function(String word, String line, int wordIndex)? get onWord => widget.onWord;
 
   @override
   Widget build(BuildContext context) {
@@ -87,12 +89,12 @@ class _BilingualLineState extends State<BilingualLine> {
         Text.rich(
           TextSpan(
             children: [
-              for (final t in tokenize(en)) ...[
+              for (final (i, t) in tokenize(en).indexed) ...[
                 if (t.start > 0) const TextSpan(text: ' '),
                 if (t.word.isEmpty || onWord == null)
                   TextSpan(text: t.text)
                 else
-                  _wordSpan(t, highlight != null && t.word.toLowerCase() == highlight!.toLowerCase()),
+                  _wordSpan(t, i, highlight != null && t.word.toLowerCase() == highlight!.toLowerCase()),
               ],
             ],
           ),
@@ -110,7 +112,7 @@ class _BilingualLineState extends State<BilingualLine> {
     );
   }
 
-  InlineSpan _wordSpan(WordToken t, bool hl) {
+  InlineSpan _wordSpan(WordToken t, int index, bool hl) {
     final i = t.text.indexOf(t.word);
     final before = i > 0 ? t.text.substring(0, i) : '';
     final after = t.text.substring(i + t.word.length);
@@ -132,7 +134,7 @@ class _BilingualLineState extends State<BilingualLine> {
               )
             : TextSpan(
                 text: t.word,
-                recognizer: (TapGestureRecognizer()..onTap = () => onWord!(t.word, en)).also(_recognizers.add),
+                recognizer: (TapGestureRecognizer()..onTap = () => onWord!(t.word, en, index)).also(_recognizers.add),
                 mouseCursor: SystemMouseCursors.click,
               ),
         if (after.isNotEmpty) TextSpan(text: after),

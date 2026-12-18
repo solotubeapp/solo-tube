@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../core/config.dart';
 import '../core/entitlements.dart' show FreeLimits;
@@ -247,8 +248,12 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
       rethrow;
     } on NotFoundException {
       return const <StaticExplainItem>[];
-    } on FormatException {
-      return const <StaticExplainItem>[]; // hosting answered with the app page: no file
+    } catch (e) {
+      // No answers for this video: the hosting answered with the app page (not
+      // JSON), or the file isn't one this version can read. Either way the learner
+      // gets "works in the full app" and no Free use is spent.
+      debugPrint('static explain: no answers for $videoId.$lang ($e)');
+      return const <StaticExplainItem>[];
     }
   });
 
