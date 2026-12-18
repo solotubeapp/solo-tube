@@ -95,6 +95,7 @@ class SearchQueryController extends Notifier<SearchState> {
     final seq = ++_seq;
     try {
       final s = await ref.read(repositoryProvider).suggest(text);
+      if (!ref.mounted) return; // the search screen closed meanwhile
       if (seq == _seq && state.input == text) state = state.copyWith(suggestions: s);
     } catch (_) {
       // Suggestions are a convenience; the search itself still works.
@@ -107,6 +108,7 @@ class SearchQueryController extends Notifier<SearchState> {
     final q = (text ?? state.input).trim();
     if (searchWords(q).isEmpty && state.topic == null) return;
     if (q.isNotEmpty) await _remember(q);
+    if (!ref.mounted) return;
     state = state.copyWith(input: q, query: q, suggestions: const []);
     await _run();
   }
@@ -146,13 +148,13 @@ class SearchQueryController extends Notifier<SearchState> {
     state = state.copyWith(loading: true, error: () => null, result: () => null);
     try {
       final r = await ref.read(repositoryProvider).search(q, filter: f, topic: topic);
-      if (seq != _seq) return;
+      if (!ref.mounted || seq != _seq) return;
       state = state.copyWith(loading: false, result: () => r);
       ref
           .read(eventsProvider)
           .log('search', surface: 'search', props: {'q': q, 'filter': f.name, 'topic': ?topic, 'videos': r.videos.length, 'channels': r.channels.length});
     } catch (e) {
-      if (seq == _seq) state = state.copyWith(loading: false, error: () => e);
+      if (ref.mounted && seq == _seq) state = state.copyWith(loading: false, error: () => e);
     }
   }
 
@@ -163,7 +165,7 @@ class SearchQueryController extends Notifier<SearchState> {
     state = state.copyWith(loadingMore: true);
     try {
       final more = await ref.read(repositoryProvider).search(state.query, filter: state.filter, topic: state.topic, cursor: r.nextCursor);
-      if (seq != _seq) return;
+      if (!ref.mounted || seq != _seq) return;
       final seen = {for (final v in r.videos) v.id};
       state = state.copyWith(
         loadingMore: false,
@@ -175,7 +177,7 @@ class SearchQueryController extends Notifier<SearchState> {
         ),
       );
     } catch (_) {
-      if (seq == _seq) state = state.copyWith(loadingMore: false);
+      if (ref.mounted && seq == _seq) state = state.copyWith(loadingMore: false);
     }
   }
 

@@ -86,6 +86,30 @@ void main() {
       expect(sub.read().suggestions, isEmpty);
     });
 
+    test('responses that arrive after the search screen closed are dropped quietly', () async {
+      final local = await memoryStore();
+      final repo = FakeRepo()
+        ..suggestGate = Completer()
+        ..searchGate = Completer();
+      final c = discoverContainer(local, repo);
+      addTearDown(c.dispose);
+      final sub = c.listen(searchControllerProvider, (_, _) {});
+      final ctrl = c.read(searchControllerProvider.notifier);
+
+      ctrl.onInput('city');
+      await Future<void>.delayed(SearchQueryController.debounce + const Duration(milliseconds: 20));
+      final searching = ctrl.submit('city');
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.searchCalls, ['city']);
+
+      sub.close(); // the learner left search: the auto-dispose controller goes away
+      await Future<void>.delayed(Duration.zero);
+      repo.suggestGate!.complete(const [SearchSuggestion(kind: 'video', id: 'x', text: 'City lights')]);
+      repo.searchGate!.complete(const SearchResult(videos: [], channels: [], nextCursor: null, matchedAnyWord: false));
+      await expectLater(searching, completes, reason: 'no "ref used after dispose" error');
+      await Future<void>.delayed(Duration.zero);
+    });
+
     test('submitting remembers recent searches: newest first, no duplicates, at most 8', () async {
       final local = await memoryStore();
       final repo = FakeRepo();
@@ -113,7 +137,9 @@ void main() {
     });
 
     test('recent searches survive a new search screen', () async {
-      final local = await memoryStore({'recent_searches': ['cooking', 'travel']});
+      final local = await memoryStore({
+        'recent_searches': ['cooking', 'travel'],
+      });
       final c = discoverContainer(local, FakeRepo());
       addTearDown(c.dispose);
       expect(c.read(searchControllerProvider).recent, ['cooking', 'travel']);
