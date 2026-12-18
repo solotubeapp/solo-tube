@@ -36,6 +36,28 @@ APP_ENV=dev AUTH_DEV_BYPASS=true go run ./cmd/api
 curl -H 'Authorization: Bearer dev:me' localhost:8080/v1/feed/for_you
 ```
 
+## Pronunciation (tips + Kokoro audio)
+
+Every dictionary word has a Vietnamese pronunciation tip and four pre-generated clips
+(US `af_heart`, UK `bf_emma`, and both at Slow = 0.7x), made offline by `tools/tts` (Kokoro,
+Apache-2.0; no runtime TTS API). Tips (and IPA corrections) live in
+`data/pron_tips/<lang>.jsonl` (`lemma, tip, ipa_us?, ipa_uk?, source, version`).
+
+```sh
+# 1. render the clips (see tools/tts/README.md), 2. upload <audio root>/v1/ to the bucket:
+aws s3 sync --content-type audio/mpeg --cache-control "public, max-age=31536000, immutable" \
+  out/audio/v1 s3://<bucket>/audio/v1      # any S3-compatible store (R2, GCS interop, MinIO)
+# 3. write tips, IPA fixes and clip URLs into dictionary_entries
+AUDIO_BASE_URL=https://cdn.watchsolotube.com/audio \
+go run ./cmd/stctl import-pronunciation -tips data/pron_tips/vi.jsonl -manifest out/audio/v1/manifest.json
+```
+
+The API returns `audio_us`/`audio_uk` and the derived `audio_us_slow`/`audio_uk_slow`
+(`us.mp3` -> `us-slow.mp3`; omitted when there is no audio); `stctl export-static` includes
+them in `dict.<lang>.json`. Clip paths carry the render version (`v1/`), so re-rendering into
+`v2/` and re-importing never serves a stale cached clip. Words generated later by the LLM have
+no clips until the next render; the app then falls back to the device voice.
+
 ## Tests
 
 ```sh

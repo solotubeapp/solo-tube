@@ -8,6 +8,8 @@
 //	stctl import-transcript <video_id> <groq_verbose.json>
 //	stctl process <video_id>
 //	stctl status
+//	stctl export-static -out DIR [-lang vi]
+//	stctl import-pronunciation -tips FILE [-manifest FILE -base-url URL] [-lang vi] [-dry-run]
 package main
 
 import (
@@ -21,12 +23,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/app"
+	"github.com/solotubeapp/solo-tube/backend/internal/pron"
 	"github.com/solotubeapp/solo-tube/backend/internal/segment"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/stt"
@@ -65,6 +69,8 @@ func main() {
 		err = status(ctx, d)
 	case "export-static":
 		err = exportStatic(ctx, d, args)
+	case "import-pronunciation":
+		err = importPronunciation(ctx, d, args)
 	default:
 		usage()
 	}
@@ -74,7 +80,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL]")
 	os.Exit(2)
 }
 
@@ -348,4 +354,105 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+// importPronunciation loads the Claude-written pronunciation tips (and IPA corrections)
+// and the Kokoro audio manifest into dictionary_entries. Audio URLs are base-url + the
+// manifest path; the Slow clips are found by convention (us.mp3 -> us-slow.mp3).
+func importPronunciation(ctx context.Context, d *app.Deps, args []string) error {
+	fs := flag.NewFlagSet("import-pronunciation", flag.ExitOnError)
+	tipsPath := fs.String("tips", "", "tips file (backend/data/pron_tips/<lang>.jsonl)")
+	manifestPath := fs.String("manifest", "", "audio manifest.json from tools/tts (optional)")
+	base := fs.String("base-url", d.Cfg.AudioBaseURL, "public base URL of the audio root (default $AUDIO_BASE_URL)")
+	lang := fs.String("lang", "vi", "native language of the tips")
+	dry := fs.Bool("dry-run", false, "validate and report without writing")
+	_ = fs.Parse(args)
+	if *tipsPath == "" {
+		usage()
+	}
+	rows, report, err := pronunciationRows(*tipsPath, *manifestPath, *base)
+	if err != nil {
+		return err
+	}
+	fmt.Print(report)
+	if *dry {
+		fmt.Printf("dry run: %d entries would be updated\n", len(rows))
+		return nil
+	}
+	updated, missing, err := d.Store.ImportPronunciation(ctx, *lang, rows)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("updated %d %s dictionary entries\n", updated, *lang)
+	if len(missing) > 0 {
+		fmt.Printf("%d lemmas have no %s entry (skipped): %s\n", len(missing), *lang, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// pronunciationRows joins the tips and the manifest into store updates, plus a short
+// human-readable report of what is incomplete.
+func pronunciationRows(tipsPath, manifestPath, base string) ([]store.PronUpdate, string, error) {
+	f, err := os.Open(tipsPath)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	tips, err := pron.ReadTips(f)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w", tipsPath, err)
+	}
+	byLemma := map[string]*store.PronUpdate{}
+	var order []string
+	add := func(lemma string) *store.PronUpdate {
+		if u, ok := byLemma[lemma]; ok {
+			return u
+		}
+		u := &store.PronUpdate{Lemma: lemma}
+		byLemma[lemma] = u
+		order = append(order, lemma)
+		return u
+	}
+	for _, t := range tips {
+		u := add(t.Lemma)
+		u.Tip, u.IPAUS, u.IPAUK = t.Tip, t.IPAUS, t.IPAUK
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d tips\n", len(tips))
+	if manifestPath != "" {
+		if base == "" {
+			return nil, "", errors.New("-base-url (or AUDIO_BASE_URL) is required with -manifest")
+		}
+		mf, err := os.Open(manifestPath)
+		if err != nil {
+			return nil, "", err
+		}
+		defer mf.Close()
+		m, err := pron.ReadManifest(mf)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", manifestPath, err)
+		}
+		var incomplete []string
+		withAudio := 0
+		for lemma := range m.Entries {
+			us, uk, ok := m.Audio(base, lemma)
+			if !ok {
+				incomplete = append(incomplete, lemma)
+				continue
+			}
+			u := add(lemma)
+			u.AudioUS, u.AudioUK = us, uk
+			withAudio++
+		}
+		fmt.Fprintf(&b, "%d lemmas with audio (manifest %s, %d generator failures)\n", withAudio, m.Version, len(m.Failures))
+		if len(incomplete) > 0 {
+			slices.Sort(incomplete)
+			fmt.Fprintf(&b, "%d lemmas without all 4 clips (audio skipped): %s\n", len(incomplete), strings.Join(incomplete, ", "))
+		}
+	}
+	rows := make([]store.PronUpdate, 0, len(order))
+	for _, l := range order {
+		rows = append(rows, *byLemma[l])
+	}
+	return rows, b.String(), nil
 }
