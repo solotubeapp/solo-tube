@@ -69,7 +69,7 @@ void main() {
 
     await swipe(tester, -300); // grind: study again
     expect(counter(tester, 'Study again'), '1');
-    expect(find.text('2 of 3'), findsOneWidget);
+    expect(find.text('3 of 4'), findsOneWidget, reason: 'the counter moves on; grind comes back, one more card');
     expect(find.text('punctual'), findsOneWidget);
     expect(h.words.firstWhere((w) => w.key == 'grind').flashcard.state, CardState.relearning);
 
@@ -78,12 +78,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('grind'), findsOneWidget);
     expect(counter(tester, 'Study again'), '0');
+    expect(find.text('2 of 3'), findsOneWidget);
     expect(h.words.firstWhere((w) => w.key == 'grind').flashcard.state, CardState.review);
 
     await swipe(tester, -300); // grind: study again
     await swipe(tester, 300); // punctual: got it
     expect(find.text('grind'), findsOneWidget); // failed card came back in the same session
-    expect(find.text('3 of 3'), findsOneWidget);
+    expect(find.text('4 of 4'), findsOneWidget);
     await swipe(tester, 300);
 
     expect(find.text('Session complete'), findsOneWidget);

@@ -28,7 +28,8 @@ void main() {
     expect(find.text('4 days'), findsOneWidget); // best: Nov 20-23
     expect(find.text('5 of 18 days'), findsOneWidget);
     expect(find.text('December'), findsOneWidget);
-    expect(find.text('31'), findsOneWidget);
+    expect(find.text('21'), findsOneWidget, reason: 'rows up to the week with today');
+    expect(find.text('22'), findsNothing, reason: 'rows of only future days are left out');
     expect(cell('December 18, active, today'), findsOneWidget);
     expect(cell('December 17, active'), findsOneWidget);
     expect(cell('December 3'), findsOneWidget);
@@ -40,6 +41,34 @@ void main() {
     await pumpApp(tester, location: '/streak', now: DateTime(2026, 12, 19, 7), prefs: prefs);
     expect(tester.widget<Text>(find.byKey(const ValueKey('streak-count'))).data, '3');
     expect(find.text('Watch a video or review your words today to keep it going.'), findsOneWidget);
+  });
+
+  testWidgets('nothing hides under the bottom action on a short phone browser', (tester) async {
+    final late = {
+      'streak': jsonEncode({
+        'days': ['2026-12-29', '2026-12-30', '2026-12-31'],
+        'totals': {},
+        'pending': [],
+        'best': 0,
+      }),
+    };
+    await pumpApp(tester, location: '/streak', now: DateTime(2026, 12, 31, 21), prefs: late);
+    tester.view.physicalSize = const Size(393 * 3, 659 * 3);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('31'), 100, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    final day = tester.getRect(find.text('31'));
+    final button = tester.getRect(find.text('Share my streak'));
+    expect(day.bottom, lessThanOrEqualTo(button.top), reason: 'the action comes after the calendar, not over it');
+  });
+
+  testWidgets('no streak: no share button, a way to start one', (tester) async {
+    await pumpApp(tester, location: '/streak', now: now);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('streak-count'))).data, '0');
+    expect(find.text('Share my streak'), findsNothing);
+    await tester.tap(find.text('Watch a video'));
+    await tester.pumpAndSettle();
+    expect(find.text('route:home'), findsOneWidget);
   });
 
   test('share text', () {

@@ -206,6 +206,7 @@ class ProfileScreen extends ConsumerWidget {
     final cur = ref.read(profileProvider).level.round();
     final picked = await showModalBottomSheet<int>(
       context: context,
+      useRootNavigator: true, // over the tab bar
       builder: (ctx) {
         final p = ctx.pal;
         return Container(
@@ -242,6 +243,7 @@ class ProfileScreen extends ConsumerWidget {
     final cur = ref.read(flashcardFrontProvider);
     final picked = await showModalBottomSheet<FlashcardFront>(
       context: context,
+      useRootNavigator: true, // over the tab bar
       builder: (ctx) {
         final p = ctx.pal;
         return Container(

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/entitlements.dart';
+import '../../core/pos.dart';
 import '../../core/words.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
@@ -271,24 +272,6 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// "n.", "adj.", "phr. v." as in the design.
-String shortPos(String pos) {
-  final p = pos.trim().toLowerCase();
-  return switch (p) {
-    'noun' => 'n.',
-    'verb' => 'v.',
-    'adjective' => 'adj.',
-    'adverb' => 'adv.',
-    'phrasal verb' => 'phr. v.',
-    'preposition' => 'prep.',
-    'conjunction' => 'conj.',
-    'pronoun' => 'pron.',
-    'interjection' => 'interj.',
-    'determiner' => 'det.',
-    _ => p,
-  };
-}
-
 /// Meaning colour: gold on dark, a darker gold that reads on light backgrounds.
 Color meaningColor(BuildContext context) => context.pal.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00);
 
@@ -449,7 +432,7 @@ class _WordRow extends ConsumerWidget {
       ..showSnackBar(
         SnackBar(
           content: Text('Removed “${removed.entry.lemma}”'),
-          action: SnackBarAction(label: 'Undo', onPressed: () => notifier.restore(removed)),
+          action: SnackBarAction(label: 'Undo', textColor: StColors.green, onPressed: () => notifier.restore(removed)),
         ),
       );
   }

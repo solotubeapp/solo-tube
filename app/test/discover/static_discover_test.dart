@@ -11,21 +11,29 @@ import 'fakes.dart';
 const cityId = 'UCcitycitycitycitycityci';
 const foodId = 'UCfoodfoodfoodfoodfoodfo';
 
-Map<String, Object?> video(String id, String title, String channelId, String channelTitle,
-        {String description = '', double level = 5, String published = '2026-12-01T10:00:00Z', double popularity = 0.5, List<int> topics = const [1]}) =>
-    {
-      'id': id,
-      'title': title,
-      'thumbnail_url': '',
-      'duration_sec': 420,
-      'published_at': published,
-      'level': level,
-      'topic_ids': topics,
-      'topic_weights': {for (final t in topics) '$t': 1.0},
-      'popularity': popularity,
-      'description': description,
-      'channel': {'id': channelId, 'title': channelTitle, 'thumbnail_url': ''},
-    };
+Map<String, Object?> video(
+  String id,
+  String title,
+  String channelId,
+  String channelTitle, {
+  String description = '',
+  double level = 5,
+  String published = '2026-12-01T10:00:00Z',
+  double popularity = 0.5,
+  List<int> topics = const [1],
+}) => {
+  'id': id,
+  'title': title,
+  'thumbnail_url': '',
+  'duration_sec': 420,
+  'published_at': published,
+  'level': level,
+  'topic_ids': topics,
+  'topic_weights': {for (final t in topics) '$t': 1.0},
+  'popularity': popularity,
+  'description': description,
+  'channel': {'id': channelId, 'title': channelTitle, 'thumbnail_url': ''},
+};
 
 final catalog = {
   'videos': [
@@ -58,9 +66,13 @@ class _Snapshot implements HttpClientAdapter {
     final m = RegExp(r'/subs/(\w+)\.\w+\.json$').firstMatch(path);
     if (m != null) data = subs[m.group(1)];
     if (data == null) return ResponseBody.fromString('not found', 404);
-    return ResponseBody.fromString(jsonEncode(data), 200, headers: {
-      Headers.contentTypeHeader: ['application/json'],
-    });
+    return ResponseBody.fromString(
+      jsonEncode(data),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
   }
 
   @override
@@ -69,7 +81,7 @@ class _Snapshot implements HttpClientAdapter {
 
 Future<StaticRepository> repo([Map<String, Object> prefs = const {}]) async {
   final local = await memoryStore({'level': 5.0, ...prefs});
-  return StaticRepository(local, dio: Dio()..httpClientAdapter = _Snapshot(), base: 'http://snapshot');
+  return StaticRepository(local, dio: Dio()..httpClientAdapter = _Snapshot(), base: 'http://snapshot', now: () => DateTime.utc(2026, 12, 18, 12));
 }
 
 void main() {
@@ -81,9 +93,12 @@ void main() {
       expect((await r.search('cafe')).videos.single.id, 'city0000004');
     });
 
-    test('subtitles widen recall', () async {
+    test('subtitles widen recall, and such results are marked as said in the video', () async {
       final r = await repo();
-      expect((await r.search('shinkansen')).videos.single.id, 'city0000003');
+      final res = await r.search('shinkansen');
+      expect(res.videos.single.id, 'city0000003');
+      expect(res.spokenMatches, {'city0000003'});
+      expect((await r.search('hanoi')).spokenMatches, isEmpty, reason: 'title and description matches are not marked');
     });
 
     test('all words first, then any word', () async {
@@ -98,7 +113,9 @@ void main() {
     });
 
     test('channels: matched by name, with follow state', () async {
-      final r = await repo({'follows': [foodId]});
+      final r = await repo({
+        'follows': [foodId],
+      });
       final res = await r.search('food', filter: SearchFilter.channels);
       expect(res.videos, isEmpty);
       final c = res.channels.single;
@@ -151,16 +168,42 @@ void main() {
 
   group('static inbox', () {
     test('derived from followed channels: newest first, at most 3 per channel', () async {
-      final r = await repo({'follows': [cityId, foodId]});
+      final r = await repo({
+        'follows': [cityId, foodId],
+      });
       final page = await r.notifications();
       final ids = [for (final i in page.items) i.video!.id];
       expect(ids, ['city0000001', 'food0000001', 'city0000002', 'city0000003', 'food0000002']);
       expect(page.unreadCount, 5);
     });
 
+    test('old videos are not news: one per channel, already read', () async {
+      final r = await repo({
+        'follows': [cityId, foodId],
+      });
+      // A month later the snapshot's videos are all old.
+      final later = StaticRepository(
+        await memoryStore({
+          'level': 5.0,
+          'follows': [cityId, foodId],
+        }),
+        dio: Dio()..httpClientAdapter = _Snapshot(),
+        base: 'http://snapshot',
+        now: () => DateTime.utc(2027, 3, 1),
+      );
+      final page = await later.notifications();
+      expect([for (final i in page.items) i.video!.id], ['city0000001', 'food0000001']);
+      expect(page.items.every((i) => i.read), isTrue);
+      expect(page.unreadCount, 0);
+      expect(await later.unreadNotifications(), 0);
+      expect((await r.notifications()).unreadCount, 5);
+    });
+
     test('nothing without follows; read state is remembered', () async {
       expect((await (await repo()).notifications()).items, isEmpty);
-      final r = await repo({'follows': [foodId]});
+      final r = await repo({
+        'follows': [foodId],
+      });
       final first = (await r.notifications()).items.first;
       await r.markNotificationsRead(ids: [first.id]);
       expect(await r.unreadNotifications(), 1);

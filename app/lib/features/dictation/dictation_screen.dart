@@ -8,6 +8,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../core/entitlements.dart';
 import '../../core/events.dart';
+import '../../core/pos.dart';
 import '../../core/providers.dart';
 import '../../core/words.dart';
 import '../../models/models.dart';
@@ -20,6 +21,7 @@ import 'dictation_controller.dart';
 import 'dictation_hooks.dart';
 import 'dictation_items.dart';
 import 'limit_sheet.dart';
+import '../../widgets/sheets.dart';
 
 /// Opens dictation (all sentences, or one video's), or the "come back tomorrow"
 /// sheet over the current screen when today's Free sentences are used up. Entry
@@ -43,10 +45,8 @@ Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef
   final saved = ref.read(savedWordsProvider).length;
   final due = ref.read(dueWordsCountProvider);
   ref.read(eventsProvider).log('limit_shown', props: {'feature': 'dictation'});
-  return showModalBottomSheet<DictationLimitChoice>(
+  return showAppSheet<DictationLimitChoice>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (ctx) => FreeLimitSheet(
       icon: Icons.headphones_rounded,
@@ -106,6 +106,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   late final SegmentAudio _audio;
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _scroll = ScrollController();
   int _index = 0;
   String? _preparedKey;
   DictationResult? _result;
@@ -133,6 +134,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   void dispose() {
     _input.dispose();
     _focus.dispose();
+    _scroll.dispose();
     _audio.dispose();
     super.dispose();
   }
@@ -142,8 +144,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   Future<void> _limitThenMaybeLeave() async {
     _focus.unfocus();
     final choice = await showDictationLimit(context, ref);
-    // "Come back tomorrow" or dismissed with nothing left today: leave dictation.
-    if (mounted && choice != DictationLimitChoice.review && choice != DictationLimitChoice.premium && _result == null) _close();
+    if (!mounted) return;
+    // "Come back tomorrow" leaves dictation. Dismissing the sheet leaves too, unless
+    // a checked sentence is still on screen to read.
+    if (choice == DictationLimitChoice.tomorrow || (choice == null && _result == null)) _close();
   }
 
   void _prepare(DictationItem item) {
@@ -158,12 +162,25 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     _focus.unfocus();
     unawaited(_audio.stop());
     r.score >= 0.8 ? HapticFeedback.mediumImpact() : HapticFeedback.lightImpact();
+    final missed = _lookupMissed(r);
     setState(() {
       _result = r;
-      _missed = _lookupMissed(r);
+      _missed = missed;
     });
+    // Bring the feedback into view, and the missed-word card once it has loaded,
+    // so nothing stays hidden under the pinned Next button.
+    _revealResult();
+    unawaited(missed.then((_) => _revealResult()));
     final counted = await ref.read(dictationQuotaProvider.notifier).complete(item, r);
     if (counted && mounted) onDictationSentenceDone(ref, item, r);
+  }
+
+  void _revealResult() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _result == null) return;
+      final end = _scroll.position.maxScrollExtent;
+      if (end > _scroll.offset) _scroll.animateTo(end, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    });
   }
 
   static const _skipWords = {
@@ -261,24 +278,26 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
                     tooltip: 'End dictation',
                   ),
                   const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      'Dictation',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
-                    ),
+                  Text(
+                    'Dictation',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
                   ),
-                  if (quota.counterText != null)
-                    Flexible(
-                      child: GestureDetector(
-                        onTap: () => showDictationLimit(context, ref),
-                        child: Text(
-                          quota.counterText!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
-                        ),
-                      ),
-                    ),
+                  const SizedBox(width: 12),
+                  // The counter takes the rest of the row and wraps rather than cut off.
+                  Expanded(
+                    child: quota.counterText == null
+                        ? const SizedBox.shrink()
+                        : GestureDetector(
+                            onTap: () => showDictationLimit(context, ref),
+                            child: Text(
+                              quota.counterText!,
+                              key: const ValueKey('dictation-counter'),
+                              textAlign: TextAlign.end,
+                              maxLines: 2,
+                              style: TextStyle(fontSize: 12, height: 1.3, fontWeight: FontWeight.w600, color: p.text),
+                            ),
+                          ),
+                  ),
                 ],
               ),
             ),
@@ -331,6 +350,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
       children: [
         Expanded(
           child: SingleChildScrollView(
+            controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
@@ -720,7 +740,7 @@ class _MissedWordCard extends ConsumerWidget {
                             ),
                             if (e.pos.isNotEmpty)
                               TextSpan(
-                                text: '  ${_abbr(e.pos)}',
+                                text: '  ${shortPos(e.pos)}',
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.muted),
                               ),
                           ],
@@ -765,12 +785,4 @@ class _MissedWordCard extends ConsumerWidget {
       },
     );
   }
-
-  static String _abbr(String pos) => switch (pos.toLowerCase()) {
-    'noun' => 'n.',
-    'verb' => 'v.',
-    'adjective' => 'adj.',
-    'adverb' => 'adv.',
-    _ => pos,
-  };
 }

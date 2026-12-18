@@ -1,16 +1,29 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
-import 'player_session.dart';
+import 'subtitle_band.dart' show tokenize;
+
+/// What the transcript needs from the player: the lines, the one playing, and a
+/// way to jump to a line ([PlayerSession] in the app).
+abstract interface class TranscriptSource implements Listenable {
+  List<Cue> get cues;
+
+  /// Index into [cues] of the line playing (-1 before the first).
+  int get index;
+
+  Future<void> replaySentence(int i);
+}
 
 /// Full bilingual transcript; the current line is highlighted and kept in view.
-/// Tap a line to jump there.
+/// Tap a line to jump there, or a word of it to look the word up.
 class TranscriptPanel extends StatefulWidget {
   const TranscriptPanel({super.key, required this.session, required this.prefs, required this.onClose, required this.onWord});
-  final PlayerSession session;
+  final TranscriptSource session;
   final PlayerPrefs prefs;
   final VoidCallback onClose;
 
@@ -24,10 +37,11 @@ class TranscriptPanel extends StatefulWidget {
 
 class _TranscriptPanelState extends State<TranscriptPanel> {
   final _keys = <int, GlobalKey>{};
+  final _scroll = ScrollController();
   int _shown = -2;
   bool _userScrolling = false;
 
-  PlayerSession get s => widget.session;
+  TranscriptSource get s => widget.session;
 
   @override
   void initState() {
@@ -39,6 +53,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   @override
   void dispose() {
     s.removeListener(_follow);
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -46,9 +61,22 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     if (!mounted || s.index == _shown || _userScrolling) return;
     _shown = s.index;
     setState(() {});
-    final ctx = _keys[s.index]?.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(ctx, alignment: 0.3, duration: jump ? Duration.zero : const Duration(milliseconds: 250), curve: Curves.easeOut);
+    final line = _keys[s.index]?.currentContext?.findRenderObject();
+    if (line != null) _reveal(line, jump: jump);
+  }
+
+  /// Scrolls the transcript (only the transcript: not the player page around it,
+  /// which would slide the title and controls under the video) so [line] sits
+  /// 30% down the list.
+  void _reveal(RenderObject line, {required bool jump}) {
+    final viewport = RenderAbstractViewport.maybeOf(line);
+    if (viewport == null || !_scroll.hasClients || !line.attached) return;
+    final pos = _scroll.position;
+    final target = viewport.getOffsetToReveal(line, 0.3).offset.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if (jump) {
+      _scroll.jumpTo(target);
+    } else {
+      _scroll.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
   }
 
@@ -70,7 +98,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 const Expanded(
                   child: Text('Transcript', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                 ),
-                Text('Tap a line to jump', style: TextStyle(fontSize: 12, color: p.muted)),
+                Text('Tap a word or a line', style: TextStyle(fontSize: 12, color: p.muted)),
                 const SizedBox(width: 12),
                 OutlinedButton.icon(
                   onPressed: widget.onClose,
@@ -100,6 +128,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 return false;
               },
               child: SingleChildScrollView(
+                controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
                 child: Column(children: [for (var i = 0; i < cues.length; i++) _line(i, p)]),
               ),
@@ -142,9 +171,10 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (widget.prefs.showEn)
-                    Text(
-                      c.en,
+                    _TappableLine(
+                      text: c.en,
                       style: TextStyle(fontSize: 14, height: 1.4, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? p.text : p.text2),
+                      onWord: (word) => widget.onWord(word, c.en, i),
                     ),
                   if (widget.prefs.showNative && c.tr.isNotEmpty) ...[
                     const SizedBox(height: 2),
@@ -165,6 +195,63 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A transcript line whose words can be tapped (the word sheet opens for that
+/// word and line); a tap between words falls through to the line (jump there).
+class _TappableLine extends StatefulWidget {
+  const _TappableLine({required this.text, required this.style, required this.onWord});
+  final String text;
+  final TextStyle style;
+  final ValueChanged<String> onWord;
+
+  @override
+  State<_TappableLine> createState() => _TappableLineState();
+}
+
+class _TappableLineState extends State<_TappableLine> {
+  final _recognizers = <TapGestureRecognizer>[];
+
+  void _clear() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  TapGestureRecognizer _tap(String word) {
+    final r = TapGestureRecognizer()..onTap = () => widget.onWord(word);
+    _recognizers.add(r);
+    return r;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clear();
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final t in tokenize(widget.text)) ...[
+            if (t.start > 0) const TextSpan(text: ' '),
+            if (t.word.isEmpty)
+              TextSpan(text: t.text)
+            else ...[
+              if (t.text.indexOf(t.word) > 0) TextSpan(text: t.text.substring(0, t.text.indexOf(t.word))),
+              TextSpan(text: t.word, recognizer: _tap(t.word), mouseCursor: SystemMouseCursors.click),
+              if (t.text.indexOf(t.word) + t.word.length < t.text.length) TextSpan(text: t.text.substring(t.text.indexOf(t.word) + t.word.length)),
+            ],
+          ],
+        ],
+      ),
+      style: widget.style,
     );
   }
 }

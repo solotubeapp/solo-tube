@@ -111,23 +111,24 @@ class _ChannelRow extends ConsumerWidget {
                 children: [
                   Text(
                     channel.title,
-                    maxLines: 1,
+                    maxLines: 2, // long names wrap once before they are cut
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontSize: 15, height: 1.3, fontWeight: FontWeight.w600),
                   ),
                   if (meta.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
                       meta,
                       maxLines: 2,
-                      style: TextStyle(fontSize: 12, color: p.muted),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, height: 1.35, color: p.muted),
                     ),
                   ],
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            if (following) ...[MuteBellButton(channel: channel.ref, muted: channel.muted), const SizedBox(width: 8)],
+            if (following) ...[MuteBellButton(channel: channel.ref, muted: channel.muted, size: 36), const SizedBox(width: 6)],
             FollowPill(channelId: channel.id, title: channel.title, following: true),
           ],
         ),

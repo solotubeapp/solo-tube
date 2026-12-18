@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheets.dart';
 
 /// "Sign in to keep your words": shown the first time a guest saves something.
 /// Returns without blocking: guests can always continue.
@@ -16,9 +17,8 @@ Future<void> showGuestPrompt(BuildContext context, WidgetRef ref) async {
   if (local.settings['guest_prompt_shown'] == true) return;
   await local.mergeSettings({'guest_prompt_shown': true});
   if (!context.mounted) return;
-  await showModalBottomSheet<void>(
+  await showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (ctx) {
       final p = ctx.pal;
       return Container(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -56,11 +58,26 @@ class FollowController extends Notifier<FollowState> {
     }
     ref.invalidate(feedProvider(FeedTab.following));
     ref.invalidate(followedChannelsProvider);
-    final title = _titleFor == channelId ? _title : null;
+    // The inbox and the bell badge depend on what is followed.
+    unawaited(ref.read(unreadCountProvider.notifier).refresh());
+    final known = _titleFor == channelId ? _title : null;
     _titleFor = _title = null;
     final o = open;
     if (!follow || o == null) return;
-    await ref.read(notifPermissionFlowProvider).onFollowed((loc) => o(title == null ? loc : '$loc?channel=${Uri.encodeQueryComponent(title)}'));
+    await ref.read(notifPermissionFlowProvider).onFollowed((loc) async {
+      // Follows from the player or a clip don't pass the name: look it up so the
+      // sample alert shows the channel just followed.
+      final title = known ?? await _channelTitle(channelId);
+      o(title == null || title.isEmpty ? loc : '$loc?channel=${Uri.encodeQueryComponent(title)}');
+    });
+  }
+
+  Future<String?> _channelTitle(String channelId) async {
+    try {
+      return (await ref.read(repositoryProvider).channel(channelId).timeout(const Duration(seconds: 3))).title;
+    } catch (_) {
+      return null; // the screen falls back to a sample channel
+    }
   }
 
   /// Mutes or unmutes push alerts for a followed channel.

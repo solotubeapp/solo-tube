@@ -85,13 +85,17 @@ extension SearchFilterX on SearchFilter {
 }
 
 class SearchResult {
-  const SearchResult({this.videos = const [], this.channels = const [], this.nextCursor, this.matchedAnyWord = false});
+  const SearchResult({this.videos = const [], this.channels = const [], this.nextCursor, this.matchedAnyWord = false, this.spokenMatches = const {}});
   final List<VideoCard> videos;
   final List<ChannelSummary> channels;
   final String? nextCursor;
 
   /// No video had every word, so results match some of them.
   final bool matchedAnyWord;
+
+  /// Ids of videos found only through what is said in them (their subtitles), not
+  /// their title, channel or description: the results say so.
+  final Set<String> spokenMatches;
 
   bool get isEmpty => videos.isEmpty && channels.isEmpty;
 }

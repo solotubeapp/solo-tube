@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../auth/auth_service.dart';
+import '../../core/onboarding_gate.dart';
 import '../../core/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
@@ -21,7 +22,7 @@ Future<void> afterSignIn(BuildContext context, WidgetRef ref) async {
   }
   if (!context.mounted) return;
   if (ref.read(profileProvider).onboarded) {
-    context.go('/home');
+    context.go(ref.read(onboardingGateProvider).takePending());
   } else {
     context.go('/onboarding/language');
   }
@@ -79,7 +80,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     if (!mounted) return;
     // Opened from a screen (Profile, a save prompt): go back there.
     if (ref.read(profileProvider).onboarded && context.canPop()) return context.pop();
-    context.go(ref.read(profileProvider).onboarded ? '/home' : '/onboarding/language');
+    context.go(ref.read(profileProvider).onboarded ? ref.read(onboardingGateProvider).takePending() : '/onboarding/language');
   }
 
   @override

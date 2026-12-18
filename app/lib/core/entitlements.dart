@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/colors.dart';
+import '../widgets/common.dart';
+import '../widgets/sheets.dart';
 import 'providers.dart';
 
 /// Free plan limits (plan doc, "Free/Premium"). The server enforces the ones that
@@ -42,24 +45,39 @@ final entitlementProvider = NotifierProvider<EntitlementNotifier, Entitlement>(E
 /// Opens the upgrade screen for a Premium-only feature. Wave 3 replaces the body
 /// with the real Premium paywall (route /premium); every caller stays the same.
 Future<void> showPremium(BuildContext context, {required String feature}) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+    builder: (context) {
+      final p = context.pal;
+      return SheetSurface(
+        key: const ValueKey('premium-sheet'),
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Solo Tube Premium', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                width: 56,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
+                child: const Icon(Icons.workspace_premium_outlined, color: StColors.gold, size: 28),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Solo Tube Premium',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.text),
+            ),
             const SizedBox(height: 8),
-            Text('$feature is part of Premium. Plans open in the next update.', style: const TextStyle(fontSize: 15, height: 1.4)),
-            const SizedBox(height: 20),
-            FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK')),
+            Text('$feature is part of Premium. Plans open in the next update.', style: TextStyle(fontSize: 15, height: 1.45, color: p.muted)),
+            const SizedBox(height: 22),
+            PrimaryButton(label: 'OK', height: 52, onPressed: () => Navigator.of(context).pop()),
           ],
         ),
-      ),
-    ),
+      );
+    },
   );
 }

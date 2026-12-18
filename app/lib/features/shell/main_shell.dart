@@ -22,7 +22,7 @@ class MainShell extends ConsumerWidget {
         child: Semantics(
           selected: on,
           button: true,
-          label: badge > 0 ? '$label, $badge words due' : label,
+          label: badge > 0 ? '$label, $badge ${badge == 1 ? 'word' : 'words'} due' : label,
           excludeSemantics: true,
           child: InkResponse(
             onTap: () {

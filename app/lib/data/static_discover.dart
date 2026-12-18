@@ -7,6 +7,10 @@ mixin _StaticDiscover {
   Future<dynamic> _json(String path);
   Future<List<_Video>> _videos();
   VideoCard _withProgress(VideoCard c);
+  DateTime Function() get _now;
+
+  /// How recent a video must be to come as a new (unread) alert in the preview.
+  static const _newFor = Duration(days: 30);
 
   /// English words of each video's subtitles, loaded once in the background.
   final Map<String, WordSet> _transcripts = {};
@@ -94,6 +98,13 @@ mixin _StaticDiscover {
       return sum / words.length;
     }
 
+    // Found only through the subtitles: nothing in the title, channel or description.
+    bool spokenOnly(_Video v) {
+      if (words.isEmpty) return false;
+      final text = [WordSet(v.card.title), WordSet(v.card.channel.title), WordSet(v.description)];
+      return !words.any((w) => text.any((set) => set.hasPrefix(w)));
+    }
+
     // Rank videos (every word first, then any word).
     var matchAny = false;
     List<(_Video, double)> scoreAll({required bool every}) => [
@@ -117,7 +128,15 @@ mixin _StaticDiscover {
       }).toList()..sort((a, b) => b.videoCount.compareTo(a.videoCount));
       if (filter == SearchFilter.all) channels = channels.take(3).toList();
     }
-    return SearchResult(videos: [for (final h in hits) _withProgress(h.$1.card)], channels: channels, matchedAnyWord: matchAny);
+    return SearchResult(
+      videos: [for (final h in hits) _withProgress(h.$1.card)],
+      channels: channels,
+      matchedAnyWord: matchAny,
+      spokenMatches: {
+        for (final h in hits)
+          if (spokenOnly(h.$1)) h.$1.card.id,
+      },
+    );
   }
 
   Future<List<SearchSuggestion>> suggest(String query) async {
@@ -174,19 +193,24 @@ mixin _StaticDiscover {
     if (follows.isEmpty) return const [];
     final read = _local.readNotifications;
     final perChannel = <String, int>{};
+    // The snapshot has no "posted after you followed": recent videos stand in for
+    // new ones. Older videos are not news: a channel without recent videos shows
+    // only its latest, already read.
+    final cutoff = _now().subtract(_newFor);
     final list = (await _videos()).where((v) => follows.contains(v.card.channel.id)).toList()
       ..sort((a, b) => (b.card.publishedAt ?? DateTime(0)).compareTo(a.card.publishedAt ?? DateTime(0)));
     final out = <InboxItem>[];
     for (final v in list) {
       final n = perChannel[v.card.channel.id] = (perChannel[v.card.channel.id] ?? 0) + 1;
-      if (n > 3) continue;
+      final recent = v.card.publishedAt?.isAfter(cutoff) ?? false;
+      if (n > 3 || (!recent && n > 1)) continue;
       final id = 'n_${v.card.id}';
       out.add(
         InboxItem(
           id: id,
           kind: 'new_video',
-          createdAt: v.card.publishedAt ?? DateTime.now(),
-          read: read.contains(id),
+          createdAt: v.card.publishedAt ?? _now(),
+          read: !recent || read.contains(id),
           channel: v.card.channel,
           video: _withProgress(v.card),
         ),

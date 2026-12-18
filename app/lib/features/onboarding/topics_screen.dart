@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/onboarding_gate.dart';
 import '../../core/providers.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/nav.dart';
 
 const topicIcons = <int, IconData>{
   1: Icons.work_outline_rounded,
@@ -40,11 +42,12 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
     await n.setTopics(_picked.toList()..sort());
     if (widget.editing) {
       await n.syncToServer();
-      if (mounted) context.pop();
+      if (mounted) popOrGo(context, '/profile');
       return;
     }
     await n.completeOnboarding();
-    if (mounted) context.go('/home');
+    // Home, or the link that was opened before onboarding.
+    if (mounted) context.go(ref.read(onboardingGateProvider).takePending());
   }
 
   @override
@@ -63,7 +66,11 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                   alignment: Alignment.centerLeft,
                   child: Transform.translate(
                     offset: const Offset(-10, 0),
-                    child: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20), tooltip: 'Back'),
+                    child: IconButton(
+                      onPressed: () => popOrGo(context, '/profile'),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                      tooltip: 'Back',
+                    ),
                   ),
                 )
               else

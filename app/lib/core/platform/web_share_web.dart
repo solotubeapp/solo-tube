@@ -10,13 +10,10 @@ Future<bool> webShare({required String title, required String text, required Str
   try {
     final nav = web.window.navigator;
     if (!(nav as JSObject).has('share')) return false;
-    await nav.share(web.ShareData(title: title, text: text, url: url)).toDart;
+    await nav.share(url.isEmpty ? web.ShareData(title: title, text: text) : web.ShareData(title: title, text: text, url: url)).toDart;
     return true;
   } catch (e) {
     // AbortError: the learner closed the sheet. Anything else: fall back to copying.
     return e.toString().contains('AbortError');
   }
 }
-
-/// The page's own address.
-Uri? pageUri() => Uri.base;

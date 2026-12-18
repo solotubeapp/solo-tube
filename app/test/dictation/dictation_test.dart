@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'package:solo_tube/features/dictation/dictation_screen.dart';
 import 'package:solo_tube/models/models.dart';
 
 import '../support/dictation_fakes.dart';
+import '../support/harness.dart' show loadFonts;
 
 Cue cue(int i, double s, double e, String en, [String tr = '']) => Cue(index: i, start: s, end: e, en: en, tr: tr);
 
@@ -163,7 +165,7 @@ void main() {
     late FakeRepo repo;
     late FakeAudio audio;
 
-    Future<void> pumpScreen(WidgetTester tester, {int serverUsed = 0, String? videoId, List<Cue>? cues}) async {
+    Future<void> pumpScreen(WidgetTester tester, {int serverUsed = 0, String? videoId, List<Cue>? cues, bool routed = false}) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -178,6 +180,7 @@ void main() {
           repo: repo,
           overrides: [segmentAudioFactoryProvider.overrideWithValue(() => audio), dictationClockProvider.overrideWithValue(() => DateTime(2026, 12, 18, 9))],
           child: DictationScreen(videoId: videoId),
+          routed: routed,
         ),
       );
       await tester.pumpAndSettle();
@@ -245,7 +248,7 @@ void main() {
     });
 
     testWidgets('Free: counter at 1 left, limit sheet after the 5th sentence', (tester) async {
-      await pumpScreen(tester, serverUsed: 3);
+      await pumpScreen(tester, serverUsed: 3, routed: true);
       expect(find.text('2 free sentences left today'), findsNothing);
       final items = sentencesFromCues('vid00000001', '', videoCues());
       String current() => audio.log.lastWhere((l) => l.startsWith('prepare ')).substring('prepare '.length);
@@ -266,8 +269,27 @@ void main() {
       expect(find.text('Come back tomorrow'), findsOneWidget);
       await tester.tap(find.text('Come back tomorrow'));
       await tester.pumpAndSettle();
-      // Still on the finished sentence: nothing more to type.
-      expect(find.byKey(const ValueKey('dictation-input')), findsNothing);
+      // "Come back tomorrow" closes dictation (opened from a link: back to Words).
+      expect(find.text('route:words'), findsOneWidget);
+    });
+
+    testWidgets('the counter is never cut off, and dismissing the limit sheet keeps the checked sentence', (tester) async {
+      await tester.runAsync(loadFonts);
+      await pumpScreen(tester, serverUsed: 4, routed: true);
+      final items = sentencesFromCues('vid00000001', '', videoCues());
+      String current() => audio.log.lastWhere((l) => l.startsWith('prepare ')).substring('prepare '.length);
+      await answer(tester, items.firstWhere((i) => i.key == current()).en);
+      final counter = find.byKey(const ValueKey('dictation-counter'));
+      expect(tester.widget<Text>(counter).data, 'No free sentences left today');
+      expect(tester.renderObject<RenderParagraph>(find.descendant(of: counter, matching: find.byType(RichText))).didExceedMaxLines, isFalse);
+
+      await tester.tap(find.text('Next sentence'));
+      await tester.pumpAndSettle();
+      expect(find.text('Come back tomorrow'), findsOneWidget);
+      await tester.tapAt(const Offset(195, 40)); // the barrier above the sheet
+      await tester.pumpAndSettle();
+      expect(find.text('route:words'), findsNothing);
+      expect(find.byKey(const ValueKey('dictation-result')), findsOneWidget);
     });
 
     testWidgets('opening with nothing left shows the limit sheet', (tester) async {

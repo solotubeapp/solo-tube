@@ -23,7 +23,10 @@ part 'static_discover.dart';
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.
 class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloRepository {
-  StaticRepository(this._local, {Dio? dio, String? base, this.onWatched}) : _dio = dio ?? Dio(), _base = base ?? AppConfig.staticBase;
+  StaticRepository(this._local, {Dio? dio, String? base, this.onWatched, DateTime Function()? now})
+    : _dio = dio ?? Dio(),
+      _base = base ?? AppConfig.staticBase,
+      _now = now ?? DateTime.now;
 
   @override
   final LocalStore _local;
@@ -32,6 +35,9 @@ class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloR
   final void Function(double seconds)? onWatched;
   final Dio _dio;
   final String _base;
+
+  @override
+  final DateTime Function() _now;
 
   Future<List<_Video>>? _catalog;
   Future<Map<String, dynamic>>? _dict;

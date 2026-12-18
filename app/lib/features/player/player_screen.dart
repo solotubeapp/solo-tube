@@ -18,6 +18,7 @@ import '../translate/word_sheet.dart';
 import 'player_session.dart';
 import 'subtitle_band.dart';
 import 'transcript.dart';
+import '../../widgets/sheets.dart';
 
 class PlayerScreen extends ConsumerStatefulWidget {
   const PlayerScreen({super.key, required this.videoId, this.startAt = 0});
@@ -114,20 +115,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           ),
         ),
         transitionBuilder: (c, a, _, child) => SlideTransition(
-          position: Tween(
-            begin: const Offset(1, 0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
           child: child,
         ),
       );
     } else {
-      await showModalBottomSheet<void>(
-        context: ctx,
-        isScrollControlled: true,
-        barrierColor: Colors.black.withValues(alpha: 0.55),
-        builder: sheet,
-      );
+      await showAppSheet<void>(context: ctx, barrierColor: Colors.black.withValues(alpha: 0.55), builder: sheet);
     }
     if (!mounted) return;
     setState(() => _lookupWord = null);
@@ -146,17 +139,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _following = !next);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
     }
   }
 
   Future<void> _pickSpeed() async {
     const rates = [0.5, 0.75, 1.0, 1.25];
-    final r = await showModalBottomSheet<double>(
+    final r = await showAppSheet<double>(
       context: context,
-      isScrollControlled: true, // size to content: every speed fits above the home bar
-      useSafeArea: true,
       builder: (ctx) => _SheetFrame(
         title: 'Playback speed',
         child: Column(
@@ -243,12 +233,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             child: Stack(
               children: [
                 Center(child: player),
-                if (!fs)
-                  Positioned(
-                    left: 8,
-                    top: 8,
-                    child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home')),
-                  ),
+                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
                 // Portrait web fullscreen: iPhone browsers can't rotate or go fullscreen
                 // for a page, so the video stays full-width, subtitles sit below it and
                 // turning the phone sideways switches to the landscape layout.
@@ -318,10 +303,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 style: TextStyle(color: StColors.muted, fontSize: 13),
               )
             : s.subtitlesMissing
-            ? const Text(
-                'Subtitles for this video are being prepared.',
-                style: TextStyle(color: StColors.muted, fontSize: 13),
-              )
+            ? const Text('Subtitles for this video are being prepared.', style: TextStyle(color: StColors.muted, fontSize: 13))
             : cue == null
             ? const SizedBox.shrink()
             : BilingualLine(
@@ -348,10 +330,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              d.card.title,
-                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35),
-                            ),
+                            Text(d.card.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.35)),
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -361,10 +340,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        d.card.channel.title,
-                                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                                      ),
+                                      Text(d.card.channel.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                                       ValueListenableBuilder<double>(
                                         valueListenable: s.positionListenable,
                                         builder: (context, pos, _) => Text(
@@ -443,8 +419,7 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
       aspectRatio: 16 / 9,
       backgroundColor: StColors.black,
       enableFullScreenOnVerticalDrag: false,
-      controlsBuilder: (ctx, isFullscreen) =>
-          _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
+      controlsBuilder: (ctx, isFullscreen) => _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
     );
     return builder(context, player);
   }
@@ -561,19 +536,13 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
                       duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(
-                        ignoring: !showControls,
-                        child: fullscreen ? _fullscreenControls(prefs) : _portraitControls(),
-                      ),
+                      child: IgnorePointer(ignoring: !showControls, child: fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
                     ),
                     if (_flash != null)
                       Center(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.6),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
+                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(999)),
                           child: Text(
                             _flash!,
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
@@ -634,8 +603,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                 _SubToggle(
                   label: 'VI',
                   on: prefs.showNative,
-                  onTap: () =>
-                      ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
+                  onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
                 ),
               ],
             ),
@@ -644,12 +612,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _RoundIcon(
-                  icon: Icons.skip_previous_rounded,
-                  label: 'Previous sentence',
-                  onTap: s.previousSentence,
-                  size: 52,
-                ),
+                _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: 52),
                 const SizedBox(width: 64),
                 _PlayPause(session: s, size: 64),
                 const SizedBox(width: 64),
@@ -786,10 +749,7 @@ class _ProgressBarState extends State<_ProgressBar> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: widget.session.positionListenable,
-      builder: (context, pos, _) => _bar(pos),
-    );
+    return ValueListenableBuilder<double>(valueListenable: widget.session.positionListenable, builder: (context, pos, _) => _bar(pos));
   }
 
   Widget _bar(double pos) {
@@ -882,14 +842,7 @@ class _ControlsRow extends ConsumerWidget {
           onTap: () => n.update(prefs.copyWith(showNative: !prefs.showNative)),
         ),
         const SizedBox(width: 5),
-        _Chip(
-          icon: Icons.repeat_one_rounded,
-          label: 'Loop this sentence',
-          toggle: true,
-          on: s.rules.loop,
-          square: true,
-          onTap: () => s.setLoop(!s.rules.loop),
-        ),
+        _Chip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggle: true, on: s.rules.loop, square: true, onTap: () => s.setLoop(!s.rules.loop)),
         const SizedBox(width: 5),
         Expanded(
           child: Align(
@@ -1075,10 +1028,7 @@ class _UpNext extends StatelessWidget {
                               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.35),
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              [v.channel.title, formatDuration(v.durationSec)].join(' · '),
-                              style: TextStyle(fontSize: 12, color: p.muted),
-                            ),
+                            Text([v.channel.title, formatDuration(v.durationSec)].join(' · '), style: TextStyle(fontSize: 12, color: p.muted)),
                           ],
                         ),
                       ),
@@ -1099,25 +1049,26 @@ class _SheetFrame extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(
-      color: StColors.sheet,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
-    padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(context).bottom),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
+  Widget build(BuildContext context) => Material(
+    // A Material (not a decorated box) so the rows' ink shows.
+    color: StColors.sheet,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
+            ),
           ),
-        ),
-        child,
-      ],
+          child,
+        ],
+      ),
     ),
   );
 }

@@ -7,15 +7,16 @@ import 'support/fakes.dart';
 void main() {
   test('Got it finishes a card; Study again brings it back three cards later', () {
     final s = FlashcardSession(['a', 'b', 'c', 'd', 'e']);
-    expect(s.position, 1);
+    expect((s.position, s.steps), (1, 5));
     s.answer(Rating.again, null); // a -> after b, c, d
     expect(s.current, 'b');
     expect(s.studyAgain, 1);
+    expect((s.position, s.steps), (2, 6), reason: 'Study again moves the counter on and adds the card that comes back');
     s.answer(Rating.good, null);
     s.answer(Rating.good, null);
     s.answer(Rating.good, null);
     expect(s.current, 'a');
-    expect(s.position, 4);
+    expect((s.position, s.steps), (5, 6));
     s.answer(Rating.good, null);
     s.answer(Rating.good, null);
     expect(s.finished, isTrue);

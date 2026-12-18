@@ -6,17 +6,12 @@ import '../../core/entitlements.dart';
 import '../../core/streak.dart';
 import '../../core/words.dart';
 import '../../theme/colors.dart';
+import '../../widgets/sheets.dart';
 
 /// "Your word list is full": shown when a Free learner saves word number 51.
 Future<void> showWordLimitSheet(BuildContext context) {
   HapticFeedback.mediumImpact();
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withValues(alpha: 0.6),
-    builder: (_) => const WordLimitSheet(),
-  );
+  return showAppSheet<void>(context: context, barrierColor: Colors.black.withValues(alpha: 0.6), builder: (_) => const WordLimitSheet());
 }
 
 class WordLimitSheet extends ConsumerWidget {

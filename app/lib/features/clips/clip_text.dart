@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/static_repository.dart' show normalizeWord;
@@ -36,6 +37,7 @@ class ClipLines extends StatefulWidget {
     required this.savedWords,
     required this.onWord,
     this.highlight,
+    this.scale = 1.0,
   });
 
   final ClipWindow window;
@@ -46,6 +48,9 @@ class ClipLines extends StatefulWidget {
   /// A tapped word, its cue, and its index in [tokenize] of the cue's line.
   final void Function(String word, Cue cue, int wordIndex) onWord;
   final String? highlight;
+
+  /// The learner's subtitle size (Profile: S / M / L).
+  final double scale;
 
   @override
   State<ClipLines> createState() => _ClipLinesState();
@@ -91,24 +96,32 @@ class _ClipLinesState extends State<ClipLines> {
     super.dispose();
   }
 
-  static const _dim = TextStyle(fontSize: 14, height: 1.4, color: Color(0x66FFFFFF));
-
   @override
   Widget build(BuildContext context) {
     _clear();
     final w = widget.window;
     if (_index < 0 || w.isEmpty) return const SizedBox.shrink();
+    final scale = widget.scale;
+    final dim = TextStyle(fontSize: 14 * scale, height: 1.4, color: const Color(0x66FFFFFF));
     final cue = w.cues[_index];
     final prev = _index > 0 ? w.cues[_index - 1] : null;
     final next = _index + 1 < w.cues.length ? w.cues[_index + 1] : null;
     final showEn = widget.showEn && cue.en.isNotEmpty;
     final showTr = widget.showTr && cue.tr.isNotEmpty;
+    if (!widget.showEn && !widget.showTr) {
+      // Both languages off: no subtitles at all (not even the dim context lines).
+      return Text(
+        'Subtitles are off. Turn on EN or VI to read along.',
+        key: const ValueKey('clip-subs-off'),
+        style: TextStyle(fontSize: 14, height: 1.4, color: StColors.muted.withValues(alpha: 0.8)),
+      );
+    }
+    // The context lines follow the language that is on (English first).
     String line(Cue c) => widget.showEn || c.tr.isEmpty ? c.en : c.tr;
-    return Column(
+    final current = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (prev != null) ...[Text(line(prev), style: _dim, key: const ValueKey('clip-prev')), const SizedBox(height: 14)],
         if (showEn)
           Text.rich(
             TextSpan(
@@ -117,16 +130,38 @@ class _ClipLinesState extends State<ClipLines> {
               ],
             ),
             key: const ValueKey('clip-en'),
-            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, height: 1.35, color: Colors.white, fontFamily: 'Inter'),
+            style: TextStyle(fontSize: 21 * scale, fontWeight: FontWeight.w700, height: 1.35, color: Colors.white, fontFamily: 'Inter'),
           ),
-        if (showEn && showTr) const SizedBox(height: 6),
+        if (showEn && showTr) SizedBox(height: 6 * scale),
         if (showTr)
           Text(
             cue.tr,
             key: const ValueKey('clip-tr'),
-            style: const TextStyle(fontSize: 17, height: 1.4, color: StColors.gold),
+            style: TextStyle(fontSize: 17 * scale, height: 1.4, color: StColors.gold),
           ),
-        if (next != null) ...[const SizedBox(height: 14), Text(line(next), style: _dim, key: const ValueKey('clip-next'))],
+      ],
+    );
+    // The dim lines are context: when the current line wraps and space runs out,
+    // the previous line goes first, then the next one, never half-cut.
+    return FitColumn(
+      children: [
+        if (prev != null)
+          FitChild(
+            optional: 1,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Text(line(prev), style: dim, key: const ValueKey('clip-prev')),
+            ),
+          ),
+        FitChild(child: current),
+        if (next != null)
+          FitChild(
+            optional: 2,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text(line(next), style: dim, key: const ValueKey('clip-next')),
+            ),
+          ),
       ],
     );
   }
@@ -150,7 +185,7 @@ class _ClipLinesState extends State<ClipLines> {
               decoration: BoxDecoration(color: StColors.text, borderRadius: BorderRadius.circular(3)),
               child: Text(
                 t.word,
-                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, height: 1.35, color: StColors.bg),
+                style: TextStyle(fontSize: 21 * widget.scale, fontWeight: FontWeight.w700, height: 1.35, color: StColors.bg),
               ),
             ),
           )
@@ -201,4 +236,139 @@ class ClipProgressBar extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A child of [FitColumn]. While the column does not fit its height, optional
+/// children are left out in the order of [optional] (1 first, then 2...); 0 means
+/// always shown.
+class FitChild extends ParentDataWidget<_FitParentData> {
+  const FitChild({super.key, this.optional = 0, required super.child});
+  final int optional;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _FitParentData;
+    if (data.optional != optional) {
+      data.optional = optional;
+      renderObject.parent?.markNeedsLayout();
+    }
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => FitColumn;
+}
+
+/// A top-aligned column that leaves out its optional children (see [FitChild])
+/// when they would not fit the available height, instead of clipping them. A
+/// left-out child is not painted, hit or read by screen readers.
+class FitColumn extends MultiChildRenderObjectWidget {
+  const FitColumn({super.key, required super.children});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFitColumn();
+}
+
+class _FitParentData extends ContainerBoxParentData<RenderBox> {
+  int optional = 0;
+  bool shown = true;
+}
+
+class _RenderFitColumn extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _FitParentData>, RenderBoxContainerDefaultsMixin<RenderBox, _FitParentData> {
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FitParentData) child.parentData = _FitParentData();
+  }
+
+  List<RenderBox> get _children {
+    final out = <RenderBox>[];
+    var c = firstChild;
+    while (c != null) {
+      out.add(c);
+      c = childAfter(c);
+    }
+    return out;
+  }
+
+  @override
+  void performLayout() {
+    final children = _children;
+    final inner = BoxConstraints(maxWidth: constraints.maxWidth);
+    final before = [for (final c in children) (c.parentData! as _FitParentData).shown];
+    var total = 0.0;
+    for (final c in children) {
+      c.layout(inner, parentUsesSize: true);
+      (c.parentData! as _FitParentData).shown = true;
+      total += c.size.height;
+    }
+    final optional = [
+      for (final c in children)
+        if ((c.parentData! as _FitParentData).optional > 0) c,
+    ]..sort((a, b) => (a.parentData! as _FitParentData).optional.compareTo((b.parentData! as _FitParentData).optional));
+    for (final c in optional) {
+      if (total <= constraints.maxHeight) break;
+      (c.parentData! as _FitParentData).shown = false;
+      total -= c.size.height;
+    }
+    var y = 0.0, width = 0.0;
+    for (final c in children) {
+      final data = c.parentData! as _FitParentData;
+      data.offset = Offset(0, y);
+      if (!data.shown) continue;
+      y += c.size.height;
+      if (c.size.width > width) width = c.size.width;
+    }
+    size = constraints.constrain(Size(width, y));
+    for (var i = 0; i < children.length; i++) {
+      if ((children[i].parentData! as _FitParentData).shown != before[i]) {
+        markNeedsSemanticsUpdate(); // a line came or went: screen readers follow
+        break;
+      }
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (final c in _children) {
+      final data = c.parentData! as _FitParentData;
+      if (data.shown) context.paintChild(c, data.offset + offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (final c in _children.reversed) {
+      final data = c.parentData! as _FitParentData;
+      if (!data.shown) continue;
+      final hit = result.addWithPaintOffset(
+        offset: data.offset,
+        position: position,
+        hitTest: (r, p) => c.hitTest(r, position: p),
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    for (final c in _children) {
+      if ((c.parentData! as _FitParentData).shown) visitor(c);
+    }
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _children.fold(0.0, (h, c) => h + c.getMinIntrinsicHeight(width));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _children.fold(0.0, (h, c) => h + c.getMaxIntrinsicHeight(width));
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _children.fold(0.0, (w, c) => w > c.getMinIntrinsicWidth(height) ? w : c.getMinIntrinsicWidth(height));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _children.fold(0.0, (w, c) => w > c.getMaxIntrinsicWidth(height) ? w : c.getMaxIntrinsicWidth(height));
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) => defaultComputeDistanceToFirstActualBaseline(baseline);
 }

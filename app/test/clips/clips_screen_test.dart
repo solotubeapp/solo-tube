@@ -1,5 +1,10 @@
+import 'dart:convert';
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/auth/local_auth.dart';
@@ -7,8 +12,12 @@ import 'package:solo_tube/core/events.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/clips/clip_player.dart';
+import 'package:solo_tube/features/clips/clip_logic.dart';
+import 'package:solo_tube/features/clips/clip_text.dart';
 import 'package:solo_tube/features/clips/clips_feed_screen.dart';
+import 'package:solo_tube/features/shell/main_shell.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
+import 'package:solo_tube/models/level.dart';
 import 'package:solo_tube/models/clip.dart';
 
 import 'fakes.dart';
@@ -24,7 +33,7 @@ class Harness {
 
 /// Pumps the Clips screen with fakes. The swipe hint is marked as seen unless
 /// [hint] (its animation repeats forever, which keeps the test clock busy).
-Future<Harness> pumpClips(WidgetTester tester, FakeRepo repo, {bool hint = false}) async {
+Future<Harness> pumpClips(WidgetTester tester, FakeRepo repo, {bool hint = false, bool shell = false, Map<String, Object> settings = const {}}) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -36,7 +45,9 @@ Future<Harness> pumpClips(WidgetTester tester, FakeRepo repo, {bool hint = false
     onError?.call(d);
   };
   addTearDown(() => FlutterError.onError = onError);
-  SharedPreferences.setMockInitialValues({if (!hint) 'settings': '{"clips_swipe_hint":true}'});
+  SharedPreferences.setMockInitialValues({
+    'settings': jsonEncode({if (!hint) 'clips_swipe_hint': true, ...settings}),
+  });
   final local = await LocalStore.open();
   final recorder = PlaybackRecorder();
   RecordingEvents? events;
@@ -54,7 +65,33 @@ Future<Harness> pumpClips(WidgetTester tester, FakeRepo repo, {bool hint = false
         }),
         silentPronouncer,
       ],
-      child: const MaterialApp(home: ClipsFeedScreen()),
+      child: shell
+          // The Clips tab inside the real tab shell.
+          ? MaterialApp.router(
+              routerConfig: GoRouter(
+                initialLocation: '/clips',
+                routes: [
+                  StatefulShellRoute.indexedStack(
+                    builder: (_, _, shell) => MainShell(shell: shell),
+                    branches: [
+                      StatefulShellBranch(
+                        routes: [GoRoute(path: '/home', builder: (_, _) => const Text('route:home'))],
+                      ),
+                      StatefulShellBranch(
+                        routes: [GoRoute(path: '/clips', builder: (_, _) => const ClipsFeedScreen())],
+                      ),
+                      StatefulShellBranch(
+                        routes: [GoRoute(path: '/words', builder: (_, _) => const Text('route:words'))],
+                      ),
+                      StatefulShellBranch(
+                        routes: [GoRoute(path: '/profile', builder: (_, _) => const Text('route:profile'))],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          : const MaterialApp(home: ClipsFeedScreen()),
     ),
   );
   await tester.pump();
@@ -231,5 +268,181 @@ void main() {
     await tester.pump(ClipPlayback.seekMask);
     expect(top, findsNothing);
     expect(bottom, findsNothing);
+  });
+
+  testWidgets('in the tab shell, the word sheet and the speed sheet cover the tab bar', (tester) async {
+    final h = await pumpClips(tester, threeClips(), shell: true);
+    final screen = tester.getSize(find.byType(MaterialApp));
+    h.recorder.of('a').tick(22);
+    await tester.pump();
+    await tester.tapOnText(find.textRange.ofSubstring('second'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getRect(find.byType(WordSheet)).bottom, screen.height, reason: 'on the root navigator, over the tab bar');
+    await tester.tapAt(const Offset(20, 40));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.bySemanticsLabel('Playback speed').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getRect(find.text('1.25x')).bottom, greaterThan(screen.height - 60), reason: 'the last speed sits where the tab bar was');
+    await tester.tap(find.text('1.25x'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(h.recorder.of('a').calls, contains('rate:1.25'));
+  });
+
+  testWidgets('with EN and VI both off, no subtitle text is left (not even the dim lines)', (tester) async {
+    final h = await pumpClips(tester, threeClips());
+    h.recorder.of('a').tick(22);
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('English subtitles').first);
+    await tester.pump();
+    expect(find.text('Và nếu không, công ty sẽ xin lỗi.'), findsOneWidget, reason: 'EN off: the context lines follow VI');
+    await tester.tap(find.bySemanticsLabel('Vietnamese subtitles').first);
+    await tester.pump();
+    for (final key in ['clip-prev', 'clip-en', 'clip-tr', 'clip-next']) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+    }
+    expect(find.byKey(const ValueKey('clip-subs-off')), findsWidgets);
+  });
+
+  testWidgets('the subtitle size setting (S / M / L) sizes the clip text too', (tester) async {
+    final h = await pumpClips(tester, threeClips(), settings: {'sub_size': 1.2});
+    h.recorder.of('a').tick(22);
+    await tester.pump();
+    final en = tester.widget<RichText>(find.descendant(of: find.byKey(const ValueKey('clip-en')).first, matching: find.byType(RichText)).first);
+    expect(en.text.style!.fontSize, closeTo(21 * 1.2, 0.01));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('clip-tr')).first).style!.fontSize, closeTo(17 * 1.2, 0.01));
+  });
+
+  testWidgets('a long channel name uses the room up to the Follow button', (tester) async {
+    final repo = FakeRepo(
+      pages: {
+        ClipTab.forYou: [
+          ClipPage(
+            [makeClip('a', channel: 'UClong0000000000000000001', channelTitle: 'CNBC International TV')],
+            null,
+            requestId: 'r1',
+          ),
+        ],
+        ClipTab.following: const [],
+      },
+    );
+    await pumpClips(tester, repo);
+    final chip = tester.getRect(find.text(cefrOf(7)).first);
+    final follow = tester.getRect(find.widgetWithText(FilledButton, 'Follow').first);
+    expect(follow.left - chip.right, lessThan(20), reason: 'no empty half-row between the name and Follow (8 px gap + the chip padding)');
+  });
+
+  testWidgets('the swipe hint sits on the video, clear of the EN / VI controls', (tester) async {
+    await pumpClips(tester, threeClips(), hint: true);
+    await tester.pump(const Duration(milliseconds: 100));
+    final hint = tester.getRect(find.text('Swipe up for next'));
+    final video = tester.getRect(find.byType(AspectRatio).first);
+    expect(hint.bottom, lessThanOrEqualTo(video.bottom));
+    expect(hint.top, greaterThan(video.top));
+    expect(hint.overlaps(tester.getRect(find.bySemanticsLabel('English subtitles').first)), isFalse);
+  });
+
+  testWidgets('share without a share sheet or clipboard says so instead of failing silently', (tester) async {
+    await pumpClips(tester, threeClips());
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'denied');
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    const share = MethodChannel('dev.fluttercommunity.plus/share');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(share, (call) async => throw PlatformException(code: 'unavailable'));
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(share, null));
+    await tester.tap(find.bySemanticsLabel('Share clip').first);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.text("Couldn't share or copy the link on this device."), findsOneWidget);
+  });
+
+  test('the web share link is a path link to the clip moment, under the app base', () {
+    final clip = makeClip('a');
+    expect(clipShareUrl(clip, Uri.parse('https://solotube.example/'), web: true), 'https://solotube.example/watch/vid00000001?t=10');
+    expect(clipShareUrl(clip, Uri.parse('https://host/preview/'), web: true), 'https://host/preview/watch/vid00000001?t=10');
+    expect(clipShareUrl(clip, null), 'https://www.youtube.com/watch?v=vid00000001&t=10s');
+  });
+
+  group('FitColumn: the dim lines go before anything is cut', () {
+    final clip = makeClip('a');
+    final window = ClipWindow(clip, track);
+    Future<void> pumpLines(WidgetTester tester, double height) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 360,
+              height: height,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: ClipLines(window: window, position: ValueNotifier(22), showEn: true, showTr: true, savedWords: const {}, onWord: (_, _) {}),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // A left-out line stays in the widget tree but is not painted or read out:
+    // look for it in the semantics tree screen readers get.
+    bool shown(WidgetTester tester, String text) {
+      var found = false;
+      bool visit(SemanticsNode n) {
+        if (n.label == text) found = true;
+        n.visitChildren(visit);
+        return !found;
+      }
+
+      final root =
+          tester.binding.rootPipelineOwner.semanticsOwner?.rootSemanticsNode ??
+          RendererBinding.instance.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!;
+      visit(root);
+      return found;
+    }
+
+    testWidgets('room for everything: previous, current and next', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpLines(tester, 2000);
+      expect(shown(tester, 'In Japan, a delay of one minute is news.'), isTrue);
+      expect(shown(tester, 'And if they don’t, the company says sorry.'), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('a little short: the previous line goes first, the next line stays whole', (tester) async {
+      await pumpLines(tester, 2000);
+      final full = tester.getSize(find.byType(FitColumn)).height;
+      final prev = tester.getSize(find.byKey(const ValueKey('clip-prev'))).height + 14;
+      await pumpLines(tester, full - 1);
+      expect(tester.getSize(find.byType(FitColumn)).height, closeTo(full - prev, 0.5));
+      final next = tester.getRect(find.byKey(const ValueKey('clip-next')));
+      expect(next.bottom, lessThanOrEqualTo(full - 1));
+      final handle = tester.ensureSemantics();
+      await tester.pump();
+      expect(shown(tester, 'In Japan, a delay of one minute is news.'), isFalse);
+      expect(shown(tester, 'And if they don’t, the company says sorry.'), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('very short: only the current line', (tester) async {
+      await pumpLines(tester, 2000);
+      final en = tester.getSize(find.byKey(const ValueKey('clip-en'))).height;
+      final tr = tester.getSize(find.byKey(const ValueKey('clip-tr'))).height;
+      await pumpLines(tester, en + tr + 6 + 10);
+      expect(tester.getSize(find.byType(FitColumn)).height, closeTo(en + tr + 6, 0.5));
+      final handle = tester.ensureSemantics();
+      await tester.pump();
+      expect(shown(tester, 'In Japan, a delay of one minute is news.'), isFalse);
+      expect(shown(tester, 'And if they don’t, the company says sorry.'), isFalse);
+      handle.dispose();
+    });
   });
 }

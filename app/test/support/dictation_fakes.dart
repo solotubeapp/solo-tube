@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -288,7 +289,16 @@ Future<LocalStore> freshStore([Map<String, Object> values = const {}]) async {
 }
 
 /// Wraps [child] in a ProviderScope + MaterialApp with the app theme.
-Widget harness({required LocalStore local, required SoloRepository repo, required Widget child, AuthService? auth, List<Override> overrides = const []}) {
+/// [routed]: [child] is the /dictation route of a router whose /words route
+/// shows "route:words", so leaving the screen can be checked.
+Widget harness({
+  required LocalStore local,
+  required SoloRepository repo,
+  required Widget child,
+  AuthService? auth,
+  List<Override> overrides = const [],
+  bool routed = false,
+}) {
   return ProviderScope(
     overrides: [
       localStoreProvider.overrideWithValue(local),
@@ -296,6 +306,20 @@ Widget harness({required LocalStore local, required SoloRepository repo, require
       authServiceProvider.overrideWithValue(auth ?? FakeAuth()),
       ...overrides,
     ],
-    child: MaterialApp(theme: buildTheme(Brightness.dark), home: child),
+    child: routed
+        ? MaterialApp.router(
+            theme: buildTheme(Brightness.dark),
+            routerConfig: GoRouter(
+              initialLocation: '/dictation',
+              routes: [
+                GoRoute(path: '/dictation', builder: (_, _) => child),
+                GoRoute(
+                  path: '/words',
+                  builder: (_, _) => const Scaffold(body: Text('route:words')),
+                ),
+              ],
+            ),
+          )
+        : MaterialApp(theme: buildTheme(Brightness.dark), home: child),
   );
 }
