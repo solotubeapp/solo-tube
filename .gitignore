@@ -17,3 +17,4 @@ app/android/local.properties
 app/**/GoogleService-Info.plist.bak
 .DS_Store
 .idea/
+deploy/web-preview/public/

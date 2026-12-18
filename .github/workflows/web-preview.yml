@@ -1,0 +1,41 @@
+# Builds the Flutter web app in static-snapshot mode and deploys it to the
+# solotube-preview Firebase Hosting site. Auth is keyless: GitHub's OIDC token is
+# exchanged through Workload Identity Federation (repo variables GCP_WIF_PROVIDER
+# and GCP_DEPLOY_SA), so no service-account key exists anywhere. The snapshot data
+# (catalog, subtitles, dictionary) comes from deploy/web-preview/data, exported
+# with `stctl export-static`.
+name: web-preview
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/project-thread-pg79ng"]
+    paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
+permissions:
+  contents: read
+  id-token: write
+concurrency: {group: web-preview, cancel-in-progress: true}
+jobs:
+  deploy:
+    if: vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - name: Build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define=DATA_SOURCE=static
+      - name: Assemble site
+        run: |
+          rm -rf deploy/web-preview/public
+          cp -r app/build/web deploy/web-preview/public
+          cp -r deploy/web-preview/data deploy/web-preview/public/data
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - name: Deploy
+        working-directory: deploy/web-preview
+        run: npx --yes firebase-tools@16 deploy --only hosting:solotube-preview --project solotube-app --non-interactive
