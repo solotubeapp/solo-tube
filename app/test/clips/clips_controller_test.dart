@@ -6,21 +6,33 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/features/clips/clips_controller.dart';
 import 'package:solo_tube/models/clip.dart';
 
+import '../support/fakes.dart' show FakeAuth;
 import 'fakes.dart';
 
-Future<(ProviderContainer, LocalStore)> container(FakeRepo repo, {Map<String, Object> prefs = const {}}) async {
+Future<(ProviderContainer, LocalStore)> container(FakeRepo repo, {Map<String, Object> prefs = const {}, FakeAuth? auth}) async {
   SharedPreferences.setMockInitialValues(prefs);
   final local = await LocalStore.open();
-  final c = ProviderContainer(overrides: [localStoreProvider.overrideWithValue(local), repositoryProvider.overrideWithValue(repo)]);
+  final c = ProviderContainer(
+    overrides: [
+      localStoreProvider.overrideWithValue(local),
+      repositoryProvider.overrideWithValue(repo),
+      authServiceProvider.overrideWithValue(auth ?? FakeAuth()),
+    ],
+  );
   addTearDown(c.dispose);
   return (c, local);
 }
+
+const accountA = AuthState(AuthKind.account, uid: 'acct-a', email: 'a@example.com');
+const accountB = AuthState(AuthKind.account, uid: 'acct-b', email: 'b@example.com');
+const guest2 = AuthState(AuthKind.guest, uid: 'guest-2');
 
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
@@ -112,7 +124,9 @@ void main() {
 
       // Next launch: a new container over the same device storage.
       repo.saveError = null;
-      final c2 = ProviderContainer(overrides: [localStoreProvider.overrideWithValue(local), repositoryProvider.overrideWithValue(repo)]);
+      final c2 = ProviderContainer(
+        overrides: [localStoreProvider.overrideWithValue(local), repositoryProvider.overrideWithValue(repo), authServiceProvider.overrideWithValue(FakeAuth())],
+      );
       addTearDown(c2.dispose);
       expect(c2.read(savedClipsProvider).single.id, 'a');
       await settle();
@@ -136,7 +150,116 @@ void main() {
     });
   });
 
+  group('SavedClipsNotifier owner', () {
+    Future<(ProviderContainer, LocalStore, FakeAuth, FakeRepo)> signedIn(AuthState who) async {
+      final auth = FakeAuth(state: who);
+      final repo = FakeRepo()..caller = () => auth.current.uid;
+      final (c, local) = await container(repo, auth: auth);
+      final sub = c.listen(savedClipsProvider, (_, _) {});
+      addTearDown(sub.close);
+      await settle();
+      return (c, local, auth, repo);
+    }
+
+    test("the next identity on the device doesn't see a signed-out account's clips", () async {
+      final (c, local, auth, repo) = await signedIn(accountA);
+      await c.read(savedClipsProvider.notifier).toggle(makeClip('a'));
+      await settle();
+      expect(repo.saveCallers, ['acct-a']);
+
+      auth.switchTo(const AuthState(AuthKind.none));
+      auth.switchTo(guest2);
+      await settle();
+      final n = c.read(savedClipsProvider.notifier);
+      expect(c.read(savedClipsProvider), isEmpty);
+      expect(n.isSaved(makeClip('a')), isFalse);
+      expect(local.savedClips, isEmpty);
+      expect(local.savedClipsOwner, (uid: 'guest-2', guest: true));
+    });
+
+    test("an account's unsent saves are never sent with another identity, and go out when it is back", () async {
+      final (c, local, auth, repo) = await signedIn(accountA);
+      repo.saveError = Exception('offline');
+      await c.read(savedClipsProvider.notifier).toggle(makeClip('a'));
+      await settle();
+      expect(local.pendingClipSaves, {'a': true});
+
+      auth.switchTo(accountB);
+      await settle();
+      repo.saveError = null;
+      await c.read(savedClipsProvider.notifier).toggle(makeClip('b'));
+      await settle();
+      expect(repo.saveCalls, [('b', true)]);
+      expect(repo.saveCallers, ['acct-b']);
+      expect(local.parkedClipSaves, {
+        'acct-a': {'a': true},
+      });
+
+      auth.switchTo(accountA);
+      await settle();
+      await settle();
+      expect(repo.saveCalls, [('b', true), ('a', true)]);
+      expect(repo.saveCallers, ['acct-b', 'acct-a']);
+      expect(local.parkedClipSaves.containsKey('acct-a'), isFalse);
+      expect(local.pendingClipSaves, isEmpty);
+    });
+
+    test("a guest's clips go with them into the account they sign in to", () async {
+      final (c, local, auth, repo) = await signedIn(const AuthState(AuthKind.guest, uid: 'guest-1'));
+      repo.saveError = Exception('offline');
+      await c.read(savedClipsProvider.notifier).toggle(makeClip('a'));
+      await settle();
+      repo.saveError = null;
+      auth.switchTo(accountA);
+      await settle();
+      await settle();
+      expect(c.read(savedClipsProvider).single.id, 'a');
+      expect(repo.saveCalls, [('a', true)]);
+      expect(repo.saveCallers, ['acct-a'], reason: 'sent with the account the guest became');
+      expect(local.savedClipsOwner, (uid: 'acct-a', guest: false));
+    });
+
+    test('a save in flight when the identity changes is not marked done for the new one', () async {
+      final (c, local, auth, repo) = await signedIn(accountA);
+      repo.saveGate = Completer<void>();
+      await c.read(savedClipsProvider.notifier).toggle(makeClip('a'));
+      await settle();
+      auth.switchTo(guest2);
+      await settle();
+      repo.saveGate!.complete();
+      repo.saveGate = null;
+      await settle();
+      await settle();
+      expect(c.read(savedClipsProvider), isEmpty);
+      expect(local.pendingClipSaves, isEmpty, reason: "the guest has nothing to send; A's save was sent before the switch");
+    });
+
+    test('data saved before owners were recorded stays with the identity that finds it', () async {
+      final auth = FakeAuth(state: accountA);
+      final repo = FakeRepo();
+      final (c, local) = await container(repo, auth: auth, prefs: {'saved_clips': '[${jsonEncode(makeClip('a').toJson())}]'});
+      expect(c.read(savedClipsProvider).single.id, 'a');
+      await settle();
+      expect(c.read(savedClipsProvider).single.id, 'a');
+      expect(local.savedClipsOwner, (uid: 'acct-a', guest: false));
+    });
+  });
+
   group('ClipFollowsNotifier', () {
+    test('a follow saved elsewhere in the app shows in Clips', () async {
+      final repo = FakeRepo();
+      final (c, _) = await container(repo);
+      final n = c.read(clipFollowsProvider.notifier);
+      final a = makeClip('a');
+      expect(n.isFollowing(a), isFalse);
+      repo.notifyFollowChanged(a.channel.id, true); // e.g. the player's Follow button
+      await settle();
+      expect(c.read(clipFollowsProvider.notifier).isFollowing(a), isTrue);
+      repo.notifyFollowChanged(a.channel.id, false);
+      await settle();
+      expect(n.isFollowing(a), isFalse);
+    });
+
     test('optimistic, reverted when the server refuses', () async {
       final repo = FakeRepo();
       final (c, _) = await container(repo);

@@ -1,4 +1,5 @@
 import '../models/clip.dart';
+
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,6 +124,28 @@ class LocalStore {
   }
 
   Future<void> setPendingClipSaves(Map<String, bool> v) => _p.setString('clip_saves_pending', jsonEncode(v));
+
+  /// Whose saved clips and pending saves these are: the uid and whether it was a
+  /// guest. Null until the first identity is known.
+  ({String uid, bool guest})? get savedClipsOwner {
+    final raw = _p.getString('saved_clips_owner');
+    if (raw == null) return null;
+    final j = (jsonDecode(raw) as Map).cast<String, Object?>();
+    final uid = j['uid'] as String?;
+    return uid == null ? null : (uid: uid, guest: j['guest'] as bool? ?? true);
+  }
+
+  Future<void> setSavedClipsOwner(String uid, {required bool guest}) => _p.setString('saved_clips_owner', jsonEncode({'uid': uid, 'guest': guest}));
+
+  /// Saves of accounts that signed out before they reached the server (uid -> clip
+  /// id -> saved), sent when that account signs in here again.
+  Map<String, Map<String, bool>> get parkedClipSaves {
+    final raw = _p.getString('clip_saves_parked');
+    if (raw == null) return {};
+    return {for (final e in (jsonDecode(raw) as Map).entries) e.key as String: (e.value as Map).cast<String, bool>()};
+  }
+
+  Future<void> setParkedClipSaves(Map<String, Map<String, bool>> v) => _p.setString('clip_saves_parked', jsonEncode(v));
 
   /// Clips viewed recently (clip id -> viewed at, ms), for "not recently seen" ranking
   /// in static mode. Bounded: entries older than [seenWindow] or past 500 are dropped.

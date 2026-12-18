@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/auth_service.dart';
 import '../../core/providers.dart';
 import '../../data/repository.dart';
 import '../../models/clip.dart';
@@ -107,15 +108,33 @@ final clipsFeedProvider = NotifierProvider.family<ClipFeedNotifier, ClipFeedStat
 /// Saved clips: written on the device first (works offline and in the static
 /// preview), then synced to the account in the background with idempotent calls; a
 /// failed sync is retried on the next save and the next launch.
+///
+/// The device's list belongs to one identity. A guest's clips go with them into the
+/// account they sign in to (the server merges the ones already sent; unsent saves are
+/// sent with the account's token). When an account signs out, or another one signs
+/// in, its clips are not shown to the next identity; its unsent saves wait on the
+/// device until it signs in here again.
 class SavedClipsNotifier extends Notifier<List<Clip>> {
   Map<String, bool> _pending = {};
   bool _syncing = false;
+  String? _owner;
+  bool _ownerGuest = true;
+
+  /// At most this many signed-out accounts keep unsent saves on the device.
+  static const maxParked = 5;
 
   @override
   List<Clip> build() {
     final l = ref.read(localStoreProvider);
     _pending = l.pendingClipSaves;
-    if (_pending.isNotEmpty) Future.microtask(sync);
+    final owner = l.savedClipsOwner;
+    _owner = owner?.uid;
+    _ownerGuest = owner?.guest ?? true;
+    ref.listen(authStateProvider, (_, next) {
+      final a = next.value;
+      if (a != null && _adopt(a)) unawaited(sync());
+    });
+    Future.microtask(() => ref.mounted ? sync() : null);
     return l.savedClips;
   }
 
@@ -129,6 +148,7 @@ class SavedClipsNotifier extends Notifier<List<Clip>> {
 
   /// Saves or unsaves [clip]; returns the new saved state.
   Future<bool> toggle(Clip clip) async {
+    _adopt(ref.read(authServiceProvider).current);
     final saved = !isSaved(clip);
     if (saved) {
       _unsavedHere.remove(clip.id);
@@ -145,13 +165,61 @@ class SavedClipsNotifier extends Notifier<List<Clip>> {
     return saved;
   }
 
-  /// Sends pending saves to the server, oldest first; stops at the first network error.
+  /// Makes [a] the owner of the device's list (see the class comment). Returns
+  /// whether the owner changed.
+  bool _adopt(AuthState a) {
+    final uid = a.uid;
+    if (uid == null) return false; // signed out: a guest identity comes next
+    final guest = !a.signedIn;
+    if (uid == _owner) {
+      if (guest != _ownerGuest) {
+        _ownerGuest = guest; // the guest linked a sign-in method: same account
+        unawaited(ref.read(localStoreProvider).setSavedClipsOwner(uid, guest: guest));
+      }
+      return false;
+    }
+    final l = ref.read(localStoreProvider);
+    final parked = l.parkedClipSaves;
+    final previous = _owner;
+    if (previous != null && !_ownerGuest) {
+      if (_pending.isNotEmpty) {
+        parked
+          ..remove(previous)
+          ..[previous] = _pending;
+        while (parked.length > maxParked) {
+          parked.remove(parked.keys.first);
+        }
+      }
+      _pending = {};
+      _unsavedHere.clear();
+      state = [];
+    }
+    final back = parked.remove(uid);
+    if (back != null) _pending = {...back, ..._pending};
+    _owner = uid;
+    _ownerGuest = guest;
+    unawaited(() async {
+      await l.setSavedClipsOwner(uid, guest: guest);
+      await l.setSavedClips(state);
+      await l.setPendingClipSaves(_pending);
+      await l.setParkedClipSaves(parked);
+    }());
+    return true;
+  }
+
+  /// Sends pending saves to the server, oldest first; stops at the first network
+  /// error, or when the identity changes meanwhile (the rest goes with its owner).
   Future<void> sync() async {
+    if (!ref.mounted) return;
+    final auth = ref.read(authServiceProvider);
+    _adopt(auth.current);
     if (_syncing || _pending.isEmpty) return;
+    final owner = _owner;
     _syncing = true;
     try {
       final repo = ref.read(repositoryProvider);
       for (final e in [..._pending.entries]) {
+        if (auth.current.uid != owner || _owner != owner) return;
         try {
           await repo.saveClip(e.key, e.value);
         } on NotFoundException {
@@ -159,12 +227,17 @@ class SavedClipsNotifier extends Notifier<List<Clip>> {
         } catch (_) {
           return; // offline or server error: retried later
         }
+        if (!ref.mounted || _owner != owner) return;
         // A newer toggle of the same clip may have arrived while this one was in flight.
         if (_pending[e.key] == e.value) _pending = {..._pending}..remove(e.key);
       }
     } finally {
       _syncing = false;
-      await ref.read(localStoreProvider).setPendingClipSaves(_pending);
+      if (ref.mounted && _owner == owner) {
+        await ref.read(localStoreProvider).setPendingClipSaves(_pending);
+      } else if (ref.mounted && _pending.isNotEmpty) {
+        unawaited(Future.microtask(sync)); // the new owner's saves
+      }
     }
   }
 }
@@ -175,7 +248,14 @@ final savedClipsProvider = NotifierProvider<SavedClipsNotifier, List<Clip>>(Save
 /// that channel shows the new state at once.
 class ClipFollowsNotifier extends Notifier<Map<String, bool>> {
   @override
-  Map<String, bool> build() => const {};
+  Map<String, bool> build() {
+    // Follows saved anywhere else (player, channel page, search) show here too.
+    final sub = ref.read(repositoryProvider).followChanges.listen((e) {
+      if (state[e.$1] != e.$2) state = {...state, e.$1: e.$2};
+    });
+    ref.onDispose(sub.cancel);
+    return const {};
+  }
 
   bool isFollowing(Clip clip) => state[clip.channel.id] ?? clip.following;
 

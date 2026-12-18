@@ -64,7 +64,7 @@ const track = [
 ];
 
 /// In-memory repository: clip pages per tab, a subtitle track, a tiny dictionary.
-class FakeRepo implements SoloRepository {
+class FakeRepo with FollowChangeEvents implements SoloRepository {
   // Saved words / streak (wave 2): kept on the device in these tests.
   @override
   bool get syncsLearnerState => false;
@@ -105,7 +105,12 @@ class FakeRepo implements SoloRepository {
     if (saveGate != null) await saveGate!.future;
     if (saveError != null) throw saveError!;
     saveCalls.add((clipId, saved));
+    saveCallers.add(caller?.call());
   }
+
+  /// Who sent each save (the signed-in uid), when the test sets [caller].
+  final saveCallers = <String?>[];
+  String? Function()? caller;
 
   @override
   Future<ClipPage> savedClips({String? cursor}) async => const ClipPage([], null);
@@ -117,6 +122,7 @@ class FakeRepo implements SoloRepository {
   Future<void> setFollow(String channelId, bool follow) async {
     if (followError != null) throw followError!;
     followCalls.add((channelId, follow));
+    notifyFollowChanged(channelId, follow);
   }
 
   @override
