@@ -92,7 +92,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '${_picked.length} selected · change anytime in Settings',
+                widget.editing ? '${_picked.length} selected' : '${_picked.length} selected · change anytime in Profile',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: p.muted),
               ),

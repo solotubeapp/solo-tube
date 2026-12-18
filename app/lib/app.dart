@@ -27,6 +27,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/home',
     refreshListenable: onboarded,
+    // An unknown link (old share link, typo) lands on Home instead of an error page.
+    onException: (_, _, router) => router.go('/home'),
     redirect: (context, state) {
       final loc = state.matchedLocation;
       final isPublic = _public.any(loc.startsWith);

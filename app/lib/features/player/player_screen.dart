@@ -101,19 +101,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         barrierLabel: 'Close',
         barrierColor: Colors.black.withValues(alpha: 0.35),
         transitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (c, _, _) => Align(
-          alignment: Alignment.centerRight,
-          child: SizedBox(
-            width: (MediaQuery.sizeOf(c).width * 0.45).clamp(300.0, 440.0),
-            height: double.infinity,
-            child: Material(
-              color: Colors.transparent,
-              child: SingleChildScrollView(child: sheet(c)),
+        pageBuilder: (c, _, _) => RotatedBox(
+          // Follows the player when web fullscreen is drawn rotated on a portrait screen.
+          quarterTurns: s.pseudoFullscreen && _rotateFullscreen(c) ? 1 : 0,
+          child: LayoutBuilder(
+            builder: (c, box) => Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: (box.maxWidth * 0.45).clamp(300.0, 440.0),
+                height: double.infinity,
+                child: Material(
+                  color: Colors.transparent,
+                  child: SingleChildScrollView(child: sheet(c)),
+                ),
+              ),
             ),
           ),
         ),
         transitionBuilder: (c, a, _, child) => SlideTransition(
-          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+          position: Tween(
+            begin: s.pseudoFullscreen && _rotateFullscreen(c) ? const Offset(0, 1) : const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
           child: child,
         ),
       );
@@ -228,17 +237,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         children: [
           SizedBox(
             height: fs ? MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top : null,
-            child: Stack(
-              children: [
-                Center(child: player),
-                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
-              ],
+            // A phone held upright gets the video turned sideways, like a native
+            // player in landscape: the browser can't rotate the screen for us.
+            child: RotatedBox(
+              quarterTurns: fs && _rotateFullscreen(context) ? 1 : 0,
+              child: Stack(
+                children: [
+                  Center(child: player),
+                  if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
+                ],
+              ),
             ),
           ),
           if (!fs) ..._below(context, prefs, cue, d, level),
         ],
       ),
     );
+  }
+
+  /// Web fullscreen on a portrait screen is drawn rotated a quarter turn.
+  bool _rotateFullscreen(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.height > size.width;
   }
 
   List<Widget> _below(BuildContext context, PlayerPrefs prefs, Cue? cue, VideoDetail? d, double level) {
@@ -461,16 +481,11 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                   fit: StackFit.expand,
                   children: [
                     _YoutubeChromeMask(session: s),
-                    AnimatedOpacity(
-                      opacity: showControls ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(ignoring: !showControls, child: fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
-                    ),
                     if (fullscreen && s.cue != null)
                       Positioned(
-                        left: 100,
-                        right: 100,
-                        bottom: showControls ? 58 : 24,
+                        left: c.maxWidth * 0.1,
+                        right: c.maxWidth * 0.1,
+                        bottom: showControls ? 58 : 20,
                         child: Center(
                           child: BilingualLine(
                             en: s.cue!.en,
@@ -483,6 +498,12 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                           ),
                         ),
                       ),
+                    // Controls sit above the subtitles so a subtitle line never hides a button.
+                    AnimatedOpacity(
+                      opacity: showControls ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: IgnorePointer(ignoring: !showControls, child: fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
+                    ),
                     if (_flash != null)
                       Center(
                         child: Container(
@@ -945,7 +966,7 @@ class _UpNext extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'UP NEXT · AT YOUR LEVEL',
+              'UP NEXT',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: p.muted),
             ),
             const SizedBox(height: 12),
@@ -1029,7 +1050,8 @@ class _YoutubeChromeMask extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = session;
     final state = s.playerState;
-    if (state == PlayerState.playing || (state == PlayerState.buffering && s.started)) return const SizedBox.shrink();
+    // YouTube also flashes its title bar and logo while buffering after a seek.
+    if (state == PlayerState.playing) return const SizedBox.shrink();
     final thumb = s.detail?.card.thumbnailUrl ?? '';
     if (!s.started || state == PlayerState.ended) {
       return IgnorePointer(

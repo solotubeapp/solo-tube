@@ -30,10 +30,13 @@ class LevelInfo {
 String cefrOf(num level) => LevelInfo.of(level).cefr;
 
 /// How a video's difficulty compares with the learner (badge text on cards).
+/// Compared by CEFR band, the only level shown on content, so two videos with the
+/// same CEFR badge always get the same label.
 String fitLabel(num videoLevel, num userLevel) {
-  final d = videoLevel - userLevel;
-  if (d <= -1.5) return 'Easy';
-  if (d <= 1.0) return 'Just right';
-  if (d <= 2.5) return 'A bit hard';
+  const bands = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  final d = bands.indexOf(cefrOf(videoLevel)) - bands.indexOf(cefrOf(userLevel));
+  if (d < 0) return 'Easy';
+  if (d == 0) return 'Just right';
+  if (d == 1) return 'A bit hard';
   return 'Hard';
 }
