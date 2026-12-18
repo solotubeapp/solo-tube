@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
+import '../core/config.dart';
 import '../data/local_store.dart';
 import 'auth_service.dart';
 
@@ -29,11 +30,11 @@ class LocalAuthService implements AuthService {
   Future<String?> idToken({bool forceRefresh = false}) async => _local.guestId == null ? null : 'dev:${_local.guestId}';
 
   @override
-  bool get supportsApple => false;
+  bool get supportsApple => AppConfig.signInPreview;
   @override
-  bool get supportsGoogle => false;
+  bool get supportsGoogle => AppConfig.signInPreview;
   @override
-  bool get supportsEmail => false;
+  bool get supportsEmail => AppConfig.signInPreview;
 
   static const _msg = 'Sign-in is not available in this preview. You can keep using Solo Tube as a guest.';
 

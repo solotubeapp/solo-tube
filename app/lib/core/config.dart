@@ -11,4 +11,8 @@ abstract final class AppConfig {
   static const staticBase = String.fromEnvironment('STATIC_BASE', defaultValue: 'data');
 
   static bool get isStatic => dataSource == 'static';
+
+  /// Preview builds without Firebase: show every sign-in option (they explain that
+  /// sign-in isn't available yet) so the full sign-in design can be reviewed.
+  static const signInPreview = bool.fromEnvironment('SIGNIN_PREVIEW');
 }

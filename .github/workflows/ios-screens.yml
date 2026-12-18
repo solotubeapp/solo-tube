@@ -1,0 +1,69 @@
+name: ios-screens
+# Builds the app for the iOS Simulator, walks through every screen
+# (integration_test/screens_test.dart) and publishes the screenshots.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["app/integration_test/**", ".github/workflows/ios-screens.yml"]
+permissions:
+  contents: write
+jobs:
+  screens:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run: {working-directory: app}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - run: flutter pub get
+      - name: Boot an iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              if not m: continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for dev in devs:
+                  name = dev["name"]
+                  if not re.fullmatch(r"iPhone \d+ Pro", name): continue
+                  key = (ver, int(re.search(r"\d+", name).group()))
+                  if best is None or key > best[0]: best = (key, dev["udid"], name, rt)
+          print(best[1]); print(best[2], best[3], file=sys.stderr)
+          ')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Walk through the screens
+        run: |
+          flutter drive --driver=test_driver/integration_test.dart \
+            --target=integration_test/screens_test.dart -d "${{ steps.sim.outputs.udid }}" \
+            --dart-define=DATA_SOURCE=static \
+            --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
+            --dart-define=SIGNIN_PREVIEW=true 2>&1 | tee drive.log
+          ls -la build/screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          path: |
+            app/build/screens/*.png
+            app/drive.log
+      - name: Publish as a pre-release (easy to download)
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls build/screens/*.png >/dev/null 2>&1 || exit 0
+          gh release create "ui-screens-${{ github.run_id }}" build/screens/*.png drive.log \
+            --prerelease --target "${{ github.sha }}" --title "iOS screens ${{ github.run_id }}" \
+            --notes "Screenshots from the iOS Simulator for UI review."
