@@ -1,0 +1,316 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/events.dart';
+import '../../models/discover_models.dart';
+import '../../models/models.dart';
+import '../../theme/colors.dart';
+import '../../widgets/common.dart';
+import 'follow_controller.dart';
+
+/// "2 hours ago", "yesterday", "3 days ago", "2 weeks ago"...
+String timeAgo(DateTime t, {DateTime? now}) {
+  final d = (now ?? DateTime.now()).difference(t);
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return d.inMinutes == 1 ? '1 minute ago' : '${d.inMinutes} minutes ago';
+  if (d.inHours < 24) return d.inHours == 1 ? '1 hour ago' : '${d.inHours} hours ago';
+  if (d.inDays == 1) return 'yesterday';
+  if (d.inDays < 7) return '${d.inDays} days ago';
+  if (d.inDays < 30) return d.inDays < 14 ? 'last week' : '${d.inDays ~/ 7} weeks ago';
+  if (d.inDays < 365) return d.inDays < 60 ? 'last month' : '${d.inDays ~/ 30} months ago';
+  return d.inDays < 730 ? 'last year' : '${d.inDays ~/ 365} years ago';
+}
+
+/// "12.4K", "1.2M"
+String compactCount(int n) {
+  String one(double v) => v >= 100 ? v.toStringAsFixed(0) : v.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
+  if (n >= 1000000) return '${one(n / 1000000)}M';
+  if (n >= 1000) return '${one(n / 1000)}K';
+  return '$n';
+}
+
+/// A video as a compact row: 150 px thumbnail with the level badge, title and meta.
+class VideoRow extends StatelessWidget {
+  const VideoRow({super.key, required this.video, this.onOpen});
+  final VideoCard video;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Semantics(
+      button: true,
+      label: '${video.title}, ${video.channel.title}, ${formatDuration(video.durationSec)}',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          onOpen?.call();
+          context.push('/watch/${video.id}');
+        },
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 150, child: VideoThumb(video: video, radius: 10, small: true)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    video.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.35),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    [video.channel.title, if (video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Follow / Following pill. Calls the shared follow use-case.
+class FollowPill extends ConsumerWidget {
+  const FollowPill({super.key, required this.channelId, required this.following, this.title, this.height = 34, this.onChanged});
+  final String channelId;
+  final String? title;
+  final bool following;
+  final double height;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.pal;
+    final on = ref.watch(followControllerProvider.select((s) => s.isFollowing(channelId, fallback: following)));
+    return Semantics(
+      button: true,
+      toggled: on,
+      child: Material(
+        color: on ? p.raised : p.primaryFill,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => toggleFollow(context, ref, channelId, !on, title: title, onChanged: onChanged),
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (on) ...[Icon(Icons.check_rounded, size: 16, color: p.text), const SizedBox(width: 4)],
+                  Text(
+                    on ? 'Following' : 'Follow',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? p.text : p.primaryInk),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Follow or unfollow with an error message on failure.
+Future<void> toggleFollow(BuildContext context, WidgetRef ref, String channelId, bool follow, {String? title, ValueChanged<bool>? onChanged}) async {
+  try {
+    await ref.read(followControllerProvider.notifier).setFollow(channelId, follow, title: title);
+    onChanged?.call(follow);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
+    }
+  }
+}
+
+/// Round bell that mutes / unmutes a followed channel's alerts.
+class MuteBellButton extends ConsumerWidget {
+  const MuteBellButton({super.key, required this.channel, required this.muted, this.size = 40});
+  final ChannelRef channel;
+  final bool muted;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.pal;
+    final on = ref.watch(followControllerProvider.select((s) => s.isMuted(channel.id, fallback: muted)));
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: on ? 'Unmute alerts for ${channel.title}' : 'Mute alerts for ${channel.title}',
+      excludeSemantics: true,
+      child: Material(
+        color: p.raised,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () async {
+            try {
+              await ref.read(followControllerProvider.notifier).setMuted(channel.id, !on);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(content: Text(!on ? 'Alerts muted for ${channel.title}' : 'Alerts on for ${channel.title}'), duration: const Duration(seconds: 2)),
+                  );
+              }
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
+              }
+            }
+          },
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(on ? Icons.notifications_off_outlined : Icons.notifications_none_rounded, size: 20, color: on ? p.muted : p.text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Suggest a channel": the learner names a YouTube channel for the team to review.
+Future<void> showSuggestChannelSheet(BuildContext context, WidgetRef ref) async {
+  final ctrl = TextEditingController();
+  final sent = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) {
+      final p = ctx.pal;
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.bg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Suggest a channel', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              Text('Paste a YouTube channel link or name. We review every suggestion.', style: TextStyle(fontSize: 14, color: p.muted, height: 1.4)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                maxLength: 200,
+                textInputAction: TextInputAction.send,
+                decoration: InputDecoration(
+                  hintText: 'youtube.com/@channel',
+                  counterText: '',
+                  filled: true,
+                  fillColor: p.surface,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
+                onSubmitted: (v) => Navigator.pop(ctx, v.trim().isNotEmpty),
+              ),
+              const SizedBox(height: 16),
+              ValueListenableBuilder(
+                valueListenable: ctrl,
+                builder: (_, v, _) =>
+                    PrimaryButton(label: 'Send suggestion', height: 52, onPressed: v.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true)),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  final text = ctrl.text.trim();
+  ctrl.dispose();
+  if (sent != true || text.isEmpty) return;
+  ref.read(eventsProvider).log('channel_suggest', surface: 'search', props: {'text': text});
+  HapticFeedback.lightImpact();
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Thanks! We'll take a look.")));
+  }
+}
+
+/// A channel in search results: avatar, title, topic · videos · levels, Follow.
+class ChannelResultCard extends StatelessWidget {
+  const ChannelResultCard({super.key, required this.channel, this.onFollowChanged});
+  final ChannelSummary channel;
+  final ValueChanged<bool>? onFollowChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final meta = [
+      if (channel.topicName.isNotEmpty) channel.topicName,
+      '${channel.videoCount} video${channel.videoCount == 1 ? '' : 's'}',
+      if (channel.levelRange.isNotEmpty) channel.levelRange,
+    ].join(' · ');
+    return Material(
+      color: p.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => context.push('/channel/${channel.id}'),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ChannelAvatar(channel: channel.ref, size: 48),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      channel.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FollowPill(channelId: channel.id, title: channel.title, following: channel.following, onChanged: onFollowChanged),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Green dot used for "unread" and "new".
+class UnreadDot extends StatelessWidget {
+  const UnreadDot({super.key, this.visible = true});
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 8,
+    height: 8,
+    decoration: BoxDecoration(color: visible ? StColors.green : Colors.transparent, shape: BoxShape.circle),
+  );
+}

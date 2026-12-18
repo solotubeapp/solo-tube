@@ -1,6 +1,9 @@
+import '../features/search/text_match.dart';
 import '../models/clip.dart';
+import '../models/discover_models.dart';
 import 'clip_ranking.dart';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 
@@ -12,12 +15,15 @@ import '../models/models.dart';
 import 'local_store.dart';
 import 'repository.dart';
 
+part 'static_discover.dart';
+
 /// Reads a published snapshot (catalog, subtitles, dictionary) and keeps the
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.
-class StaticRepository implements SoloRepository {
+class StaticRepository with _StaticDiscover, FollowChangeEvents implements SoloRepository {
   StaticRepository(this._local, {Dio? dio, String? base, this.onWatched}) : _dio = dio ?? Dio(), _base = base ?? AppConfig.staticBase;
 
+  @override
   final LocalStore _local;
 
   /// Streak (wave 2): seconds of video watched.
@@ -29,17 +35,20 @@ class StaticRepository implements SoloRepository {
   Future<Map<String, dynamic>>? _dict;
   Future<List<Clip>>? _clips;
 
+  @override
   Future<dynamic> _json(String path) async {
     final r = await _dio.get<dynamic>('$_base/$path', options: Options(responseType: ResponseType.plain));
     if (r.statusCode == 404) throw const NotFoundException();
     return jsonDecode(r.data as String);
   }
 
+  @override
   Future<List<_Video>> _videos() =>
       _catalog ??= _json('catalog.json').then((j) => [for (final v in (j as Map)['videos'] as List) _Video((v as Map).cast<String, dynamic>())]);
 
   Future<_Video> _find(String id) async => (await _videos()).firstWhere((v) => v.card.id == id, orElse: () => throw const NotFoundException());
 
+  @override
   VideoCard _withProgress(VideoCard c) {
     final p = _local.progress[c.id];
     if (p == null) return c;
@@ -143,10 +152,11 @@ class StaticRepository implements SoloRepository {
   }
 
   @override
-  Future<void> setFollow(String channelId, bool follow) {
+  Future<void> setFollow(String channelId, bool follow) async {
     final f = _local.follows;
     follow ? f.add(channelId) : f.remove(channelId);
-    return _local.setFollows(f);
+    await _local.setFollows(f);
+    notifyFollowChanged(channelId, follow); // wave 2: search + notifications
   }
 
   @override

@@ -18,6 +18,10 @@ import 'data/api_repository.dart';
 import 'data/local_store.dart';
 import 'data/repository.dart';
 import 'data/static_repository.dart';
+// Search, channels & new-video notifications (wave 2)
+import 'features/channels/follow_controller.dart';
+import 'features/notifications/notifications_controller.dart';
+import 'features/notifications/push_messaging.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -29,6 +33,7 @@ Future<void> main() async {
 
   AuthService auth;
   SoloRepository repo;
+  PushMessaging push = const NoPushMessaging();
   if (AppConfig.isStatic) {
     auth = LocalAuthService(local);
     repo = StaticRepository(local, onWatched: onWatched);
@@ -36,6 +41,7 @@ Future<void> main() async {
     final options = DefaultFirebaseOptions.currentPlatform;
     if (options != null) {
       await Firebase.initializeApp(options: options);
+      if (!kIsWeb) push = FirebasePushMessaging();
       late final ApiRepository api;
       auth = FirebaseAuthService(onMerge: (guestToken) => mergeGuestReliably(api, local, guestToken));
       api = ApiRepository(auth, onWatched: onWatched);
@@ -57,8 +63,19 @@ Future<void> main() async {
   }
 
   container = ProviderContainer(
-    overrides: [localStoreProvider.overrideWithValue(local), authServiceProvider.overrideWithValue(auth), repositoryProvider.overrideWithValue(repo)],
+    overrides: [
+      localStoreProvider.overrideWithValue(local),
+      authServiceProvider.overrideWithValue(auth),
+      repositoryProvider.overrideWithValue(repo),
+      pushMessagingProvider.overrideWithValue(push),
+    ],
   );
+  // Search, channels & new-video notifications (wave 2): follows open the notification
+  // pre-permission screen, tapped pushes open their video, sign-ins move the push token.
+  container.read(followControllerProvider.notifier).open = (location) => container.read(routerProvider).push(location);
+  final pushController = container.read(pushControllerProvider.notifier)..router = container.read(routerProvider);
+  unawaited(pushController.start());
+  auth.changes.map((a) => a.uid).distinct().skip(1).listen((_) => pushController.onAccountChanged());
   // Returning users: make sure the guest identity exists and the profile is synced.
   if (local.onboarded) unawaited(container.read(profileProvider.notifier).syncToServer());
 

@@ -6,6 +6,9 @@ import '../../data/repository.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import 'feed_controller.dart';
+// Search + new-video notifications (wave 2)
+import '../notifications/notifications_screen.dart';
+import '../search/search_screen.dart';
 import 'video_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -29,8 +32,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Row(children: [LogoWordmark()]),
+              child: Row(children: [LogoWordmark(), Spacer(), NotificationBell()]),
             ),
+            const HomeSearchBar(), // wave 2: search
             SizedBox(
               height: 56,
               child: ListView(

@@ -2,6 +2,7 @@ import '../models/clip.dart';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import '../models/models.dart';
 
@@ -143,6 +144,36 @@ class LocalStore {
     }
     return _p.setString('clips_seen', jsonEncode(m));
   }
+
+  // Search & notifications (wave 2) -----------------------------------------
+  /// Stable id of this app install (push tokens are stored per install).
+  String get deviceId {
+    final id = _p.getString('device_id');
+    if (id != null) return id;
+    final fresh = const Uuid().v4();
+    _p.setString('device_id', fresh);
+    return fresh;
+  }
+
+  List<String> get recentSearches => _p.getStringList('recent_searches') ?? const [];
+  Future<void> setRecentSearches(List<String> v) => _p.setStringList('recent_searches', v);
+
+  /// The pre-permission screen was shown (it is offered once, on the first follow).
+  bool get notifPermissionAsked => _p.getBool('notif_permission_asked') ?? false;
+  Future<void> setNotifPermissionAsked(bool v) => _p.setBool('notif_permission_asked', v);
+
+  Map<String, Object?>? get notificationSettings {
+    final raw = _p.getString('notification_settings');
+    return raw == null ? null : (jsonDecode(raw) as Map).cast<String, Object?>();
+  }
+
+  Future<void> setNotificationSettings(Map<String, Object?> v) => _p.setString('notification_settings', jsonEncode(v));
+
+  // Static mode: per-channel mute and which derived notifications were read.
+  Set<String> get mutedChannels => (_p.getStringList('muted_channels') ?? const <String>[]).toSet();
+  Future<void> setMutedChannels(Set<String> v) => _p.setStringList('muted_channels', v.toList());
+  Set<String> get readNotifications => (_p.getStringList('read_notifications') ?? const <String>[]).toSet();
+  Future<void> setReadNotifications(Set<String> v) => _p.setStringList('read_notifications', v.toList());
 
   Future<void> clearAll() => _p.clear();
 }

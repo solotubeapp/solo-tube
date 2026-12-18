@@ -1,0 +1,218 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:solo_tube/core/providers.dart';
+import 'package:solo_tube/data/local_store.dart';
+import 'package:solo_tube/features/channels/channel_screen.dart';
+import 'package:solo_tube/features/channels/following_screen.dart';
+import 'package:solo_tube/features/notifications/notif_permission_screen.dart';
+import 'package:solo_tube/features/notifications/notifications_screen.dart';
+import 'package:solo_tube/features/notifications/push_messaging.dart';
+import 'package:solo_tube/features/search/search_screen.dart';
+import 'package:solo_tube/models/discover_models.dart';
+import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/theme/app_theme.dart';
+
+import 'fakes.dart';
+
+const cityId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
+
+class ScreensRepo extends FakeRepo {
+  var followed = <ChannelSummary>[];
+  final muted = <String, bool>{};
+
+  @override
+  Future<List<ChannelSummary>> followedChannels() async => followed;
+
+  @override
+  Future<ChannelSummary> channel(String id) async =>
+      const ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', videoCount: 2, levelMin: 4, levelMax: 6, description: 'Walks.');
+
+  @override
+  Future<FeedPage> channelVideos(String id, {ChannelSort sort = ChannelSort.latest, String? cursor}) async => FeedPage(
+    sort == ChannelSort.latest
+        ? [card('aaaaaaaaaaa', title: 'Newest walk'), card('bbbbbbbbbbb', title: 'Easy walk', level: 3)]
+        : [card('bbbbbbbbbbb', title: 'Easy walk', level: 3), card('aaaaaaaaaaa', title: 'Newest walk')],
+    null,
+  );
+
+  @override
+  Future<void> setChannelMuted(String channelId, bool muted) async => this.muted[channelId] = muted;
+}
+
+Future<(ProviderContainer, GoRouter)> pump(WidgetTester t, String location, ScreensRepo repo, {LocalStore? local, PushMessaging? push}) async {
+  final store = local ?? await memoryStore();
+  final c = ProviderContainer(
+    overrides: [
+      localStoreProvider.overrideWithValue(store),
+      repositoryProvider.overrideWithValue(repo),
+      if (push != null) pushMessagingProvider.overrideWithValue(push),
+    ],
+  );
+  addTearDown(c.dispose);
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      GoRoute(path: '/home', builder: (_, _) => const Scaffold(body: Text('HOME'))),
+      GoRoute(path: '/search', builder: (_, s) => SearchScreen(initialQuery: s.uri.queryParameters['q'] ?? '')),
+      GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
+      GoRoute(path: '/notifications/permission', builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel'])),
+      GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
+      GoRoute(path: '/channel/:id', builder: (_, s) => ChannelScreen(channelId: s.pathParameters['id']!)),
+      GoRoute(path: '/watch/:id', builder: (_, s) => Scaffold(body: Text('WATCH ${s.pathParameters['id']}'))),
+    ],
+  );
+  addTearDown(router.dispose);
+  await t.pumpWidget(
+    UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp.router(theme: buildTheme(Brightness.dark), routerConfig: router),
+    ),
+  );
+  router.push(location);
+  await t.pumpAndSettle();
+  return (c, router);
+}
+
+/// Real Inter metrics (the default test font draws every glyph as a square, so a
+/// layout that fits on phones would "overflow" here).
+Future<void> loadInter() async {
+  final loader = FontLoader('Inter');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.sublistView(bytes)));
+  }
+  await loader.load();
+}
+
+void main() {
+  setUpAll(loadInter);
+  testWidgets('search: recent searches and topics, then results and the empty state', (t) async {
+    final repo = ScreensRepo()
+      ..onSearch = (q, f, topic, cur) => q == 'walk'
+          ? SearchResult(
+              videos: [card('aaaaaaaaaaa', title: 'A walk in Hanoi')],
+              channels: const [ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', videoCount: 12, levelMin: 4, levelMax: 6)],
+            )
+          : const SearchResult();
+    final local = await memoryStore({'recent_searches': ['street food']});
+    await pump(t, '/search', repo, local: local);
+
+    expect(find.text('Recent searches'), findsOneWidget);
+    expect(find.text('street food'), findsOneWidget);
+    expect(find.text('Browse topics'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), 'walk');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    expect(find.text('A walk in Hanoi'), findsOneWidget);
+    expect(find.text('City Diaries'), findsWidgets);
+    expect(local.recentSearches.first, 'walk');
+
+    await t.enterText(find.byType(TextField), 'zzzz');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    expect(find.text('No videos found'), findsOneWidget);
+    expect(find.text('Suggest a channel'), findsOneWidget);
+  });
+
+  testWidgets('search: following a channel from the results', (t) async {
+    final repo = ScreensRepo()
+      ..onSearch = (q, f, topic, cur) => const SearchResult(
+        channels: [ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', videoCount: 12, levelMin: 4, levelMax: 6)],
+      );
+    await pump(t, '/search?q=city', repo, local: await memoryStore({'notif_permission_asked': true}));
+    await t.tap(find.text('Follow').first);
+    await t.pumpAndSettle();
+    expect(repo.follows, [(cityId, true)]);
+    expect(find.text('Following'), findsWidgets);
+  });
+
+  testWidgets('notifications: empty state', (t) async {
+    await pump(t, '/notifications', ScreensRepo());
+    expect(find.text('You’re all caught up'), findsOneWidget);
+    expect(find.text('Find channels'), findsOneWidget);
+  });
+
+  testWidgets('notifications: grouped list, opening clears the badge, tap opens the video', (t) async {
+    final now = DateTime.now();
+    final repo = ScreensRepo()
+      ..inbox = [inboxItem('1', at: now), inboxItem('2', at: now.subtract(const Duration(days: 20)), read: true)]
+      ..unread = 1;
+    await pump(t, '/notifications', repo);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Earlier'), findsOneWidget);
+    expect(repo.readCalls.single.all, isTrue);
+    await t.tap(find.textContaining('Video 1').first);
+    await t.pumpAndSettle();
+    expect(find.textContaining('WATCH '), findsOneWidget);
+  });
+
+  testWidgets('bell shows the unread badge', (t) async {
+    final repo = ScreensRepo()..unread = 3;
+    final c = ProviderContainer(overrides: [localStoreProvider.overrideWithValue(await memoryStore()), repositoryProvider.overrideWithValue(repo)]);
+    addTearDown(c.dispose);
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(theme: buildTheme(Brightness.dark), home: const Scaffold(body: NotificationBell())),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel('Notifications, 3 unread'), findsOneWidget);
+  });
+
+  testWidgets('pre-permission: turning on asks the system and closes', (t) async {
+    final push = FakePush();
+    final repo = ScreensRepo();
+    await pump(t, '/notifications/permission?channel=City+Diaries', repo, push: push);
+    expect(find.text('Know when your channels post'), findsOneWidget);
+    expect(find.textContaining('City Diaries'), findsWidgets);
+    await t.tap(find.text('Turn on notifications'));
+    await t.pumpAndSettle();
+    expect(push.requests, 1);
+    expect(repo.pushTokens, hasLength(1));
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('pre-permission: maybe later never prompts', (t) async {
+    final push = FakePush();
+    await pump(t, '/notifications/permission', ScreensRepo(), push: push);
+    await t.tap(find.text('Maybe later'));
+    await t.pumpAndSettle();
+    expect(push.requests, 0);
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('channels you follow: list with mute', (t) async {
+    final repo = ScreensRepo()
+      ..followed = [const ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', videoCount: 3, levelMin: 4, levelMax: 6, following: true)];
+    await pump(t, '/following', repo);
+    expect(find.text('City Diaries'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Mute alerts for City Diaries'));
+    await t.pumpAndSettle();
+    expect(repo.muted[cityId], isTrue);
+    expect(find.text('Alerts muted for City Diaries'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('channels you follow: empty', (t) async {
+    await pump(t, '/following', ScreensRepo());
+    expect(find.text('No channels yet'), findsOneWidget);
+  });
+
+  testWidgets('channel page: videos latest or easiest first', (t) async {
+    await pump(t, '/channel/$cityId', ScreensRepo());
+    expect(find.text('City Diaries'), findsWidgets);
+    expect(find.text('Newest walk'), findsOneWidget);
+    expect(t.getTopLeft(find.text('Newest walk')).dy, lessThan(t.getTopLeft(find.text('Easy walk')).dy));
+    await t.tap(find.text('Easiest first'));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('Easy walk')).dy, lessThan(t.getTopLeft(find.text('Newest walk')).dy));
+  });
+}
