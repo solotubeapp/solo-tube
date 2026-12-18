@@ -211,6 +211,9 @@ func (s *Store) MergeUsers(ctx context.Context, from, into uuid.UUID) error {
 			`UPDATE users t SET level = f.level, native_lang = f.native_lang, onboarded_at = COALESCE(t.onboarded_at, f.onboarded_at)
 			   FROM users f WHERE f.id = $1 AND t.id = $2 AND t.onboarded_at IS NULL`,
 			`UPDATE events SET user_id = $2 WHERE user_id = $1 AND server_ts > now() - interval '90 days'`,
+			// Dictation (wave 2): today's finished sentences keep counting toward the Free limit.
+			`INSERT INTO dictation_log (user_id, day, item_key, correct, total, created_at)
+			   SELECT $2, day, item_key, correct, total, created_at FROM dictation_log WHERE user_id = $1 ON CONFLICT DO NOTHING`,
 		}
 		for _, q := range stmts {
 			if _, err := tx.Exec(ctx, q, from, into); err != nil {

@@ -31,6 +31,7 @@ type Config struct {
 	ReviewModel    string // meaning-check / editor pass
 	ClassifyModel  string // topics, level, tags
 	DictModel      string // dictionary entries for tapped words
+	ExplainModel   string // AI explain (wave 2)
 	EmbedModel     string
 
 	// Shared secret for the home-network edge agent that fetches audio and runs STT.
@@ -67,6 +68,7 @@ func Load() (Config, error) {
 		ReviewModel:       get("REVIEW_MODEL", "gemini-3.1-flash-lite"),
 		ClassifyModel:     get("CLASSIFY_MODEL", "gemini-3.1-flash-lite"),
 		DictModel:         get("DICT_MODEL", "gemini-3.1-flash-lite"),
+		ExplainModel:      get("EXPLAIN_MODEL", "gemini-3.1-flash-lite"),
 		EmbedModel:        get("EMBED_MODEL", "gemini-embedding-001"),
 		EdgeToken:         os.Getenv("EDGE_TOKEN"),
 		SMTPHost:          os.Getenv("SMTP_HOST"),
