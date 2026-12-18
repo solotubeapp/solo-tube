@@ -3,7 +3,22 @@ import { config } from '@/lib/config';
 import type { FeatureKey, Landing as LandingCopy } from '@/content/landing';
 import type { VideoCard as Video } from '@/lib/types';
 import { HeroDemo } from './HeroDemo';
-import { IconArrowRight, IconArrowUpRight, IconCards, IconCheck, IconChevronDown, IconClips, IconDictation, IconFlame, IconSpark, IconTap } from './Icons';
+import demo from '@/content/demo.json';
+import {
+  IconArrowRight,
+  IconArrowUpRight,
+  IconBookmark,
+  IconCards,
+  IconCheck,
+  IconChevronDown,
+  IconClips,
+  IconDictation,
+  IconFlame,
+  IconReplay,
+  IconSpark,
+  IconSpeaker,
+  IconTap,
+} from './Icons';
 import { LogoMark } from './Logo';
 import { StoreBadges } from './StoreBadges';
 import { VideoCard } from './VideoCard';
@@ -123,29 +138,52 @@ function Features({ t }: { t: LandingCopy }) {
   );
 }
 
+// Feature mocks redraw the app's own screens (design/wave2-screens): app copy is English,
+// Vietnamese text is gold and smaller than the English it translates.
+
+const WORD = demo.words.productivity;
+
 function TapMock() {
-  const rows = [
-    { w: 'productivity', ipa: '/ˌproʊdʌkˈtɪvəti/', vi: 'năng suất' },
-    { w: 'insight', ipa: '/ˈɪnsaɪt/', vi: 'sự thấu hiểu' },
-    { w: 'journey', ipa: '/ˈdʒɜːrni/', vi: 'hành trình' },
-    { w: 'enjoy', ipa: '/ɪnˈdʒɔɪ/', vi: 'thích; tận hưởng' },
-  ];
   return (
     <div className={styles.tapMock}>
-      <p className={styles.tapLine}>
-        about learning to <mark>enjoy</mark> the <mark>journey</mark>
-      </p>
-      <ul>
-        {rows.map((r) => (
-          <li key={r.w}>
-            <span className={styles.tapWord}>{r.w}</span>
-            <span className={styles.tapIpa}>{r.ipa}</span>
-            <span className={styles.tapVi} lang="vi">
-              {r.vi}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className={styles.tapSubs}>
+        <p className={styles.subEn}>
+          does <mark>productivity</mark> actually mean to me
+        </p>
+        <p className={styles.subVi} lang="vi">
+          năng suất thực sự có nghĩa gì với mình
+        </p>
+      </div>
+      <div className={styles.sheet}>
+        <div className={styles.sheetHead}>
+          <div>
+            <p className={styles.sheetWord}>{WORD.lemma}</p>
+            <p className={styles.sheetIpa}>
+              {WORD.ipa_us} · {WORD.pos}
+            </p>
+          </div>
+          <span className={styles.roundBtn}>
+            <IconSpeaker size={18} />
+          </span>
+        </div>
+        <div className={styles.sheetVi}>
+          <p className={styles.label}>Tiếng Việt</p>
+          <p className={styles.sheetMeaning} lang="vi">
+            {WORD.meaning}
+          </p>
+          <p className={styles.sheetDef} lang="vi">
+            {WORD.definition}
+          </p>
+        </div>
+        <div className={styles.sheetActions}>
+          <span className={styles.btnLight}>
+            <IconBookmark size={16} /> Save word
+          </span>
+          <span className={styles.btnDark}>
+            <IconSpark size={16} /> AI explain
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -153,21 +191,31 @@ function TapMock() {
 function FlashcardMock() {
   return (
     <div className={styles.flashMock}>
-      <div className={styles.flashCard}>
-        <span className={styles.flashTag}>B2</span>
-        <p className={styles.flashWord}>journey</p>
-        <p className={styles.flashSentence}>
-          learning to enjoy the <b>journey</b>
-        </p>
-        <p className={styles.flashVi} lang="vi">
-          hành trình
-        </p>
+      <div className={styles.flashStage}>
+        <div className={styles.flashGhost} />
+        <div className={styles.flashCard}>
+          <span className={styles.flashGot}>
+            <IconCheck size={14} /> Got it
+          </span>
+          <div className={styles.flashBody}>
+            <p className={styles.flashHead}>journey · noun</p>
+            <p className={styles.flashMeaning} lang="vi">
+              hành trình
+            </p>
+            <p className={styles.flashExample}>
+              “It’s mostly about learning to enjoy the <b>journey</b>.”
+            </p>
+          </div>
+          <p className={styles.flashFlip}>Tap to flip</p>
+        </div>
       </div>
-      <div className={styles.flashRates}>
-        <span>Again</span>
-        <span>Hard</span>
-        <span className={styles.flashGood}>Good</span>
-        <span>Easy</span>
+      <div className={styles.flashCounts}>
+        <span className={styles.countAgain}>
+          <b>1</b> Study again
+        </span>
+        <span className={styles.countGot}>
+          Got it <b>2</b>
+        </span>
       </div>
     </div>
   );
@@ -176,20 +224,29 @@ function FlashcardMock() {
 function DictationMock() {
   return (
     <div className={styles.dictMock}>
-      <p className={styles.dictPrompt}>
-        <span className={styles.dictWave}>
-          {Array.from({ length: 14 }, (_, i) => (
-            <i key={i} style={{ height: `${[6, 12, 18, 10, 22, 14, 8, 16, 20, 9, 13, 18, 7, 11][i]}px` }} />
-          ))}
+      <div className={styles.dictPlayer}>
+        <span className={styles.dictSpeaker}>
+          <IconSpeaker size={22} />
         </span>
-        0:36
+        <span className={styles.chip}>0.75x</span>
+        <span className={styles.chip}>
+          <IconReplay size={13} /> Replay
+        </span>
+      </div>
+      <p className={styles.label}>Your answer</p>
+      <p className={styles.dictAnswer}>
+        <span className={styles.ok}>about learning to</span> <span className={styles.bad}>enjoying</span> <span className={styles.ok}>enjoy</span>{' '}
+        <span className={styles.ok}>the journey</span>
       </p>
-      <p className={styles.dictText}>
-        <span className={styles.ok}>it&apos;s mostly about</span> <span className={styles.ok}>learning to</span> <span className={styles.bad}>enjoying</span>{' '}
-        <span className={styles.fix}>enjoy</span> <span className={styles.ok}>the journey</span>
-      </p>
-      <p className={styles.dictScore}>
-        <IconCheck size={16} /> 6 / 7
+      <p className={styles.dictResult}>
+        <IconCheck size={16} />
+        <span>
+          <b>5 of 6 words right.</b> “enjoy” here means{' '}
+          <span className={styles.vi} lang="vi">
+            tận hưởng
+          </span>
+          .
+        </span>
       </p>
     </div>
   );
@@ -198,16 +255,23 @@ function DictationMock() {
 function ClipsMock() {
   return (
     <div className={styles.clipsMock}>
-      {['Location: the one thing Singapore couldn’t buy', 'Why we misjudge probabilities'].map((title, i) => (
-        <div key={title} className={`${styles.clip} ${i === 1 ? styles.clipBack : ''}`}>
-          <span className={styles.clipTime}>0:{i ? '41' : '33'}</span>
-          <span className={styles.clipBars}>
-            <i />
-            <i />
-          </span>
-          <p>{title}</p>
-        </div>
-      ))}
+      <div className={styles.clipFrame}>
+        <span className={styles.clipSun} />
+        <span className={styles.clipHill} />
+        <span className={styles.clipBadge}>Clip · 0:18 / 0:42</span>
+        <span className={styles.clipProgress}>
+          <i />
+        </span>
+      </div>
+      <div className={styles.clipSubs}>
+        <p className={styles.clipDim}>and the main insight that I’ve realized</p>
+        <p className={styles.clipEn}>
+          It’s mostly about learning to enjoy the <span className={styles.dotted}>journey</span>.
+        </p>
+        <p className={styles.clipVi} lang="vi">
+          Chủ yếu là học cách tận hưởng hành trình.
+        </p>
+      </div>
     </div>
   );
 }
@@ -215,42 +279,45 @@ function ClipsMock() {
 function ExplainMock() {
   return (
     <div className={styles.explainMock}>
-      <p className={styles.bubbleQ}>Why “takes care of itself”?</p>
-      <p className={styles.bubbleA} lang="vi">
-        <span className={styles.aiTag}>
-          <IconSpark size={14} /> AI
-        </span>
-        “Take care of itself” nghĩa là <b>tự nó ổn thỏa</b>, không cần mình phải lo. Ở đây: khi thấy vui, năng suất sẽ tự đến.
+      <p className={styles.explainHead}>
+        <IconSpark size={18} /> AI explain
       </p>
+      <p className={styles.explainQuote}>“Productivity kind of just takes care of itself.”</p>
+      <p className={styles.explainBody} lang="vi">
+        <b>takes care of itself</b>: tự nó ổn thỏa, không cần mình phải lo. Ví dụ: <span className={styles.vi}>The problem took care of itself.</span>
+      </p>
+      <span className={styles.explainChip}>Give me 2 more examples</span>
+      <p className={styles.explainInput}>Ask anything about this sentence</p>
     </div>
   );
 }
 
 function StreakMock() {
-  const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  // One week of the app's streak calendar: done days gold, today (12) outlined.
+  const days = [8, 9, 10, 11, 12, 13, 14];
   return (
     <div className={styles.streakMock}>
-      <div className={styles.streakCount}>
-        <IconFlame size={28} />
-        <span>
-          <b>12</b> days
-        </span>
+      <div className={styles.streakHero}>
+        <IconFlame size={30} />
+        <p>
+          <b>7</b> day streak
+        </p>
       </div>
       <ol className={styles.week}>
-        {days.map((d, i) => (
-          <li key={i} className={i < 5 ? styles.dayDone : i === 5 ? styles.dayToday : ''}>
-            <span>{d}</span>
+        {days.map((d) => (
+          <li key={d} className={d < 12 ? styles.dayDone : d === 12 ? styles.dayToday : ''}>
+            {d}
           </li>
         ))}
       </ol>
       <dl className={styles.stats}>
         <div>
-          <dt>Minutes</dt>
-          <dd>146</dd>
+          <dt>Best streak</dt>
+          <dd>21 days</dd>
         </div>
         <div>
-          <dt>Words</dt>
-          <dd>58</dd>
+          <dt>This month</dt>
+          <dd>10 of 12 days</dd>
         </div>
       </dl>
     </div>

@@ -42,7 +42,7 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent 26%), linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.25) 46%, transparent 70%);
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent 26%), linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent 22%);
 }
 
 .topbar {
@@ -77,38 +77,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.caption {
-  position: absolute;
-  left: 6%;
-  right: 6%;
-  bottom: 28px;
+/* Subtitle band under the video (like the app's portrait player). */
+.subs {
+  position: relative;
   display: grid;
-  gap: 2px;
+  align-content: center;
+  gap: 3px;
+  height: 104px;
+  padding: 10px 16px 14px;
+  background: #000;
   text-align: center;
-  min-height: 3.4em;
-  align-content: end;
 }
 
-.capEn,
-.capVi {
-  font-size: clamp(14px, 2.1vw, 19px);
-  line-height: 1.3;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+.subEn,
+.subVi {
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.capEn {
-  font-weight: 600;
+.subEn {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   color: #fafafa;
 }
 
-.capVi {
-  font-weight: 500;
+.subVi {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.35;
   color: #f2d06b;
-  font-size: clamp(13px, 1.9vw, 17px);
 }
 
 .progress {
@@ -117,14 +118,38 @@
   right: 0;
   bottom: 0;
   height: 3px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .progress span {
+  position: relative;
   display: block;
   height: 100%;
   background: #21ca59;
   transition: width 0.6s linear;
+}
+
+.progress span::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: -4px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #21ca59;
+}
+
+@container demo (min-width: 540px) {
+  .subs {
+    height: 92px;
+  }
+  .subEn {
+    font-size: 18px;
+  }
+  .subVi {
+    font-size: 15px;
+  }
 }
 
 .time {

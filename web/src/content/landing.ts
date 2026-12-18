@@ -109,8 +109,8 @@ export const en: Landing = {
         body: 'Instant Vietnamese meaning, IPA, a short tip and native audio in US or UK English. No pausing, no copy-paste.',
       },
       flashcards: {
-        title: 'Flashcards that remember for you',
-        body: 'Save a word and it comes back with the sentence and the clip you heard it in, scheduled right before you would forget.',
+        title: 'Swipe flashcards',
+        body: 'Every word you save becomes a card. Tap to flip it, swipe right when you got it and left to study it again.',
       },
       dictation: {
         title: 'Dictation',
@@ -118,15 +118,15 @@ export const en: Landing = {
       },
       clips: {
         title: 'Clips',
-        body: 'Short, self-contained moments cut from longer videos. Perfect for five spare minutes.',
+        body: 'Short 16:9 moments cut from long videos, with big English and Vietnamese subtitles. Perfect for five spare minutes.',
       },
       explain: {
         title: 'AI explain',
         body: 'Ask why a sentence is said that way. Grammar, idioms and slang explained in Vietnamese, in context.',
       },
       streak: {
-        title: 'Streak and stats',
-        body: 'A daily streak, minutes watched and words learned keep you coming back, one video at a time.',
+        title: 'Daily streak',
+        body: 'Watch a video or review your words each day to keep your streak going, and see every day you learned on the calendar.',
       },
     },
   },
@@ -286,8 +286,8 @@ export const vi: Landing = {
         body: 'Nghĩa tiếng Việt, phiên âm IPA, mẹo phát âm và giọng đọc chuẩn Anh – Mỹ ngay lập tức. Không cần dừng video, không cần tra từ điển.',
       },
       flashcards: {
-        title: 'Flashcard nhớ giúp bạn',
-        body: 'Từ đã lưu quay lại cùng câu nói và đoạn clip nơi bạn nghe thấy nó, đúng lúc bạn sắp quên.',
+        title: 'Flashcard vuốt thẻ',
+        body: 'Mỗi từ bạn lưu thành một thẻ. Chạm để lật, vuốt phải khi đã thuộc, vuốt trái để học lại.',
       },
       dictation: {
         title: 'Chép chính tả',
@@ -295,15 +295,15 @@ export const vi: Landing = {
       },
       clips: {
         title: 'Clips',
-        body: 'Những đoạn ngắn trọn vẹn được cắt từ video dài. Vừa đủ cho năm phút rảnh rỗi.',
+        body: 'Những đoạn ngắn khung 16:9 cắt từ video dài, với phụ đề Anh – Việt cỡ lớn. Vừa đủ cho năm phút rảnh rỗi.',
       },
       explain: {
         title: 'Giải thích bằng AI',
         body: 'Hỏi vì sao câu này nói như vậy. Ngữ pháp, thành ngữ và tiếng lóng được giải thích bằng tiếng Việt, theo đúng ngữ cảnh.',
       },
       streak: {
-        title: 'Chuỗi ngày học và thống kê',
-        body: 'Chuỗi ngày học, số phút đã xem và số từ đã học giúp bạn duy trì thói quen, mỗi ngày một video.',
+        title: 'Chuỗi ngày học',
+        body: 'Xem một video hoặc ôn từ mỗi ngày để giữ chuỗi, và thấy mọi ngày bạn đã học trên lịch.',
       },
     },
   },

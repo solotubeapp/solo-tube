@@ -222,266 +222,452 @@
   }
 }
 
-/* Mock surfaces inside feature cards (follow the site theme). */
+/* Mock surfaces inside feature cards (follow the site theme). They redraw the app's
+   screens: EN white/bold, VI gold (--native) and smaller, app copy in English. */
 .tapMock,
-.flashCard,
 .dictMock,
 .explainMock,
-.streakMock {
+.streakMock,
+.clipsMock {
   border-radius: 16px;
   background: var(--bg);
   border: 1px solid var(--border-soft);
 }
 
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.vi {
+  color: var(--native);
+}
+
+/* --- tap a word (Translate.png) --- */
+
 .tapMock {
-  padding: 18px;
+  overflow: hidden;
   display: grid;
-  gap: 14px;
 }
 
-.tapLine {
+.tapSubs {
+  padding: 16px 16px 14px;
+  text-align: center;
+  display: grid;
+  gap: 2px;
+}
+
+.subEn {
   font-size: 17px;
-  font-weight: 500;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
-.tapLine mark {
-  background: var(--accent-soft);
-  color: inherit;
-  padding: 1px 4px;
+.subEn mark {
+  background: var(--text);
+  color: var(--bg);
+  padding: 0 4px;
   border-radius: 5px;
 }
 
-.tapMock ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
+.subVi {
+  font-size: 14px;
+  color: var(--native);
 }
 
-.tapMock li {
+.sheet {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px 18px 0 0;
   background: var(--surface);
+  border-top: 1px solid var(--border-soft);
 }
 
-.tapWord {
-  font-weight: 700;
+.sheetHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
 }
 
-.tapIpa {
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.sheetHead > div {
   min-width: 0;
 }
 
-.tapVi {
-  justify-self: end;
-  font-weight: 600;
-  color: var(--native);
-  text-align: right;
-}
-
-.flashMock {
-  display: grid;
-  gap: 10px;
-}
-
-.flashCard {
-  position: relative;
-  padding: 22px 18px 18px;
-  text-align: center;
-  display: grid;
-  gap: 4px;
-}
-
-.flashTag {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.flashWord {
-  font-size: 26px;
+.sheetWord {
+  font-size: 24px;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
-.flashSentence {
-  font-size: 14px;
+.sheetIpa {
+  font-size: 13px;
   color: var(--muted);
 }
 
-.flashVi {
-  margin-top: 6px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border);
+.roundBtn {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+}
+
+.sheetVi {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.sheetMeaning {
+  font-size: 17px;
   font-weight: 700;
   color: var(--native);
 }
 
-.flashRates {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.flashRates span {
-  display: grid;
-  place-items: center;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--bg);
-  border: 1px solid var(--border-soft);
+.sheetDef {
   font-size: 13px;
-  font-weight: 600;
+  line-height: 1.45;
   color: var(--text2);
 }
 
-.flashRates .flashGood {
-  background: var(--primary-fill);
-  color: var(--primary-ink);
-  border-color: transparent;
+.sheetActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
-.dictMock {
-  padding: 16px;
+.btnLight,
+.btnDark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.btnLight {
+  background: var(--primary-fill);
+  color: var(--primary-ink);
+}
+
+.btnDark {
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+@media (min-width: 1060px) {
+  .tapMock {
+    max-width: 400px;
+    justify-self: center;
+    width: 100%;
+  }
+}
+
+/* --- flashcards (Flashcard*.png): swipe cards, back = meaning + English example --- */
+
+.flashMock {
   display: grid;
   gap: 12px;
 }
 
-.dictPrompt {
+.flashStage {
+  position: relative;
+  padding: 6px 14px 0;
+}
+
+.flashGhost,
+.flashCard {
+  border-radius: 18px;
+  background: var(--raised);
+}
+
+.flashGhost {
+  position: absolute;
+  inset: 14px 26px -4px 22px;
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+}
+
+.flashCard {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  transform: rotate(4deg) translateX(10px);
+  box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.55);
+}
+
+.flashGot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  background: var(--green);
+  color: #0e0e0e;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.flashBody {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  text-align: center;
+  padding: 16px 14px 14px;
+}
+
+.flashHead {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
-.dictWave {
+.flashMeaning {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--native);
+}
+
+.flashExample {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.flashExample b {
+  color: var(--accent);
+}
+
+.flashFlip {
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.flashCounts {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px -28px 0;
+}
+
+.countAgain,
+.countGot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.countAgain b,
+.countGot b {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 28px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0e0e0e;
+}
+
+.countAgain b {
+  border-radius: 0 999px 999px 0;
+  background: var(--gold);
+}
+
+.countGot b {
+  border-radius: 999px 0 0 999px;
+  background: var(--green);
+}
+
+/* --- dictation (Dictation.png) --- */
+
+.dictMock {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.dictPlayer {
   display: flex;
   align-items: center;
-  gap: 3px;
-  height: 24px;
-  flex: 1;
+  gap: 8px;
 }
 
-.dictWave i {
-  display: block;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-  opacity: 0.8;
+.dictSpeaker {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: var(--primary-fill);
+  color: var(--primary-ink);
 }
 
-.dictText {
-  font-size: 16px;
-  line-height: 1.7;
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dictAnswer {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .ok {
-  border-bottom: 2px solid var(--accent);
+  color: var(--accent);
 }
 
 .bad {
-  color: var(--muted);
+  color: #e5484d;
   text-decoration: line-through;
 }
 
-.fix {
-  font-weight: 700;
+.dictResult {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dictResult svg {
+  flex-shrink: 0;
+  margin-top: 1px;
   color: var(--accent);
 }
 
-.dictScore {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
-}
+/* --- clips (Clips.png): 16:9 segment with big EN/VI subtitles below --- */
 
 .clipsMock {
+  overflow: hidden;
+}
+
+.clipFrame {
   position: relative;
-  height: 196px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: linear-gradient(180deg, #1f3f52, #2b5468);
 }
 
-.clip {
+.clipSun {
   position: absolute;
-  left: 50%;
-  top: 0;
-  width: 132px;
-  height: 196px;
-  transform: translateX(-70%) rotate(-4deg);
-  border-radius: 16px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 8px;
+  top: 14%;
+  right: 16%;
+  width: 22%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #e8b04a;
+}
+
+.clipHill {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  top: 66%;
+  height: 80%;
+  border-radius: 50%;
+  background: #2f6a80;
+}
+
+.clipBadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
   color: #fafafa;
-  background:
-    linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent 60%), radial-gradient(90% 70% at 70% 20%, rgba(242, 208, 107, 0.35), transparent 60%),
-    linear-gradient(160deg, #36584a, #1a2621);
-  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.6);
-  z-index: 2;
-}
-
-.clipBack {
-  transform: translateX(-10%) rotate(6deg);
-  background:
-    linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent 60%), radial-gradient(90% 70% at 30% 30%, rgba(92, 235, 147, 0.3), transparent 60%),
-    linear-gradient(160deg, #3a3a52, #1b1b24);
-  z-index: 1;
-}
-
-.clip p {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.clipTime {
-  position: absolute;
-  top: 10px;
-  left: 10px;
   font-size: 11px;
   font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.5);
+  font-variant-numeric: tabular-nums;
 }
 
-.clipBars {
-  display: grid;
-  gap: 4px;
+.clipProgress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.25);
 }
 
-.clipBars i {
+.clipProgress i {
   display: block;
-  height: 5px;
-  border-radius: 3px;
+  width: 43%;
+  height: 100%;
   background: #fafafa;
-  width: 80%;
 }
 
-.clipBars i + i {
-  width: 52%;
-  background: #f2d06b;
+.clipSubs {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px 14px;
 }
+
+.clipDim {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.clipEn {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.dotted {
+  text-decoration: underline dotted var(--muted);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.clipVi {
+  margin-top: -2px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--native);
+}
+
+/* --- AI explain (AiExplain.png) --- */
 
 .explainMock {
   padding: 14px;
@@ -489,74 +675,106 @@
   gap: 10px;
 }
 
-.bubbleQ,
-.bubbleA {
-  padding: 10px 14px;
-  border-radius: 16px;
-  font-size: 14px;
-  line-height: 1.5;
+.explainHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 800;
 }
 
-.bubbleQ {
-  justify-self: end;
-  max-width: 85%;
-  background: var(--primary-fill);
-  color: var(--primary-ink);
-  border-bottom-right-radius: 6px;
+.explainHead svg {
+  color: var(--accent);
+}
+
+.explainQuote {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.explainBody {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text2);
+}
+
+.explainBody b {
+  color: var(--text);
+}
+
+.explainChip {
+  justify-self: start;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
   font-weight: 600;
 }
 
-.bubbleA {
-  max-width: 95%;
+.explainInput {
+  padding: 9px 14px;
+  border-radius: 999px;
   background: var(--surface);
-  border-bottom-left-radius: 6px;
-}
-
-.bubbleA b {
-  color: var(--native);
-}
-
-.aiTag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--accent-soft);
-  color: var(--accent);
-  vertical-align: 1px;
-}
-
-.streakMock {
-  padding: 18px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.streakCount {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--accent);
-}
-
-.streakCount span {
-  font-size: 15px;
+  font-size: 13px;
   color: var(--muted);
 }
 
-.streakCount b {
-  font-size: 30px;
-  font-weight: 800;
+/* --- streak (Streak.png): gold, not green --- */
+
+.streakMock {
+  padding: 16px;
+  display: grid;
+  gap: 12px 16px;
+  justify-items: start;
+}
+
+@media (min-width: 560px) {
+  .streakMock {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'hero week' 'hero stats';
+  }
+  .streakHero {
+    grid-area: hero;
+    align-self: stretch;
+  }
+  .week {
+    grid-area: week;
+  }
+  .stats {
+    grid-area: stats;
+  }
+}
+
+.streakHero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 130px;
+  padding: 14px 20px;
+  text-align: center;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--gold) 13%, var(--bg));
+  color: var(--native);
+}
+
+.streakHero p {
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text);
+}
+
+.streakHero b {
+  display: block;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.05;
   letter-spacing: -0.03em;
-  margin-right: 4px;
 }
 
 .week {
@@ -570,33 +788,37 @@
 .week li {
   display: grid;
   place-items: center;
-  width: clamp(28px, 8vw, 34px);
-  height: clamp(28px, 8vw, 34px);
-  border-radius: 10px;
+  width: clamp(30px, 8.4vw, 36px);
+  height: clamp(30px, 8.4vw, 36px);
+  border-radius: 9px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--muted);
 }
 
 .week .dayDone {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--gold) 22%, var(--bg));
+  color: var(--native);
 }
 
 .week .dayToday {
-  box-shadow: inset 0 0 0 2px var(--accent);
-  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--gold);
+  background: color-mix(in srgb, var(--gold) 10%, var(--bg));
+  color: var(--native);
 }
 
 .stats {
   display: flex;
-  gap: 20px;
+  gap: 10px;
   margin: 0;
 }
 
 .stats div {
   display: grid;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface);
 }
 
 .stats dt {
@@ -606,7 +828,7 @@
 
 .stats dd {
   margin: 0;
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }

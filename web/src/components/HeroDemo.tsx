@@ -114,18 +114,21 @@ export function HeroDemo({ t }: { t: Landing['demo'] }) {
               {demo.video.cefr} · {t.level} {demo.video.level}
             </span>
           </div>
-          <div className={styles.caption} aria-live="off">
-            <p className={styles.capEn}>{cue.en}</p>
-            <p className={styles.capVi} lang="vi">
-              {cue.vi}
-            </p>
-          </div>
-          <div className={styles.progress} aria-hidden="true">
-            <span style={{ width: `${progress}%` }} />
-          </div>
           <span className={styles.time} aria-hidden="true">
             {formatDuration(elapsed)} / {formatDuration(demo.video.duration_sec)}
           </span>
+        </div>
+
+        {/* Portrait player: the bilingual subtitles sit in a band under the picture,
+            never over it (overlay is for landscape fullscreen only). */}
+        <div className={styles.subs} aria-live="off">
+          <p className={styles.subEn}>{cue.en}</p>
+          <p className={styles.subVi} lang="vi">
+            {cue.vi}
+          </p>
+          <div className={styles.progress} aria-hidden="true">
+            <span style={{ width: `${progress}%` }} />
+          </div>
         </div>
 
         <div className={styles.body}>

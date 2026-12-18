@@ -47,9 +47,9 @@ export const IconDictation = (p: P) => (
 );
 export const IconClips = (p: P) => (
   <Icon {...p}>
-    <rect x="6" y="3" width="12" height="18" rx="3" />
-    <path d="M3 6v12M21 6v12" />
-    <path d="M9.5 15h5M9.5 17.5h3" />
+    <rect x="3" y="4" width="18" height="10.5" rx="2.5" />
+    <path d="M10.5 7.4v4.7l3.8-2.35z" />
+    <path d="M5 18h14M8 21h8" />
   </Icon>
 );
 export const IconSpark = (p: P) => (
@@ -76,6 +76,12 @@ export const IconArrowRight = (p: P) => (
 export const IconArrowUpRight = (p: P) => (
   <Icon {...p}>
     <path d="M7 17L17 7M8 7h9v9" />
+  </Icon>
+);
+export const IconReplay = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+    <path d="M4.5 4v4h4" />
   </Icon>
 );
 export const IconSun = (p: P) => (
