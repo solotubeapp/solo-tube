@@ -115,3 +115,21 @@ func (s *Server) getVideoClips(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+// getClip serves GET /v1/clips/{id}: one clip, for a shared /clip/<id> link (wave 3).
+func (s *Server) getClip(w http.ResponseWriter, r *http.Request) {
+	id, ok := clipParam(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.Store.ClipCardsByIDs(r.Context(), caller(r).ID, []uuid.UUID{id})
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if len(items) == 0 {
+		writeErr(w, http.StatusNotFound, "not_found", "unknown clip")
+		return
+	}
+	writeJSON(w, http.StatusOK, items[0])
+}

@@ -63,6 +63,10 @@ class ApiRepository with _ApiDiscover, _ApiProfile, _ApiPremium, FollowChangeEve
   @override
   final Dio _dio;
 
+  /// The authenticated HTTP client, for the API clients of other features
+  /// (growth_repository.dart) so every call carries the same headers.
+  Dio get http => _dio;
+
   /// Streak (wave 2): seconds of video watched, reported once the server has them.
   final void Function(double seconds)? onWatched;
 
@@ -297,6 +301,9 @@ class ApiRepository with _ApiDiscover, _ApiProfile, _ApiPremium, FollowChangeEve
 
   @override
   Future<ClipPage> savedClips({String? cursor}) async => _clipPage(await _get('/v1/clips/saved', {'cursor': ?cursor}));
+
+  @override
+  Future<Clip> clip(String id) async => Clip.fromJson(await _get('/v1/clips/${Uri.encodeComponent(id)}'));
 }
 
 /// Maps an AI explain HTTP error to what the app shows.

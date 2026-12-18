@@ -1,21 +1,20 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/events.dart';
-import '../../core/platform/web_url.dart';
 import '../../core/providers.dart';
-import '../../core/share_link.dart';
 import '../../models/clip.dart';
 import '../../models/models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../auth/guest_prompt.dart';
+import '../share/share_card.dart';
+import '../share/share_screen.dart';
 import '../translate/word_sheet.dart';
 import 'clip_logic.dart';
 import 'clip_player.dart';
@@ -36,6 +35,15 @@ class ClipsFeedScreen extends ConsumerStatefulWidget {
 
 class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
   ClipTab _tab = ClipTab.forYou;
+
+  @override
+  void initState() {
+    super.initState();
+    // A shared clip opens in For You (route /clip/:id).
+    ref.listenManual(clipsFeedProvider(ClipTab.forYou).select((s) => s.focusSeq), (_, _) {
+      if (mounted && _tab != ClipTab.forYou) setState(() => _tab = ClipTab.forYou);
+    });
+  }
 
   void _select(ClipTab t) {
     if (t == _tab) return;
@@ -293,6 +301,8 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
         wordIndex: wordIndex,
         videoId: clip.videoId,
         at: cue.start,
+        cue: cue,
+        video: clip.video,
         onReplay: pb == null
             ? null
             : () {
@@ -381,13 +391,11 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     }
   }
 
+  /// Share: the clip's story card (wave 3), whose link opens this clip in Clips. The
+  /// Share screen covers the tab, which pauses the clip.
   Future<void> _share(Clip clip) async {
-    HapticFeedback.selectionClick();
-    final url = clipShareUrl(clip, appBaseUri());
-    final text = '${clip.title.isNotEmpty ? clip.title : clip.video.title} · ${clip.channel.title}. Learn English with bilingual subtitles on Solo Tube.';
     _onClipEvent(clip, const ClipEvent('clip_share'), (_pool[clip.id]?.position.value ?? clip.startSec) - clip.startSec);
-    final outcome = await shareLink(title: 'Solo Tube', text: text, url: url);
-    if (mounted) showShareOutcome(context, outcome);
+    await showShareCard(context, ClipCardData(clip));
   }
 
   void _watchFull(Clip clip) {
@@ -410,6 +418,17 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
         if (_pages.hasClients && _pages.page?.round() != _current) _pages.jumpToPage(_current);
       }
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncPool());
+    });
+    // A shared clip was put on screen (route /clip/:id): show it.
+    ref.listen(clipsFeedProvider(widget.tab).select((s) => s.focusSeq), (_, _) {
+      final i = ref.read(clipsFeedProvider(widget.tab)).index;
+      _currentPlayback?.leave();
+      _current = i;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_pages.hasClients && _pages.page?.round() != i) _pages.jumpToPage(i);
+        _syncPool();
+      });
     });
 
     if (s.items.isEmpty) {
@@ -473,17 +492,6 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
       ),
     );
   }
-}
-
-/// The share link of a clip: the web app's player at the clip start when running in
-/// a browser ([base] is the app's address, its `<base href>`), the YouTube video at
-/// that moment elsewhere.
-String clipShareUrl(Clip clip, Uri? base, {bool web = kIsWeb}) {
-  final t = clip.startSec.floor();
-  if (base != null && web) {
-    return base.removeFragment().resolve('watch/${Uri.encodeComponent(clip.videoId)}?t=$t').toString();
-  }
-  return 'https://www.youtube.com/watch?v=${clip.videoId}&t=${t}s';
 }
 
 /// "Swipe up for next", shown on the first visit until the learner swipes.

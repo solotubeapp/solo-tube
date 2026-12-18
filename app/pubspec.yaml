@@ -38,6 +38,7 @@ dependencies:
   in_app_purchase_android: ^0.5.5
   in_app_purchase_storekit: ^0.4.17+1
   url_launcher: ^6.3.3
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

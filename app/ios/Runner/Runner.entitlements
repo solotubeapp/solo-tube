@@ -8,5 +8,11 @@
 	     Cloud Messaging. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Share and invite links (wave 3) open in the app: universal links for the host in
+	     Flutter/Links.xcconfig. Needs the Associated Domains capability on the App ID. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:$(SOLOTUBE_LINK_HOST)</string>
+	</array>
 </dict>
 </plist>

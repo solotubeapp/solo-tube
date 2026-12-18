@@ -10,10 +10,9 @@ import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../dictation/limit_sheet.dart';
 
-/// Where "Invite a friend, get +100" leads (the referral screen), or null while the
-/// app has no referral screen: the option is then hidden. The referral feature sets
-/// it (overrides this provider) when it ships.
-final referralRouteProvider = Provider<String?>((ref) => null);
+/// Where "Invite a friend, get +100" leads (the Invite friends screen). Null hides
+/// the option (tests can override it).
+final referralRouteProvider = Provider<String?>((ref) => '/invite');
 
 /// Today's Free tap-translations as the server last reported them (null: not known
 /// yet, or unlimited).

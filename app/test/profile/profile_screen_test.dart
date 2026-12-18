@@ -109,6 +109,20 @@ void main() {
     expect(find.text('Nothing watched yet'), findsOneWidget);
   });
 
+  testWidgets('Profile > Invite friends opens the Invite screen (the preview explains invites are in the app)', (tester) async {
+    await pumpApp(tester, location: '/profile', now: now, prefs: {'onboarded': true, 'level': 5.0});
+    await tester.ensureVisible(find.text('Invite friends'));
+    expect(find.descendant(of: find.widgetWithText(ListTile, 'Invite friends'), matching: find.text('Get +100')), findsOneWidget);
+    await tester.tap(find.text('Invite friends'));
+    await tester.pumpAndSettle();
+    expect(find.text('Give 100, get 100'), findsOneWidget);
+    expect(find.text('Invites work in the Solo Tube app'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Give 100, get 100'), findsNothing);
+    expect(find.text('Invite friends'), findsOneWidget, reason: 'back on Profile');
+  });
+
   testWidgets('Premium accounts see no banner', (tester) async {
     await pumpApp(
       tester,

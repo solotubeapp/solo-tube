@@ -11,6 +11,7 @@ import (
 	"github.com/hibiken/asynq"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/app"
+	"github.com/solotubeapp/solo-tube/backend/internal/growth"
 	"github.com/solotubeapp/solo-tube/backend/internal/notify"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 )
@@ -56,6 +57,10 @@ func main() {
 	}
 	d.Notify.Register(mux)
 
+	// Share and invite link opens (wave 3): counted in Redis, added to Postgres in batches.
+	clicks := &growth.Clicks{Redis: d.Redis, Store: d.Store}
+	mux.HandleFunc(growth.TaskFlushClicks, func(ctx context.Context, _ *asynq.Task) error { return clicks.Flush(ctx) })
+
 	// Periodic jobs. Unique() keeps several worker replicas from scheduling the same run twice.
 	sched := asynq.NewScheduler(d.RedisOpt, &asynq.SchedulerOpts{Location: time.UTC})
 	periodic := []struct {
@@ -69,6 +74,7 @@ func main() {
 		{"17 * * * *", pipeline.TaskRefreshMetadata, 50 * time.Minute},
 		// Resumable DB upkeep (partition indexes, search backfill): a no-op once done.
 		{"41 * * * *", pipeline.TaskDBMaintenance, 55 * time.Minute},
+		{"* * * * *", growth.TaskFlushClicks, 50 * time.Second},
 	}
 	for _, p := range periodic {
 		opts := []asynq.Option{asynq.Queue(pipeline.QueueLow), asynq.Unique(p.unique)}

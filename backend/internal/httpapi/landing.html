@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.Title}} · Solo Tube</title>
+<meta name="description" content="{{.Description}}">
+<meta name="theme-color" content="#212121">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Solo Tube">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+{{if .Image}}<meta property="og:image" content="{{.Image}}">
+<meta name="twitter:image" content="{{.Image}}">{{end}}
+<meta property="og:url" content="{{.URL}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{.Title}}">
+<meta name="twitter:description" content="{{.Description}}">
+{{if .IOSAppStoreID}}<meta name="apple-itunes-app" content="app-id={{.IOSAppStoreID}}, app-argument={{.URL}}">{{end}}
+<link rel="canonical" href="{{.URL}}">
+<link rel="icon" type="image/png" href="{{.Base}}/favicon.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#212121;color:#FAFAFA;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:440px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 20px max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:18px;min-height:100vh}
+.brand{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:800;letter-spacing:-.4px;color:#FAFAFA;text-decoration:none}
+.brand svg{width:34px;height:34px}
+.card{border-radius:22px;padding:22px;background:linear-gradient(160deg,#1B3A2A 0%,#141414 62%);border:1px solid #2D5A3D;display:flex;flex-direction:column;gap:12px}
+.thumb{width:100%;aspect-ratio:16/9;border-radius:12px;object-fit:cover;background:#1F3A4A}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.5px;color:#B0B0B0;text-transform:uppercase}
+h1{margin:0;font-size:24px;line-height:1.3;font-weight:800}
+.native{font-size:16px;font-weight:600;line-height:1.45;color:#F2D06B}
+.muted{font-size:14px;line-height:1.5;color:#D0D0D0}
+.small{font-size:12px;color:#B0B0B0}
+.big{font-size:44px;font-weight:800;letter-spacing:-1px;line-height:1.1}
+.code{display:flex;align-items:center;gap:8px;height:56px;padding:0 6px 0 16px;border-radius:14px;background:#2C2C2C;border:1px solid #3D3D3D}
+.code span{flex-grow:1;font-size:22px;font-weight:800;letter-spacing:3px}
+button,.btn{font:inherit;cursor:pointer}
+.code button{height:44px;padding:0 14px;border-radius:10px;border:none;background:#FAFAFA;color:#212121;font-size:14px;font-weight:700}
+.btns{display:flex;flex-direction:column;gap:10px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;height:54px;border-radius:16px;font-size:16px;font-weight:700;text-decoration:none}
+.primary{background:#FAFAFA;color:#212121}
+.secondary{background:#2C2C2C;color:#FAFAFA;border:1px solid #3D3D3D}
+footer{margin-top:auto;font-size:12px;color:#8A8A8A;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<a class="brand" href="{{.Base}}/">{{.Logo}}Solo Tube</a>
+<section class="card">
+{{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" referrerpolicy="no-referrer">{{end}}
+{{if .Eyebrow}}<div class="eyebrow">{{.Eyebrow}}</div>{{end}}
+{{if .Big}}<div class="big">{{.Big}}</div>{{end}}
+<h1>{{.Heading}}</h1>
+{{if .Native}}<div class="native">{{.Native}}</div>{{end}}
+{{if .Body}}<div class="muted">{{.Body}}</div>{{end}}
+{{if .Note}}<div class="small">{{.Note}}</div>{{end}}
+</section>
+{{if .InviteCode}}
+<div class="eyebrow">Your invite code</div>
+<div class="code"><span id="code">{{.InviteCode}}</span><button id="copy" type="button">Copy</button></div>
+<div class="small">Install Solo Tube, sign in, then open Profile › Invite friends › Have a code? if the code isn't filled in for you.</div>
+{{end}}
+<div class="btns">
+{{if .AppStoreURL}}<a class="btn primary" href="{{.AppStoreURL}}">Download on the App Store</a>{{end}}
+{{if .PlayStoreURL}}<a class="btn {{if .AppStoreURL}}secondary{{else}}primary{{end}}" href="{{.PlayStoreURL}}">Get it on Google Play</a>{{end}}
+{{if .WebURL}}<a class="btn secondary" href="{{.WebURL}}">{{.WebLabel}}</a>{{end}}
+</div>
+<footer>Learn English with real YouTube videos, with English and Vietnamese subtitles.</footer>
+</main>
+{{if .InviteCode}}<script nonce="{{.Nonce}}">
+(function(){
+  var code = {{.InviteCode}};
+  // Deferred invite: the web app (same site) reads this on its next start, so the
+  // code survives the sign-up. shared_preferences keeps strings JSON-encoded under "flutter.".
+  try { localStorage.setItem('flutter.pending_invite', JSON.stringify(JSON.stringify({code: code, at: Date.now()}))); } catch (e) {}
+  var b = document.getElementById('copy');
+  b.addEventListener('click', function(){
+    var done = function(){ b.textContent = 'Copied'; };
+    if (navigator.clipboard) { navigator.clipboard.writeText(code).then(done, function(){}); }
+  });
+})();
+</script>{{end}}
+</body>
+</html>

@@ -10,6 +10,11 @@ abstract final class AppConfig {
   /// Where the static snapshot lives (relative to the web app by default).
   static const staticBase = String.fromEnvironment('STATIC_BASE', defaultValue: 'data');
 
+  /// Public site of share and invite links (`<shareBase>/i/<code>`, `/s/<id>`) and of
+  /// the web app they fall back to. Switch to https://watchsolotube.com once the
+  /// domain is live (and set the same host in the iOS/Android link config).
+  static const shareBase = String.fromEnvironment('SHARE_BASE', defaultValue: 'https://solotube-preview.web.app');
+
   static bool get isStatic => dataSource == 'static';
 
   /// Preview builds without Firebase: show every sign-in option (they explain that

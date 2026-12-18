@@ -19,6 +19,7 @@ class ClipFeedState {
     this.loadedOnce = false,
     this.index = 0,
     this.requestIds = const {},
+    this.focusSeq = 0,
   });
   final List<Clip> items;
   final String? cursor;
@@ -28,6 +29,10 @@ class ClipFeedState {
 
   /// Ranking request of each clip (logged with its events so the ranker can learn).
   final Map<String, String> requestIds;
+
+  /// Bumped when a shared clip is put on screen ([ClipFeedNotifier.focus]): the pager
+  /// jumps to [index].
+  final int focusSeq;
 
   bool get hasMore => cursor != null;
 
@@ -39,6 +44,7 @@ class ClipFeedState {
     bool? loadedOnce,
     int? index,
     Map<String, String>? requestIds,
+    int? focusSeq,
   }) => ClipFeedState(
     items: items ?? this.items,
     cursor: cursor != null ? cursor() : this.cursor,
@@ -47,6 +53,7 @@ class ClipFeedState {
     loadedOnce: loadedOnce ?? this.loadedOnce,
     index: index ?? this.index,
     requestIds: requestIds ?? this.requestIds,
+    focusSeq: focusSeq ?? this.focusSeq,
   );
 }
 
@@ -68,11 +75,22 @@ class ClipFeedNotifier extends Notifier<ClipFeedState> {
       for (final c in p.items) c.id: p.requestId!,
   };
 
+  /// A shared clip waiting for the first page (it goes first in it).
+  Clip? _focused;
+
   Future<void> refresh() async {
     state = state.copyWith(loading: true, error: () => null);
     try {
       final page = await ref.read(repositoryProvider).clipsFeed(tab);
-      state = ClipFeedState(items: page.items, cursor: page.nextCursor, loadedOnce: true, requestIds: _ids(page));
+      final focused = _focused;
+      _focused = null;
+      state = ClipFeedState(
+        items: [?focused, ...page.items.where((c) => c.id != focused?.id)],
+        cursor: page.nextCursor,
+        loadedOnce: true,
+        requestIds: _ids(page),
+        focusSeq: state.focusSeq + (focused != null ? 1 : 0),
+      );
     } catch (e) {
       state = state.copyWith(loading: false, error: () => e, loadedOnce: true);
     }
@@ -93,6 +111,16 @@ class ClipFeedNotifier extends Notifier<ClipFeedState> {
     } catch (e) {
       state = state.copyWith(loading: false, error: () => e);
     }
+  }
+
+  /// Puts [clip] (opened from a shared link) on screen: at the learner's place in the
+  /// feed, or first in the page still loading. The rest of the feed follows it.
+  void focus(Clip clip) {
+    final items = [...state.items]..removeWhere((c) => c.id == clip.id);
+    if (!state.loadedOnce) _focused = clip;
+    final at = state.index.clamp(0, items.length);
+    items.insert(at, clip);
+    state = state.copyWith(items: items, index: at, focusSeq: state.focusSeq + 1);
   }
 
   /// The learner is on clip [i]: remember it and prefetch the next page near the end.

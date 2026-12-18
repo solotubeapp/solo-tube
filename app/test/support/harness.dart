@@ -14,6 +14,7 @@ import 'package:solo_tube/features/flashcards/flashcard_screen.dart';
 import 'package:solo_tube/features/premium/devices_screen.dart';
 import 'package:solo_tube/features/premium/premium_screen.dart';
 import 'package:solo_tube/features/premium/stats_screen.dart';
+import 'package:solo_tube/features/growth/invite_screen.dart';
 import 'package:solo_tube/features/profile/profile_screen.dart';
 import 'package:solo_tube/features/profile/settings_screen.dart';
 import 'package:solo_tube/features/profile/video_list_screens.dart';
@@ -130,6 +131,7 @@ Future<Harness> pumpApp(
       GoRoute(path: '/devices/limit', builder: (_, _) => const DeviceLimitScreen()),
       GoRoute(path: '/signin', builder: (_, _) => placeholder('signin')),
       GoRoute(path: '/channel/:id', builder: (_, s) => placeholder('channel ${s.pathParameters['id']}')),
+      GoRoute(path: '/invite', builder: (_, s) => InviteScreen(code: s.uri.queryParameters['code'])), // wave 3
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [

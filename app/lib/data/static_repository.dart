@@ -368,6 +368,13 @@ class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, Fol
 
   @override
   Future<ClipPage> savedClips({String? cursor}) async => ClipPage(cursor != null ? const [] : _local.savedClips, null);
+
+  @override
+  Future<Clip> clip(String id) async {
+    final c = (await _allClips()).where((c) => c.id == id).firstOrNull;
+    if (c == null) throw const NotFoundException();
+    return _withLocalState(c, _local.follows, {for (final s in _local.savedClips) s.id});
+  }
 }
 
 /// Same normalisation as the server: lower case, strip punctuation and a trailing 's.

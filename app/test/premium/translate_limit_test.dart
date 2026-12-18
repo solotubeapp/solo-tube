@@ -128,7 +128,7 @@ void main() {
       expect(find.text('20 / 20'), findsOneWidget);
       expect(find.text('Wait until tomorrow'), findsOneWidget);
       expect(find.text('20 new translations at 00:00'), findsOneWidget);
-      expect(find.text('Invite a friend, get +100'), findsNothing, reason: 'no referral screen yet');
+      expect(find.text('Invite a friend, get +100'), findsOneWidget);
       expect(c.read(translationQuotaProvider)!.reached, isTrue);
 
       await t.tap(find.text('Try Premium free for 7 days'));

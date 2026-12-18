@@ -110,6 +110,10 @@ abstract interface class SoloRepository {
   /// The learner's saved clips, most recently saved first.
   Future<ClipPage> savedClips({String? cursor});
 
+  /// One clip, for a shared `/clip/<id>` link (wave 3). Throws [NotFoundException]
+  /// when the clip is gone.
+  Future<Clip> clip(String id);
+
   // Search, channels & new-video notifications (wave 2) ----------------------
   Future<SearchResult> search(String query, {SearchFilter filter = SearchFilter.all, int? topic, String? cursor});
   Future<List<SearchSuggestion>> suggest(String query);

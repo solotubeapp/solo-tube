@@ -18,6 +18,8 @@ import 'features/auth/sign_in_screen.dart';
 import 'features/clips/clips_feed_screen.dart';
 import 'features/dictation/dictation_screen.dart';
 import 'features/flashcards/flashcard_screen.dart';
+import 'features/growth/invite_screen.dart';
+import 'features/growth/link_screens.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/language_screen.dart';
 import 'features/onboarding/level_screen.dart';
@@ -47,7 +49,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: onboarded,
     // An unknown link (old share link, typo) lands on Home instead of an error page.
     onException: (_, _, router) => router.go('/home'),
-    redirect: (context, state) => gate.redirect(location: state.matchedLocation, uri: state.uri.toString(), onboarded: onboarded.value),
+    redirect: (context, state) {
+      rememberInviteFromLink(ref, state.uri); // invite links (wave 3)
+      return gate.redirect(location: state.matchedLocation, uri: state.uri.toString(), onboarded: onboarded.value);
+    },
     routes: [
       // The site root (path URLs on the web) is Home.
       GoRoute(path: '/', redirect: (_, _) => '/home'),
@@ -110,6 +115,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/channel/:id',
         builder: (_, s) => ChannelScreen(key: ValueKey(s.pathParameters['id']), channelId: s.pathParameters['id']!),
+      ),
+      // Invites, share links, shared clips (wave 3).
+      GoRoute(path: '/invite', builder: (_, s) => InviteScreen(code: s.uri.queryParameters['code'])),
+      GoRoute(path: '/i/:code', redirect: (_, s) => inviteLinkRedirect(s.pathParameters['code']!)),
+      GoRoute(
+        path: '/s/:id',
+        builder: (_, s) => ShortLinkScreen(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/clip/:id',
+        builder: (_, s) => ClipLinkScreen(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!),
       ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
