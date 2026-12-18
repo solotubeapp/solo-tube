@@ -201,7 +201,7 @@ class FakeRepo implements SoloRepository {
   Future<VideoDetail> video(String id) async => VideoDetail(card: card(id, 'Video $id'), description: '', following: false);
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async {
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async {
     final e = dict[word.toLowerCase()];
     if (e == null) throw const NotFoundException();
     return e;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,14 +55,20 @@ class FakeSource implements SeasonalSource {
   }
 }
 
-Future<ProviderContainer> seasonContainer({required DateTime now, SeasonalSource? source, Map<String, Object> prefs = const {}, String? preview}) async {
+Future<ProviderContainer> seasonContainer({
+  required DateTime now,
+  SeasonalSource? source,
+  Map<String, Object> prefs = const {},
+  String? preview,
+  DateTime Function()? clock,
+}) async {
   SharedPreferences.setMockInitialValues(prefs);
   final local = LocalStore(await SharedPreferences.getInstance());
   final c = ProviderContainer(
     overrides: [
       localStoreProvider.overrideWithValue(local),
       repositoryProvider.overrideWithValue(FakeRepo()),
-      seasonalClockProvider.overrideWithValue(() => now),
+      seasonalClockProvider.overrideWithValue(clock ?? () => now),
       seasonalSourceProvider.overrideWithValue(source ?? FakeSource(() => const SeasonalFetch())),
       seasonalPreviewProvider.overrideWithValue(preview),
     ],
@@ -255,6 +262,43 @@ void main() {
       await settle();
       expect(c.read(activeSeasonProvider), isNull);
       expect(((c.read(localStoreProvider).settings[SeasonalThemeNotifier.cacheKey] as Map)['packs'] as List), isEmpty);
+    });
+
+    // Review #21: a pack switched off on the server leaves running apps within the
+    // server's refresh interval, and apps coming back after 15 minutes ask again.
+    test('while a pack shows, the app asks again every refresh_sec and on resume after 15 minutes', () {
+      fakeAsync((async) {
+        var clock = now;
+        final src = FakeSource(() => SeasonalFetch(packs: [schedule.first], etag: '"t1"', refresh: const Duration(minutes: 30)));
+        late ProviderContainer c;
+        seasonContainer(now: now, source: src, clock: () => clock).then((v) => c = v);
+        async.flushMicrotasks();
+        c.listen(activeSeasonProvider, (_, _) {});
+        async.flushMicrotasks();
+        expect(src.calls, 1);
+        expect(c.read(activeSeasonProvider)?.id, 'noel');
+
+        // The server switches the pack off; the running app learns within 30 minutes.
+        src.next = () => const SeasonalFetch(etag: '"t0"', refresh: Duration(hours: 6));
+        clock = clock.add(const Duration(minutes: 30));
+        async.elapse(const Duration(minutes: 30, seconds: 1));
+        expect(src.calls, 2);
+        expect(c.read(activeSeasonProvider), isNull);
+        // Nothing shows now: no more polling.
+        async.elapse(const Duration(hours: 2));
+        expect(src.calls, 2);
+
+        // Resume: after 15 minutes the app asks again, even with a 6-hour refresh.
+        final n = c.read(seasonalThemeProvider.notifier);
+        clock = clock.add(const Duration(minutes: 10));
+        n.resumed();
+        async.flushMicrotasks();
+        expect(src.calls, 2, reason: 'fresh enough');
+        clock = clock.add(const Duration(minutes: 6));
+        n.resumed();
+        async.flushMicrotasks();
+        expect(src.calls, 3);
+      });
     });
 
     test('refresh(ifOlderThan) skips a fresh config', () async {

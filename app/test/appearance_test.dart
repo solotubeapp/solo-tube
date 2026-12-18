@@ -316,7 +316,7 @@ void main() {
 
 class _LookupRepo extends FakeRepo {
   @override
-  Future<DictEntry> lookup(String word, String lang) async => DictEntry(
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async => DictEntry(
     lemma: 'commute',
     ipaUs: '/kəˈmjuːt/',
     ipaUk: '',

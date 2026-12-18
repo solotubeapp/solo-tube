@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -16,12 +18,26 @@ import (
 // learner removes another device. Learners can remove MaxDeviceRemovals devices per
 // DeviceRemovalWindow; devices unused for DeviceInactiveAfter lose their slot.
 // Free accounts have no device limit.
+//
+// The slot state (premium_at, premium_removed_at/_reason) is apart from the push
+// columns (revoked_at/revoke_reason, push_token): a device without Premium still gets
+// notifications, and registering a push token never gives a slot back.
+//
+// Each install also holds a secret key (X-Device-Key) whose hash is bound to its row the
+// first time it is seen (SeenDevice); the API treats a request naming the id without
+// the key as coming from no device. Clients only ever see DeviceHandle, never raw ids.
+// What remains possible: someone who copies both the id and the key out of an
+// install's storage (easy in a web browser's localStorage) can share that one slot;
+// the 3-slot limit, the removal limit and the 60-day expiry bound what that buys.
 
 const (
 	MaxPremiumDevices   = 3
 	MaxDeviceRemovals   = 3
 	DeviceRemovalWindow = 30 * 24 * time.Hour
 	DeviceInactiveAfter = 60 * 24 * time.Hour
+	// MaxDeviceRows bounds the device rows of one account: when a new install is
+	// seen, the least recently used rows without a Premium slot past it are deleted.
+	MaxDeviceRows = 20
 )
 
 // Device states as the app sees them.
@@ -31,8 +47,8 @@ const (
 	DeviceRemoved = "removed"  // the learner removed this device from another one
 	DeviceNone    = "none"     // no device id sent (old app): Premium is not given
 	DeviceFree    = "free"     // the account is not Premium
-	revokedByUser = "user"     // revoke_reason values
-	revokedIdle   = "inactive" //
+	removedByUser = "user"     // premium_removed_reason values
+	removedIdle   = "inactive" //
 )
 
 var (
@@ -53,16 +69,23 @@ type Access struct {
 // DeviceAccess resolves Premium for a request from deviceID. A device of a Premium
 // account that has no slot takes a free one, unless the learner removed it (it then
 // needs ClaimDevice, so a removed device does not come straight back).
+//
+// It runs on every Premium-checked request, so it is one read without locks: the
+// account row is locked (claimSlot) only when a slot looks free, which ends in a claim.
+// A device in the "limit" state never takes the lock.
 func (s *Store) DeviceAccess(ctx context.Context, user uuid.UUID, deviceID string, now time.Time) (Access, error) {
 	var (
 		until     *time.Time
 		premiumAt *time.Time
 		reason    *string
+		slots     *int
 	)
 	err := s.Pool.QueryRow(ctx, `
-		SELECT u.premium_until, d.premium_at, d.revoke_reason
+		SELECT u.premium_until, d.premium_at, d.premium_removed_reason,
+		       CASE WHEN d.premium_at IS NULL AND u.premium_until > $3 THEN
+		            (SELECT count(*)::int FROM user_devices s WHERE s.user_id = u.id AND s.premium_at IS NOT NULL) END
 		FROM users u LEFT JOIN user_devices d ON d.user_id = u.id AND d.device_id = $2
-		WHERE u.id = $1 AND u.deleted_at IS NULL`, user, deviceID).Scan(&until, &premiumAt, &reason)
+		WHERE u.id = $1 AND u.deleted_at IS NULL`, user, deviceID, now).Scan(&until, &premiumAt, &reason, &slots)
 	if err != nil {
 		return Access{}, notFound(err)
 	}
@@ -74,8 +97,10 @@ func (s *Store) DeviceAccess(ctx context.Context, user uuid.UUID, deviceID strin
 		a.Device = DeviceNone
 	case premiumAt != nil:
 		a.Device, a.Premium = DeviceOK, true
-	case reason != nil && *reason == revokedByUser:
+	case reason != nil && *reason == removedByUser:
 		a.Device = DeviceRemoved
+	case slots != nil && *slots >= MaxPremiumDevices:
+		a.Device = DeviceLimit
 	default:
 		switch err := s.claimSlot(ctx, user, deviceID, false); {
 		case err == nil:
@@ -109,7 +134,7 @@ func claimSlotTx(ctx context.Context, tx pgx.Tx, user uuid.UUID, deviceID string
 	}
 	var held bool
 	var reason *string
-	err := tx.QueryRow(ctx, `SELECT premium_at IS NOT NULL, revoke_reason FROM user_devices WHERE user_id = $1 AND device_id = $2`,
+	err := tx.QueryRow(ctx, `SELECT premium_at IS NOT NULL, premium_removed_reason FROM user_devices WHERE user_id = $1 AND device_id = $2`,
 		user, deviceID).Scan(&held, &reason)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
@@ -117,7 +142,7 @@ func claimSlotTx(ctx context.Context, tx pgx.Tx, user uuid.UUID, deviceID string
 	if held {
 		return nil
 	}
-	if !removedToo && reason != nil && *reason == revokedByUser {
+	if !removedToo && reason != nil && *reason == removedByUser {
 		return ErrDeviceLimit
 	}
 	var n int
@@ -129,14 +154,32 @@ func claimSlotTx(ctx context.Context, tx pgx.Tx, user uuid.UUID, deviceID string
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO user_devices (user_id, device_id, premium_at) VALUES ($1, $2, now())
-		ON CONFLICT (user_id, device_id) DO UPDATE SET premium_at = now(), revoked_at = NULL, revoke_reason = NULL, last_seen_at = now()`,
+		ON CONFLICT (user_id, device_id) DO UPDATE SET premium_at = now(), premium_removed_at = NULL, premium_removed_reason = NULL,
+			last_seen_at = now()`,
 		user, deviceID)
 	return err
 }
 
+// DeviceHandle is the opaque id under which clients see and remove a device: a hash
+// of the account and the device id, so the raw id (half of what makes a request count
+// as that device) never leaves the server.
+func DeviceHandle(user uuid.UUID, deviceID string) string {
+	h := sha256.Sum256([]byte(user.String() + "|" + deviceID))
+	return hex.EncodeToString(h[:16])
+}
+
+// DeviceKeyHash is what is stored for an install's secret key (nil for no key).
+func DeviceKeyHash(key string) []byte {
+	if key == "" {
+		return nil
+	}
+	h := sha256.Sum256([]byte(key))
+	return h[:]
+}
+
 // Device is one of an account's Premium devices.
 type Device struct {
-	ID         string    `json:"id"`
+	ID         string    `json:"id"` // DeviceHandle, never the raw device id
 	Platform   string    `json:"platform"`
 	Name       string    `json:"name"`
 	AppVersion string    `json:"app_version"`
@@ -155,7 +198,9 @@ func (s *Store) PremiumDevices(ctx context.Context, user uuid.UUID) ([]Device, e
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Device, error) {
 		var d Device
-		err := r.Scan(&d.ID, &d.Platform, &d.Name, &d.AppVersion, &d.LastSeenAt, &d.PremiumAt)
+		var raw string
+		err := r.Scan(&raw, &d.Platform, &d.Name, &d.AppVersion, &d.LastSeenAt, &d.PremiumAt)
+		d.ID = DeviceHandle(user, raw)
 		return d, err
 	})
 }
@@ -168,14 +213,32 @@ func (s *Store) DeviceRemovalsLeft(ctx context.Context, user uuid.UUID, now time
 	return max(0, MaxDeviceRemovals-n), err
 }
 
-// RemoveDevice takes the Premium slot from deviceID (it becomes Free at its next
-// request) and, when claimFor is set, gives the freed slot to that device in the same
-// transaction (the DeviceLimit screen). ErrNotFound if deviceID holds no slot,
-// ErrRemovalLimit past MaxDeviceRemovals in DeviceRemovalWindow.
-func (s *Store) RemoveDevice(ctx context.Context, user uuid.UUID, deviceID, claimFor string, now time.Time) error {
+// RemoveDevice takes the Premium slot from the device with that DeviceHandle (it
+// becomes Free at its next request; its notifications go on) and, when claimFor is set,
+// gives the freed slot to that device in the same transaction (the DeviceLimit
+// screen). ErrNotFound if no slot holder has the handle, ErrRemovalLimit past
+// MaxDeviceRemovals in DeviceRemovalWindow.
+func (s *Store) RemoveDevice(ctx context.Context, user uuid.UUID, handle, claimFor string, now time.Time) error {
 	return s.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, user); err != nil {
 			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT device_id FROM user_devices WHERE user_id = $1 AND premium_at IS NOT NULL`, user)
+		if err != nil {
+			return err
+		}
+		holders, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		deviceID := ""
+		for _, d := range holders {
+			if DeviceHandle(user, d) == handle {
+				deviceID = d
+			}
+		}
+		if deviceID == "" {
+			return ErrNotFound
 		}
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_removals WHERE user_id = $1 AND removed_at > $2`,
@@ -186,8 +249,8 @@ func (s *Store) RemoveDevice(ctx context.Context, user uuid.UUID, deviceID, clai
 			return ErrRemovalLimit
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE user_devices SET premium_at = NULL, revoked_at = $3, revoke_reason = $4
-			WHERE user_id = $1 AND device_id = $2 AND premium_at IS NOT NULL`, user, deviceID, now, revokedByUser)
+			UPDATE user_devices SET premium_at = NULL, premium_removed_at = $3, premium_removed_reason = $4
+			WHERE user_id = $1 AND device_id = $2 AND premium_at IS NOT NULL`, user, deviceID, now, removedByUser)
 		if err != nil {
 			return err
 		}
@@ -209,11 +272,11 @@ func (s *Store) RemoveDevice(ctx context.Context, user uuid.UUID, deviceID, clai
 // again by itself when it comes back and one is free.
 func (s *Store) ExpireInactiveDevices(ctx context.Context, before time.Time, limit int) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `
-		UPDATE user_devices SET premium_at = NULL, revoked_at = now(), revoke_reason = $3
+		UPDATE user_devices SET premium_at = NULL, premium_removed_at = now(), premium_removed_reason = $3
 		WHERE (user_id, device_id) IN (
 			SELECT user_id, device_id FROM user_devices
 			WHERE premium_at IS NOT NULL AND last_seen_at < $1
-			LIMIT $2 FOR UPDATE SKIP LOCKED)`, before, limit, revokedIdle)
+			LIMIT $2 FOR UPDATE SKIP LOCKED)`, before, limit, removedIdle)
 	return tag.RowsAffected(), err
 }
 
@@ -230,10 +293,15 @@ func (s *Store) BonusTranslations(ctx context.Context, user uuid.UUID) (int, err
 	return n, notFound(err)
 }
 
-// SpendBonusTranslation uses one bonus translation; false when there is none left.
-func (s *Store) SpendBonusTranslation(ctx context.Context, user uuid.UUID) (bool, error) {
-	tag, err := s.Pool.Exec(ctx, `UPDATE users SET bonus_translations = bonus_translations - 1 WHERE id = $1 AND bonus_translations > 0`, user)
-	return err == nil && tag.RowsAffected() == 1, err
+// SpendBonusTranslation uses one bonus translation in one atomic statement and
+// returns what is left; spent=false when there was none.
+func (s *Store) SpendBonusTranslation(ctx context.Context, user uuid.UUID) (left int, spent bool, err error) {
+	err = s.Pool.QueryRow(ctx, `UPDATE users SET bonus_translations = bonus_translations - 1
+		WHERE id = $1 AND bonus_translations > 0 RETURNING bonus_translations`, user).Scan(&left)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return left, err == nil, err
 }
 
 // AddBonusTranslations credits extra translations (referral rewards).

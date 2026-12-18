@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -216,5 +217,33 @@ func TestThemePlaylist(t *testing.T) {
 	ids, err := e.st.SeasonalPlaylistIDs(ctx, seasonal.Tet)
 	if err != nil || len(ids) != 1 || ids[0] != "vid00000002" {
 		t.Fatalf("after remove: %v %v", ids, err)
+	}
+}
+
+// Review #21: while a pack shows, apps ask again often enough that the kill switch
+// reaches them within the hour, and caches never keep a pack for a day.
+func TestThemeKillSwitchReachesApps(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.api.Cfg.SeasonalThemes = true
+	e.api.Cfg.ThemeMaxAge = 5 * time.Minute
+	must(t, e.st.ForceSeasonalPack(ctx, seasonal.Noel, nil))
+	e.api.theme.reset()
+	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/config/theme", nil)
+	resp, err := http.DefaultClient.Do(req)
+	must(t, err)
+	var b themeBody
+	must(t, json.NewDecoder(resp.Body).Decode(&b))
+	resp.Body.Close()
+	if b.Pack == nil || b.RefreshSec <= 0 || b.RefreshSec > 1800 {
+		t.Fatalf("active pack refresh: %d %+v", b.RefreshSec, b.Pack)
+	}
+	if cc := resp.Header.Get("Cache-Control"); strings.Contains(cc, "stale-if-error=86400") {
+		t.Fatalf("a killed pack could stay in caches for a day: %q", cc)
+	}
+	// Nothing to show: apps may wait longer.
+	must(t, e.st.SetSeasonalEnabled(ctx, false))
+	if b := e.theme(t); b.Pack != nil || b.RefreshSec < 3600 {
+		t.Fatalf("no pack refresh: %d", b.RefreshSec)
 	}
 }

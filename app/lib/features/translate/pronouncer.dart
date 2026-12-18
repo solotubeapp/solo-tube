@@ -406,7 +406,7 @@ final pronouncerProvider = Provider<Pronouncer>((ref) {
   final p = Pronouncer(
     clips: JustAudioClipPlayer(),
     speech: DeviceSpeech(),
-    lookup: (w) => ref.read(repositoryProvider).lookup(w, ref.read(profileProvider).nativeLang),
+    lookup: (w) => ref.read(repositoryProvider).lookup(w, ref.read(profileProvider).nativeLang, audioOnly: true),
   );
   ref.onDispose(p.dispose);
   return p;

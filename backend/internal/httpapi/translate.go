@@ -15,6 +15,9 @@ import (
 // Free tap-translations (wave 3): TranslationsFreePerDay different words per
 // learner-local day, then the account's bonus translations (referral rewards, spent
 // one per word). Premium is unlimited. A word already translated today is free again.
+// Every lookup that returns a translation counts, whatever the app says it is for;
+// only src=audio (pronunciation) is free, and it gets the entry without the
+// translation (store.DictEntry.AudioOnly).
 //
 // The day's words live in a Redis set per learner and day (no database write per
 // tap); the learner's UTC offset is pinned for translateTZPin so changing the phone's
@@ -29,7 +32,8 @@ const defaultTZOffset = 7 * 60
 const translateTZPin = 20 * time.Hour
 
 // translateTake adds the word to the day's set when it is already in it or the set
-// has room. Returns {allowed (0/1), words in the set}.
+// has room (ARGV[4] == '1': always). Returns {state, words in the set}: state 1 = the
+// word was already in the set (free), 2 = this call added it, 0 = no room (not added).
 var translateTake = redis.NewScript(`
 if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then
   return {1, redis.call('SCARD', KEYS[1])}
@@ -38,10 +42,15 @@ local n = redis.call('SCARD', KEYS[1])
 if n < tonumber(ARGV[2]) or ARGV[4] == '1' then
   redis.call('SADD', KEYS[1], ARGV[1])
   redis.call('EXPIRE', KEYS[1], ARGV[3])
-  return {1, n + 1}
+  return {2, n + 1}
 end
 return {0, n}
 `)
+
+const (
+	takeFree  = 1
+	takeAdded = 2
+)
 
 // translationQuota is the learner's translations today.
 type translationQuota struct {
@@ -76,41 +85,75 @@ func translateOffset(w http.ResponseWriter, raw string) (int, bool) {
 	return dictationOffset(w, raw)
 }
 
-// spendTranslation counts a tap-translation of word. ok=false: the Free translations
-// and the bonus are used up (nothing was counted).
-func (s *Server) spendTranslation(r *http.Request, word string, offset int) (q translationQuota, ok bool, err error) {
+// translationCharge is a counted translation, undone by refund when the lookup it
+// paid for fails (the learner is not charged for a word that could not be shown).
+type translationCharge struct {
+	key, word   string
+	added, paid bool // the word joined today's set / a bonus translation paid for it
+}
+
+// spendTranslation counts a translation of word before the dictionary is asked.
+// ok=false: the Free translations and the bonus are used up (nothing was counted).
+//
+// Past the daily words a bonus pays for the word. The word joins today's set first and
+// only the request that added it spends the bonus (one atomic UPDATE): concurrent taps
+// of the same new word pay once, and if the spend fails the word leaves the set again.
+func (s *Server) spendTranslation(r *http.Request, word string, offset int) (q translationQuota, ch translationCharge, ok bool, err error) {
 	premium, err := s.premium(r)
 	if err != nil {
-		return q, false, err
+		return q, ch, false, err
 	}
 	if premium {
-		return translationQuota{Premium: true}, true, nil
+		return translationQuota{Premium: true}, ch, true, nil
 	}
 	ctx, uid, now := r.Context(), caller(r).ID, time.Now()
 	day := s.translateDay(ctx, uid, offset, now)
 	q = translationQuota{Day: day.Format(time.DateOnly), Limit: TranslationsFreePerDay}
 	key, ttl := translateKey(uid, day), strconv.Itoa(int((48 * time.Hour).Seconds()))
+	ch = translationCharge{key: key, word: word}
 	res, rerr := translateTake.Run(ctx, s.Redis, []string{key}, word, TranslationsFreePerDay, ttl, "0").Int64Slice()
 	if rerr != nil || len(res) != 2 {
 		s.Log.Warn("translation quota unavailable (allowing)", "err", rerr)
-		return q, true, nil
+		return q, ch, true, nil
 	}
 	q.Used = int(res[1])
-	if res[0] == 1 {
+	if res[0] != 0 {
+		ch.added = res[0] == takeAdded
 		q.Bonus, err = s.Store.BonusTranslations(ctx, uid)
-		return q, true, err
+		return q, ch, true, err
 	}
-	// Daily words used up: a bonus translation pays for this word, which then joins
-	// today's set (tapping it again today is free).
-	spent, err := s.Store.SpendBonusTranslation(ctx, uid)
+	// Daily words used up: the word joins the set, and a bonus translation pays for it.
+	res, rerr = translateTake.Run(ctx, s.Redis, []string{key}, word, TranslationsFreePerDay, ttl, "1").Int64Slice()
+	if rerr != nil || len(res) != 2 {
+		s.Log.Warn("translation quota unavailable (allowing)", "err", rerr)
+		return q, ch, true, nil
+	}
+	q.Used = int(res[1])
+	if res[0] == takeFree { // a concurrent tap of the same word paid for it
+		q.Bonus, err = s.Store.BonusTranslations(ctx, uid)
+		return q, ch, true, err
+	}
+	left, spent, err := s.Store.SpendBonusTranslation(ctx, uid)
 	if err != nil || !spent {
-		return q, false, err
+		s.Redis.SRem(context.WithoutCancel(ctx), key, word)
+		q.Used--
+		return q, translationCharge{}, false, err
 	}
-	if res, rerr = translateTake.Run(ctx, s.Redis, []string{key}, word, TranslationsFreePerDay, ttl, "1").Int64Slice(); rerr == nil && len(res) == 2 {
-		q.Used = int(res[1])
+	ch.added, ch.paid, q.Bonus = true, true, left
+	return q, ch, true, nil
+}
+
+// refund undoes a charge whose lookup failed.
+func (s *Server) refund(ctx context.Context, user uuid.UUID, ch translationCharge) {
+	ctx = context.WithoutCancel(ctx)
+	if ch.added {
+		s.Redis.SRem(ctx, ch.key, ch.word)
 	}
-	q.Bonus, err = s.Store.BonusTranslations(ctx, uid)
-	return q, true, err
+	if ch.paid {
+		if err := s.Store.AddBonusTranslations(ctx, user, 1); err != nil {
+			s.Log.Warn("refund bonus translation", "err", err)
+		}
+	}
 }
 
 // getTranslationQuota serves GET /v1/translations/quota?tz_offset=<minutes>.

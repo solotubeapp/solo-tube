@@ -14,8 +14,8 @@
 --  * video_unavailable_reports: the app reports a video YouTube refuses to play; the
 --    hourly metadata refresh rechecks it first and hides it when it is gone.
 --
--- Runs outside a transaction so the two indexes on existing tables (channels,
--- video_tags) are built CONCURRENTLY. Every statement is idempotent.
+-- Runs outside a transaction so the index on an existing table (video_tags) is built
+-- CONCURRENTLY. Every statement is idempotent.
 
 -- +goose Up
 
@@ -37,6 +37,19 @@ CREATE TABLE IF NOT EXISTS seasonal_playlist_items (
     PRIMARY KEY (pack_id, video_id)
 );
 CREATE INDEX IF NOT EXISTS seasonal_playlist_order_idx ON seasonal_playlist_items (pack_id, position, added_at);
+
+-- A concurrent build that failed leaves an INVALID index, which IF NOT EXISTS would
+-- keep: drop it first so a re-run builds it again.
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+               WHERE NOT i.indisvalid AND c.relnamespace = current_schema()::regnamespace
+                 AND c.relname = 'video_tags_tag_idx') THEN
+        DROP INDEX video_tags_tag_idx;
+    END IF;
+END $$;
+-- +goose StatementEnd
 
 -- The tag fallback of a themed playlist reads videos by tag.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS video_tags_tag_idx ON video_tags (tag_id, weight DESC);
@@ -94,8 +107,8 @@ CREATE TABLE IF NOT EXISTS channel_vote_tallies (
 );
 CREATE INDEX IF NOT EXISTS channel_vote_tallies_rank_idx ON channel_vote_tallies (week, votes DESC, suggestion_id);
 
--- "Already in Solo Tube" check for a pasted @handle.
-CREATE INDEX CONCURRENTLY IF NOT EXISTS channels_handle_lower_idx ON channels (lower(handle)) WHERE handle IS NOT NULL;
+-- The "already in Solo Tube" check for a pasted @handle uses channels_handle_key
+-- (00001, unique on lower(handle)): no index of its own.
 
 -- ---------------------------------------------------------------- unavailable videos
 
@@ -109,11 +122,10 @@ CREATE TABLE IF NOT EXISTS video_unavailable_reports (
 
 -- +goose Down
 DROP TABLE IF EXISTS video_unavailable_reports;
-DROP INDEX IF EXISTS channels_handle_lower_idx;
 DROP TABLE IF EXISTS channel_vote_tallies;
 DROP TABLE IF EXISTS channel_vote_quota;
 DROP TABLE IF EXISTS channel_votes;
 DROP TABLE IF EXISTS channel_suggestions;
-DROP INDEX IF EXISTS video_tags_tag_idx;
+DROP INDEX CONCURRENTLY IF EXISTS video_tags_tag_idx;
 DROP TABLE IF EXISTS seasonal_playlist_items;
 DROP TABLE IF EXISTS seasonal_config;

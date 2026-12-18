@@ -135,7 +135,13 @@ class SeasonalState {
 
 class SeasonalThemeNotifier extends Notifier<SeasonalState> {
   static const cacheKey = 'seasonal_cache';
-  Timer? _boundary;
+
+  /// Coming back to the app after this long asks the server again (or sooner when the
+  /// server's refresh_sec is shorter): a pack switched off remotely must not wait for
+  /// the next cold start.
+  static const resumeAfter = Duration(minutes: 15);
+
+  Timer? _boundary, _poll;
   AppLifecycleListener? _life;
   Duration _refresh = const Duration(hours: 6);
   bool _loading = false;
@@ -144,11 +150,10 @@ class SeasonalThemeNotifier extends Notifier<SeasonalState> {
   SeasonalState build() {
     ref.onDispose(() {
       _boundary?.cancel();
+      _poll?.cancel();
       _life?.dispose();
     });
-    // Ask again when the app comes back after a while (a remote kill switch must not
-    // wait for the next cold start).
-    _life = AppLifecycleListener(onResume: () => refresh(ifOlderThan: _refresh));
+    _life = AppLifecycleListener(onResume: resumed, onHide: () => _poll?.cancel());
     final cached = _readCache();
     Future.microtask(refresh);
     _armBoundary(cached.packs);
@@ -165,7 +170,12 @@ class SeasonalThemeNotifier extends Notifier<SeasonalState> {
     );
   }
 
+  /// The app came back to the foreground.
+  void resumed() => refresh(ifOlderThan: _refresh < resumeAfter ? _refresh : resumeAfter);
+
   /// Fetches the config (or revalidates the cached one). Failures keep the cache.
+  /// While a pack is listed, the app asks again every refresh_sec (30 minutes from the
+  /// API while a pack shows), so the server's kill switch reaches running apps.
   Future<void> refresh({Duration? ifOlderThan}) async {
     final now = ref.read(seasonalClockProvider)();
     if (_loading) return;
@@ -188,7 +198,13 @@ class SeasonalThemeNotifier extends Notifier<SeasonalState> {
       // Offline or server down: keep the last pack (shown only inside its window).
     } finally {
       _loading = false;
+      if (ref.mounted) _armPoll();
     }
+  }
+
+  void _armPoll() {
+    _poll?.cancel();
+    _poll = state.packs.isEmpty ? null : Timer(_refresh, refresh);
   }
 
   /// Re-resolves the active pack when the next window opens or closes (capped at a day:

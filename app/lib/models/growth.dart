@@ -5,15 +5,19 @@ int _int(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 
 /// A friend who joined with the learner's invite.
 class InvitedFriend {
-  const InvitedFriend({required this.name, required this.joinedAt, required this.rewarded});
+  const InvitedFriend({required this.name, required this.joinedAt, required this.rewarded, this.pending = false});
   final String name;
   final DateTime? joinedAt;
 
-  /// False past the cap of rewarded invites.
+  /// False past the caps of rewarded invites (the friend still got theirs).
   final bool rewarded;
 
+  /// The learner's bonus for this friend waits until the friend has used Solo Tube a
+  /// little (watched 10 minutes or saved 3 words).
+  final bool pending;
+
   factory InvitedFriend.fromJson(Map<String, dynamic> j) =>
-      InvitedFriend(name: j['name'] as String? ?? '', joinedAt: _date(j['joined_at']), rewarded: j['rewarded'] == true);
+      InvitedFriend(name: j['name'] as String? ?? '', joinedAt: _date(j['joined_at']), rewarded: j['rewarded'] == true, pending: j['pending'] == true);
 }
 
 /// The invite this account claimed.
@@ -40,6 +44,7 @@ class ReferralInfo {
     required this.url,
     this.joined = 0,
     this.rewarded = 0,
+    this.pending = 0,
     this.bonusEarned = 0,
     this.reward = 100,
     this.maxRewarded = 50,
@@ -52,6 +57,9 @@ class ReferralInfo {
 
   final String code, url;
   final int joined, rewarded, bonusEarned, reward, maxRewarded, bonusTranslations;
+
+  /// Friends whose bonus for the learner is still waiting for their first real use.
+  final int pending;
   final List<InvitedFriend> friends;
   final Redemption? redeemed;
   final bool canRedeem;
@@ -62,6 +70,7 @@ class ReferralInfo {
     url: j['url'] as String? ?? '',
     joined: _int(j['joined']),
     rewarded: _int(j['rewarded']),
+    pending: _int(j['pending']),
     bonusEarned: _int(j['bonus_earned']),
     reward: _int(j['reward'] ?? 100),
     maxRewarded: _int(j['max_rewarded'] ?? 50),
@@ -103,6 +112,7 @@ class RedeemException implements Exception {
     'too_late' => 'Invites can be claimed in the first 7 days after you sign up.',
     'same_device' => "Invites can't be claimed on the inviter's phone. Use your own device.",
     'device_used' => 'An invite was already claimed on this device.',
+    'device_required' => 'Invites can be claimed in the Solo Tube app or website. Update the app and try again.',
     'reciprocal' => 'You invited this friend, so their code is for others.',
     'rate_limited' => 'Too many tries. Try again in an hour.',
     _ => "Couldn't reach Solo Tube. Check your connection and try again.",

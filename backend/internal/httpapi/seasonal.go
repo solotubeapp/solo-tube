@@ -22,6 +22,19 @@ import (
 // switches reach apps within this plus Cfg.ThemeMaxAge.
 const themeBodyTTL = 30 * time.Second
 
+// How often the app asks again (refresh_sec; it also asks on launch and when it comes
+// back after themeResume, see the app's SeasonalThemeNotifier). While a pack shows, the
+// kill switch must reach running apps quickly, and a 304 revalidation costs little;
+// with nothing to show there is nothing to take back.
+const (
+	themeRefreshActive = 30 * 60
+	themeRefreshIdle   = 6 * 3600
+)
+
+// themeStaleIfError is how long caches may keep serving the last answer while the API
+// is down: an hour, so a pack switched off is not kept alive for a day by an outage.
+const themeStaleIfError = 3600
+
 // themePlaylistMax bounds a themed playlist.
 const themePlaylistMax = 30
 
@@ -128,7 +141,11 @@ func (s *Server) getThemeConfig(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, r, err)
 			return
 		}
-		body, _ = json.Marshal(themeConfig{Pack: p, RefreshSec: 6 * 3600})
+		refresh := themeRefreshIdle
+		if p != nil {
+			refresh = themeRefreshActive
+		}
+		body, _ = json.Marshal(themeConfig{Pack: p, RefreshSec: refresh})
 		exp := now.Add(themeBodyTTL)
 		if p != nil && p.EndsAt.Before(exp) {
 			exp = p.EndsAt // never serve a pack past its window
@@ -141,9 +158,9 @@ func (s *Server) getThemeConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	etag := fmt.Sprintf(`"t%x"`, fnv64(body))
 	w.Header().Set("ETag", etag)
-	// Short max-age so the kill switch propagates; stale-if-error keeps the last pack
-	// when the API is down.
-	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d, stale-while-revalidate=60, stale-if-error=86400", maxAge))
+	// Short max-age so the kill switch propagates; stale-if-error keeps the last answer
+	// through a short outage.
+	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d, stale-while-revalidate=60, stale-if-error=%d", maxAge, themeStaleIfError))
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -169,17 +170,44 @@ func (s *Store) MergeSettings(ctx context.Context, id uuid.UUID, patch json.RawM
 	return out, err
 }
 
-// TouchDevice records the device the request came from.
+// TouchDevice records the device the request came from (no install key).
 func (s *Store) TouchDevice(ctx context.Context, user uuid.UUID, deviceID, platform, name, appVersion string) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO user_devices (user_id, device_id, platform, device_name, app_version)
-		VALUES ($1, $2, $3, $4, $5)
+	_, err := s.SeenDevice(ctx, user, deviceID, nil, platform, name, appVersion)
+	return err
+}
+
+// SeenDevice records a request from deviceID holding the install key with keyHash
+// (DeviceKeyHash; nil when the client sent none). The first key seen for a device is
+// bound to it; ok=false means the device is bound to another key (or the request has
+// none): the row is left untouched, so a copied id neither keeps a slot alive nor
+// counts as that device. A new device row prunes the account's least recently used
+// rows without a Premium slot past MaxDeviceRows (devices the learner removed from
+// Premium go last, so they keep needing "Use Premium here").
+func (s *Store) SeenDevice(ctx context.Context, user uuid.UUID, deviceID string, keyHash []byte, platform, name, appVersion string) (ok bool, err error) {
+	var inserted bool
+	err = s.Pool.QueryRow(ctx, `
+		INSERT INTO user_devices (user_id, device_id, platform, device_name, app_version, key_hash)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, device_id) DO UPDATE SET
 			platform = CASE WHEN EXCLUDED.platform <> '' THEN EXCLUDED.platform ELSE user_devices.platform END,
 			app_version = CASE WHEN EXCLUDED.app_version <> '' THEN EXCLUDED.app_version ELSE user_devices.app_version END,
 			device_name = CASE WHEN EXCLUDED.device_name <> '' THEN EXCLUDED.device_name ELSE user_devices.device_name END,
-			last_seen_at = now()`, user, deviceID, platform, name, appVersion)
-	return err
+			key_hash = COALESCE(user_devices.key_hash, EXCLUDED.key_hash),
+			last_seen_at = now()
+		WHERE user_devices.key_hash IS NULL OR user_devices.key_hash = EXCLUDED.key_hash
+		RETURNING xmax = 0`, user, deviceID, platform, name, appVersion, keyHash).Scan(&inserted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || !inserted {
+		return err == nil, err
+	}
+	_, err = s.Pool.Exec(ctx, `
+		DELETE FROM user_devices WHERE user_id = $1 AND device_id IN (
+			SELECT device_id FROM user_devices WHERE user_id = $1 AND premium_at IS NULL
+			ORDER BY premium_removed_reason IS NOT DISTINCT FROM $3 DESC, last_seen_at DESC, device_id DESC OFFSET $2)`,
+		user, MaxDeviceRows-MaxPremiumDevices, removedByUser)
+	return true, err
 }
 
 // MergeUsers moves the history of an anonymous user into the signed-in account and

@@ -6,7 +6,7 @@ part of 'static_repository.dart';
 mixin _StaticPremium {
   LocalStore get _local;
   DateTime Function() get _now;
-  Future<DictEntry> lookup(String word, String lang);
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false});
 
   /// The developer Premium switch (debug builds only).
   bool get _devPremium => kDebugMode && _local.settings['dev_premium'] == true;

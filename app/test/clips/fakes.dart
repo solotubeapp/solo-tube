@@ -127,7 +127,7 @@ class FakeRepo with FollowChangeEvents implements SoloRepository {
   }
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async =>
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async =>
       DictEntry(lemma: word.toLowerCase(), ipaUs: '/test/', ipaUk: '/test/', pos: 'noun', meaning: 'nghĩa', definition: '', tip: '');
 
   @override

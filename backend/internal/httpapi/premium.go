@@ -139,8 +139,12 @@ func (s *Server) devicesOf(r *http.Request) (devicesOut, error) {
 		return devicesOut{}, err
 	}
 	out := devicesOut{Devices: make([]deviceOut, len(list)), Max: store.MaxPremiumDevices, RemovalsLeft: left, Device: a.Device}
+	this := ""
+	if c.DeviceID != "" {
+		this = store.DeviceHandle(c.ID, c.DeviceID)
+	}
 	for i, d := range list {
-		out.Devices[i] = deviceOut{Device: d, ThisDevice: d.ID == c.DeviceID}
+		out.Devices[i] = deviceOut{Device: d, ThisDevice: d.ID == this}
 	}
 	return out, nil
 }
@@ -185,7 +189,8 @@ func (s *Server) claimDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 // removeDevice serves DELETE /v1/me/devices/{id}[?claim=1]: sign a device out of
-// Premium; with claim=1 this device takes the freed slot (the DeviceLimit screen).
+// Premium; with claim=1 this device takes the freed slot (the DeviceLimit screen). The
+// id is the device's handle from GET /v1/me/devices (store.DeviceHandle).
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	c := caller(r)
 	id := chi.URLParam(r, "id")
@@ -193,7 +198,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_device", "invalid device id")
 		return
 	}
-	if id == c.DeviceID {
+	if c.DeviceID != "" && id == store.DeviceHandle(c.ID, c.DeviceID) {
 		writeErr(w, http.StatusBadRequest, "this_device", "this device can't remove itself")
 		return
 	}

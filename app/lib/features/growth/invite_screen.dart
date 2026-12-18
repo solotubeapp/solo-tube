@@ -276,6 +276,14 @@ class _InviteScreenState extends ConsumerState<InviteScreen> {
         const SizedBox(height: 8),
         Text('and ${i.joined - i.friends.length} more', style: TextStyle(fontSize: 13, color: p.muted)),
       ],
+      if (i.pending > 0) ...[
+        const SizedBox(height: 8),
+        Text(
+          'Your +${i.reward} for a friend arrives once they’ve watched 10 minutes or saved 3 words.',
+          key: const ValueKey('invite-pending-note'),
+          style: TextStyle(fontSize: 13, height: 1.45, color: p.muted),
+        ),
+      ],
       const SizedBox(height: 22),
       if (i.redeemed != null && claimed == null)
         _Note(
@@ -492,8 +500,12 @@ class _FriendList extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    f.rewarded ? '+$reward each' : '+$reward for them',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: f.rewarded ? p.accent : p.muted),
+                    f.pending
+                        ? 'Pending'
+                        : f.rewarded
+                        ? '+$reward each'
+                        : '+$reward for them',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: f.rewarded && !f.pending ? p.accent : p.muted),
                   ),
                 ],
               ),
@@ -662,9 +674,9 @@ class _HowItWorks extends StatelessWidget {
         const SizedBox(height: 12),
         step(1, 'Share your invite link or code with a friend.'),
         step(2, 'They install Solo Tube and sign up within 7 days, with your link or code.'),
-        step(3, 'You both get +$reward free translations, on top of the daily free ones.'),
+        step(3, 'They get +$reward free translations right away. You get +$reward once they’ve watched 10 minutes or saved 3 words.'),
         Text(
-          'One invite per new account and per phone. You earn the bonus for up to $maxRewarded friends.',
+          'One invite per new account and per phone. You earn the bonus for up to $maxRewarded friends, at most 10 a day.',
           style: TextStyle(fontSize: 12, height: 1.45, color: p.muted),
         ),
       ],

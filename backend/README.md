@@ -78,14 +78,26 @@ Premium is sold only as auto-renewable subscriptions in the stores (`solotube.pr
   billing retry, account hold, refunds/revocations, Google upgrades/downgrades). Older store
   states never overwrite newer ones. A purchase belongs to one account: another signed-in account
   gets `409 purchase_owned`; a guest's purchase moves to the account that signs in or restores it.
-- Premium applies on at most 3 devices (`X-Device-Id`; `user_devices.premium_at`). The 4th gets
-  `entitlement.device = "limit"` (the app shows DeviceLimit); `DELETE /v1/me/devices/{id}?claim=1`
-  moves the slot (3 removals per 30 days); a removed device is Free from its next request.
-  Devices unused for 60 days lose their slot in the hourly maintenance.
-- Free limits the server owns: 20 tap-translations a day (`/v1/dictionary/{word}`, distinct words
-  per learner-local day in Redis) plus `users.bonus_translations` (referral rewards), AI explain
-  (5 lifetime, Premium hidden cap 100/day), dictation 5/day, 50 saved words; detailed stats
-  (`GET /v1/me/stats`) are Premium-only.
+- Premium applies on at most 3 devices (`X-Device-Id` + the install's secret `X-Device-Key`,
+  whose hash is bound to the device row the first time it is seen; an id sent without its key
+  counts as no device; `user_devices.premium_at`). Clients only see opaque device handles
+  (`store.DeviceHandle`), never raw ids. The 4th device gets `entitlement.device = "limit"` (the
+  app shows DeviceLimit) without taking any lock; `DELETE /v1/me/devices/{handle}?claim=1` moves
+  the slot (3 removals per 30 days); a removed device is Free from its next request but keeps its
+  notifications (`premium_removed_*` is apart from the push columns). Devices unused for 60 days
+  lose their slot in the hourly maintenance; an account keeps at most 20 device rows. Residual
+  risk: whoever copies both the id and the key out of an install (easy from a browser's
+  localStorage) can share that one slot.
+- Free limits the server owns: 20 translations a day (`/v1/dictionary/{word}`, distinct words
+  per learner-local day in Redis; every lookup counts whatever `src` says, except `src=audio`,
+  which returns the entry without its translation; checked before the dictionary is asked and
+  given back when the lookup fails) plus `users.bonus_translations` (referral rewards, spent with
+  one atomic UPDATE by the request that added the word), AI explain (5 lifetime, Premium hidden
+  cap 100/day), dictation 5/day, 50 saved words; detailed stats (`GET /v1/me/stats`) are
+  Premium-only.
+- Invites (`POST /v1/referral/redeem`): the friend gets +100 at once; the inviter's +100 is paid
+  once the friend has watched 10 minutes or saved 3 words (hourly job, or the inviter's Invite
+  screen), at most 10 per day, one per client IP per day, 50 in all. An install id is required.
 - Without store credentials the endpoints answer `503 iap_unavailable` (see `.env.example`);
   tests use a generated certificate chain and a fake Play API (`internal/iap/iaptest`).
 

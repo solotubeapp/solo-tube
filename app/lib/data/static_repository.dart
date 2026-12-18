@@ -186,7 +186,7 @@ class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, _St
   }
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async {
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async {
     final dict = await _dictionary(lang);
     final forms = (dict['forms'] as Map).cast<String, dynamic>();
     final entries = (dict['entries'] as Map).cast<String, dynamic>();
