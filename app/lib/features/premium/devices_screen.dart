@@ -90,7 +90,10 @@ class DevicesScreen extends ConsumerWidget {
         ? listed.thisDevice != DeviceAccess.free || listed.devices.isNotEmpty
         : (async.hasError ? ent.hasAccountPremium : true); // loading: spinner
     if (!accountPremium) {
-      content = _FreeDevices(onPremium: () => showPremium(context, feature: 'Use on up to 3 devices'));
+      content = _FreeDevices(
+        signedIn: _signedIn(ref),
+        onPremium: () => showPremium(context, feature: 'Use on up to 3 devices'),
+      );
     } else if (async.hasValue) {
       final list = async.requireValue;
       final used = list.devices.length;
@@ -176,7 +179,7 @@ class DevicesScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const ProfilePageHeader('Devices'),
+            const ProfilePageHeader('Devices', fallback: '/settings'),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () => ref.read(devicesProvider.notifier).reload(),
@@ -229,8 +232,13 @@ class DevicesScreen extends ConsumerWidget {
   }
 }
 
+bool _signedIn(WidgetRef ref) => (ref.watch(authStateProvider).value ?? ref.read(authServiceProvider).current).signedIn;
+
+/// No Premium on the account. A guest is first offered to sign in: devices belong
+/// to an account.
 class _FreeDevices extends StatelessWidget {
-  const _FreeDevices({required this.onPremium});
+  const _FreeDevices({required this.signedIn, required this.onPremium});
+  final bool signedIn;
   final VoidCallback onPremium;
 
   @override
@@ -258,11 +266,16 @@ class _FreeDevices extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Sign in with the same account on your phone, tablet or browser. Premium works on up to 3 of them at once; you’ll manage them here.',
+          signedIn ? 'Sign in with the same account on your phone, tablet or browser. Premium works on up to 3 of them at once; you’ll manage them here.' : 'You’re using Solo Tube as a guest. Sign in to keep your words and streak on your phone, tablet or browser. Premium works on up to 3 of them at once; you’ll manage them here.',
           style: TextStyle(fontSize: 15, height: 1.5, color: p.muted),
         ),
         const SizedBox(height: 22),
-        PrimaryButton(label: 'See Premium', height: 52, onPressed: onPremium),
+        if (!signedIn) ...[
+          PrimaryButton(key: const ValueKey('devices-sign-in'), label: 'Sign in', height: 52, onPressed: () => context.push('/signin')),
+          const SizedBox(height: 10),
+          SecondaryButton(label: 'See Premium', height: 52, onPressed: onPremium),
+        ] else
+          PrimaryButton(label: 'See Premium', height: 52, onPressed: onPremium),
       ],
     );
   }
@@ -471,6 +484,7 @@ class _DeviceLimitScreenState extends ConsumerState<DeviceLimitScreen> {
     final Widget body;
     if (noPremium) {
       body = _FreeDevices(
+        signedIn: _signedIn(ref),
         onPremium: () {
           final router = GoRouter.of(context);
           _leave();
@@ -556,12 +570,16 @@ class _DeviceLimitScreenState extends ConsumerState<DeviceLimitScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: IconButton(
-                onPressed: _leave,
-                icon: Icon(Icons.close_rounded, color: p.muted),
-                tooltip: 'Close',
+            // Placed like the Premium screen's Close (the same inset as every header).
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  onPressed: _leave,
+                  icon: Icon(Icons.close_rounded, color: p.muted),
+                  tooltip: 'Close',
+                ),
               ),
             ),
             Expanded(

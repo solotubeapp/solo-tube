@@ -104,6 +104,11 @@ void main() {
 
   testWidgets('Watch this moment: Free sees Premium, Premium jumps to the video', (tester) async {
     final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+    expect(find.byKey(const ValueKey('watch-moment-pro')), findsOneWidget, reason: 'the design’s feature badge');
+    expect(
+      tester.widget<Semantics>(find.ancestor(of: find.byKey(const ValueKey('watch-moment-pro')), matching: find.byType(Semantics)).first).properties.label,
+      'Premium feature',
+    );
     await tester.tap(find.text('Watch this moment in the video'));
     await tester.pumpAndSettle();
     expect(find.text('Understand every word you hear'), findsOneWidget);
@@ -113,6 +118,7 @@ void main() {
 
     await h.container.read(entitlementProvider.notifier).setDevPremium(true);
     await tester.pump();
+    expect(find.byKey(const ValueKey('watch-moment-pro')), findsNothing, reason: 'unlocked: no badge');
     await tester.tap(find.text('Watch this moment in the video'));
     await tester.pumpAndSettle();
     expect(find.text('route:watch vid00000001 t=12.0'), findsOneWidget);

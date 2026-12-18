@@ -30,11 +30,17 @@ class _InviteScreenState extends ConsumerState<InviteScreen> {
   String? _error;
   Redemption? _claimed;
 
+  /// The opened link's code is not a code (/i/xx): say so instead of ignoring it.
+  bool get _badLink {
+    final code = widget.code;
+    return code != null && inviteCodeFrom(code) == null;
+  }
+
   @override
   void initState() {
     super.initState();
     final code = widget.code;
-    if (code != null) Future.microtask(() => ref.read(pendingInviteProvider.notifier).set(code));
+    if (code != null && !_badLink) Future.microtask(() => ref.read(pendingInviteProvider.notifier).set(code));
   }
 
   @override
@@ -149,13 +155,28 @@ class _InviteScreenState extends ConsumerState<InviteScreen> {
       );
     }
 
+    if (_badLink) {
+      final shown = widget.code!.length > 24 ? '${widget.code!.substring(0, 24)}…' : widget.code!;
+      body.insertAll(0, [
+        _Note(
+          key: const ValueKey('invite-bad-link'),
+          icon: Icons.link_off_rounded,
+          title: 'This invite link isn’t valid',
+          body:
+              '“$shown” isn’t an invite code. Check the link your friend sent, or ask them for their code (like ABC2345).'
+              '${pending != null ? ' Your earlier code ${pending.code} is still saved.' : ''}',
+        ),
+        const SizedBox(height: 16),
+      ]);
+    }
+
     return Scaffold(
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 8, 0),
+              padding: const EdgeInsets.fromLTRB(6, 10, 8, 0), // same inset as every page header
               child: Row(
                 children: [
                   IconButton(
@@ -163,7 +184,6 @@ class _InviteScreenState extends ConsumerState<InviteScreen> {
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                     tooltip: 'Back',
                   ),
-                  const SizedBox(width: 4),
                   const Text('Invite friends', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 ],
               ),
@@ -595,7 +615,7 @@ class _ClaimedCard extends StatelessWidget {
 }
 
 class _Note extends StatelessWidget {
-  const _Note({required this.icon, required this.title, required this.body});
+  const _Note({super.key, required this.icon, required this.title, required this.body});
   final IconData icon;
   final String title, body;
 

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
+import 'package:solo_tube/data/repository.dart' show NotFoundException;
 import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/features/clips/clips_controller.dart';
 import 'package:solo_tube/models/clip.dart';
@@ -276,6 +277,20 @@ void main() {
   });
 
   group('StaticRepository clips', () {
+    test('a shared clip opens by its full id or the short id of the preview links', () async {
+      const a = '78cfefdd-841b-59f9-a18a-f0e405436ccb', b = '78cfefdd-9999-59f9-a18a-f0e405436ccb';
+      final snapshot = {
+        'clips': [makeClip(a, videoId: 'vidA0000000').toJson(), makeClip(b, videoId: 'vidB0000000').toJson()],
+      };
+      SharedPreferences.setMockInitialValues({});
+      final local = await LocalStore.open();
+      final repo = StaticRepository(local, dio: Dio()..httpClientAdapter = _JsonAdapter({'data/clips.json': snapshot}), base: 'data');
+      expect((await repo.clip(a)).id, a);
+      expect((await repo.clip('78cfefdd841b')).id, a);
+      expect((await repo.clip('78CFEFDD9999')).id, b);
+      await expectLater(repo.clip('000000000000'), throwsA(isA<NotFoundException>()));
+    });
+
     test('reads clips.json, ranks on the device, Following = followed channels, saves stay local', () async {
       final snapshot = {
         'clips': [

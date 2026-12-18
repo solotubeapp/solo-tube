@@ -112,8 +112,10 @@ class StaticGrowthRepository implements GrowthRepository {
   @override
   Future<RedeemResult> redeem(String code, {required String deviceId}) async => throw const GrowthUnavailableException();
 
+  /// No short links here: the long link, with a clip's id shortened (the preview's
+  /// own lookup knows it).
   @override
-  Future<ShareUrl> shareUrl(ShareTarget target) async => longShareUrl(target.path, base: base);
+  Future<ShareUrl> shareUrl(ShareTarget target) async => longShareUrl(target is ClipShare ? target.shortPath : target.path, base: base);
 
   @override
   Future<ResolvedLink> resolve(String id) async => throw const NotFoundException();

@@ -127,6 +127,14 @@ void main() {
     expect(find.text("Words you'll hear often here"), findsNothing);
   });
 
+  testWidgets('an initialism stored lower-case shows in capitals on its chip', (tester) async {
+    final repo = ChannelRepo()..words = const [ChannelWord('gdp', 'tổng sản phẩm quốc nội'), ChannelWord('budget', 'ngân sách')];
+    await _pump(tester, repo);
+    expect(find.textContaining('GDP'), findsOneWidget);
+    expect(find.textContaining('gdp'), findsNothing);
+    expect(find.textContaining('budget'), findsOneWidget);
+  });
+
   testWidgets('the words are fetched again when the level changes', (tester) async {
     final repo = ChannelRepo();
     final c = await _pump(tester, repo);

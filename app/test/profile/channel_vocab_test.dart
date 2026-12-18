@@ -142,6 +142,18 @@ void main() {
     expect(rankVocab(const [VocabStat('volcano', videos: 1, hits: 3, df: 1)], sampled: 1, catalog: 10), hasLength(1));
   });
 
+  test('chips print initialisms the dictionary stores lower-case in capitals', () {
+    expect(displayLemma('gdp'), 'GDP');
+    expect(displayLemma('nfl'), 'NFL');
+    expect(displayLemma('budget'), 'budget');
+    expect(displayLemma('by'), 'by', reason: 'y counts as a vowel');
+    for (final w in ['hmm', 'shh', 'mr', 'km', 'nth']) {
+      expect(displayLemma(w), w);
+    }
+    expect(displayLemma('AI'), 'AI');
+    expect(displayLemma('Gini'), 'Gini');
+  });
+
   test('short glosses match the API', () {
     expect(shortGloss('ngân sách; dự toán'), 'ngân sách');
     expect(shortGloss('tiền thuê (nhà)'), 'tiền thuê');

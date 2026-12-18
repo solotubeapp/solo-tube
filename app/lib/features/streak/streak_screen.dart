@@ -39,7 +39,7 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 8, 0),
+              padding: const EdgeInsets.fromLTRB(6, 10, 8, 0), // same inset as every page header
               child: Row(
                 children: [
                   IconButton(
@@ -47,14 +47,13 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                     tooltip: 'Back',
                   ),
-                  const SizedBox(width: 4),
                   const Text('Your streak', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
             Expanded(
-              // The action sits at the bottom when everything fits, and after the
-              // calendar (never over it) on a short screen.
+              // The content scrolls; the main action stays pinned under it, so it is
+              // in view without scrolling on every phone (iPhone SE included).
               child: CustomScrollView(
                 slivers: [
                   SliverPadding(
@@ -114,22 +113,29 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
                       ],
                     ),
                   ),
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        child: Builder(
-                          // Nothing to brag about at 0 days: the action starts a streak instead.
-                          builder: (context) => s.current > 0
-                              ? _BottomAction(icon: Icons.ios_share_rounded, label: 'Share my streak', onPressed: () => _share(context, s.current, s.best))
-                              : _BottomAction(icon: Icons.play_arrow_rounded, label: 'Watch a video', onPressed: () => context.go('/home')),
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: p.border.withValues(alpha: 0.6)))),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Builder(
+                  // Nothing to brag about at 0 days: the action starts a streak instead.
+                  builder: (context) => s.current > 0
+                      ? _BottomAction(
+                          key: const ValueKey('streak-action'),
+                          icon: Icons.ios_share_rounded,
+                          label: 'Share my streak',
+                          onPressed: () => _share(context, s.current, s.best),
+                        )
+                      : _BottomAction(
+                          key: const ValueKey('streak-action'),
+                          icon: Icons.play_arrow_rounded,
+                          label: 'Watch a video',
+                          onPressed: () => context.go('/home'),
+                        ),
+                ),
               ),
             ),
           ],
@@ -144,7 +150,7 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
 }
 
 class _BottomAction extends StatelessWidget {
-  const _BottomAction({required this.icon, required this.label, required this.onPressed});
+  const _BottomAction({super.key, required this.icon, required this.label, required this.onPressed});
   final IconData icon;
   final String label;
   final VoidCallback onPressed;

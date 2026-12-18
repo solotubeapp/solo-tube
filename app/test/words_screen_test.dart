@@ -216,6 +216,57 @@ void main() {
     expect(await h.container.read(savedWordsProvider.notifier).save(word('extra')), SaveResult.saved);
   });
 
+  testWidgets('full Free list with nothing mastered: still a way to free a place (My words, swipe to remove)', (tester) async {
+    final full = [for (var i = 0; i < 50; i++) word('w$i', card: reviewCard(now, inDays: 2))];
+    await pumpApp(tester, location: '/profile', now: now, words: full);
+    showWordLimitSheet(tester.element(find.byType(Scaffold).first));
+    await tester.pumpAndSettle();
+    expect(find.text('No mastered words yet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('word-limit-manage')), findsOneWidget);
+    await tester.tap(find.text('Remove words yourself'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your word list is full'), findsNothing);
+    expect(find.text('My words'), findsOneWidget, reason: 'the list, where a swipe removes a word');
+  });
+
+  testWidgets('Free: the export icon carries the Premium mark; Premium: no mark', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    expect(find.byKey(const ValueKey('words-export-premium')), findsOneWidget);
+    await pumpApp(
+      tester,
+      now: now,
+      words: sample(),
+      prefs: {
+        'settings': jsonEncode({'dev_premium': true}),
+      },
+    );
+    expect(find.byKey(const ValueKey('words-export-premium')), findsNothing);
+  });
+
+  testWidgets('the summary scrolls away with the list; the filter chips stay pinned (393x659)', (tester) async {
+    final many = [
+      for (var i = 0; i < 30; i++)
+        word(
+          'word$i',
+          meaning: 'nghĩa $i',
+          card: reviewCard(now, inDays: 2.0 + i),
+        ),
+    ];
+    await pumpApp(tester, now: now, words: many);
+    tester.view.physicalSize = const Size(393 * 3, 659 * 3);
+    await tester.pumpAndSettle();
+    expect(find.text('Ready to review'), findsOneWidget);
+    await tester.drag(find.byKey(const ValueKey('words-scroll')), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('Ready to review').hitTestable(), findsNothing, reason: 'the summary scrolled away');
+    final chips = tester.getRect(find.text('All 30'));
+    expect(chips.top, lessThan(120), reason: 'chips pinned under the title');
+    final scroll = tester.getRect(find.byKey(const ValueKey('words-scroll')));
+    final listHeight = scroll.bottom - chips.bottom;
+    expect(listHeight, greaterThan(400), reason: 'most of the screen is the list (was ~300 px)');
+    expect(tester.takeException(), isNull);
+  });
+
   test('FSRS card of a sample word is not new', () {
     expect(sample().first.flashcard.state, CardState.review);
   });

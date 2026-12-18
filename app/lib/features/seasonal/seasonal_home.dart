@@ -19,26 +19,36 @@ class SeasonalHomeDecoration extends ConsumerWidget {
   /// How far down the effect reaches (it fades out before that).
   final double effectHeight;
 
+  /// Where Home's header puts the Notifications bell (padding 16 + half its 48 px
+  /// button from the right; 10 px under the safe area, centred in a 48 px row).
+  static const bellFromRight = 16.0 + 24, bellFromTop = 10.0 + 24;
+
+  /// Top of the art box: it hangs from the status bar (design HomeTet); without one
+  /// (a browser) it moves up so it stays above the header.
+  static double artTop(double safeTop) => math.min(0, safeTop - 34);
+
+  /// Centre of the bell in the art box, where the art keeps clear.
+  static Offset bellInArt(double safeTop) => Offset(SeasonalArtPainter.size.width - bellFromRight, safeTop + bellFromTop - artTop(safeTop));
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pack = ref.watch(activeSeasonProvider);
     if (pack == null) return const SizedBox.shrink();
     final b = Theme.of(context).brightness;
     final effects = ref.watch(seasonalEffectsOnProvider) && !MediaQuery.disableAnimationsOf(context);
+    final safeTop = MediaQuery.paddingOf(context).top;
     return IgnorePointer(
       child: Stack(
         children: [
           Positioned(
-            // The art hangs from the status bar (design HomeTet); without one (a
-            // browser) it moves up so it stays above the header.
-            top: math.min(0, MediaQuery.paddingOf(context).top - 34),
+            top: artTop(safeTop),
             right: 0,
             width: SeasonalArtPainter.size.width,
             height: SeasonalArtPainter.size.height,
             child: RepaintBoundary(
               child: CustomPaint(
                 key: ValueKey('season-art-${pack.id}'),
-                painter: SeasonalArtPainter(packId: pack.id, brightness: b),
+                painter: SeasonalArtPainter(packId: pack.id, brightness: b, clear: bellInArt(safeTop)),
               ),
             ),
           ),
@@ -47,7 +57,7 @@ class SeasonalHomeDecoration extends ConsumerWidget {
               top: 0,
               left: 0,
               right: 0,
-              height: effectHeight + MediaQuery.paddingOf(context).top,
+              height: effectHeight + safeTop,
               child: SeasonalEffectLayer(key: ValueKey('season-fx-${pack.id}'), effect: pack.effect, brightness: b),
             ),
         ],

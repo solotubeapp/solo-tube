@@ -162,7 +162,22 @@ class ClipShare extends ShareTarget {
   Map<String, Object?> toJson() => {'kind': 'clip', 'clip_id': clipId};
   @override
   String get path => '/clip/${Uri.encodeComponent(clipId)}';
+
+  /// The same route with [shortClipId]: for the static preview's long links, which
+  /// have no `/s/<id>` server link (a full UUID wrapped to 3 lines on a card).
+  String get shortPath => '/clip/${Uri.encodeComponent(shortClipId(clipId))}';
 }
+
+/// A clip id as printed in a link without a server: a UUID becomes its first 12 hex
+/// digits (48 bits of an already-hashed v5 UUID: stable, and unique in any catalog
+/// the preview ships; the lookup checks). Other ids are kept.
+String shortClipId(String id) {
+  final hex = id.replaceAll('-', '');
+  return id.length == 36 && RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(hex) ? hex.substring(0, 12).toLowerCase() : id;
+}
+
+/// Whether link id [q] names clip [id]: the full id, or its [shortClipId].
+bool clipIdMatches(String id, String q) => id == q || (q.length == 12 && shortClipId(id) == q.toLowerCase());
 
 class WordShare extends ShareTarget {
   const WordShare(this.word, {this.videoId, this.at = 0});

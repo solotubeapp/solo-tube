@@ -14,6 +14,7 @@ import '../core/config.dart';
 import '../core/entitlements.dart' show FreeLimits;
 import '../models/explain_dictation.dart';
 import '../models/fsrs.dart' show CardState;
+import '../models/growth.dart' show clipIdMatches;
 import '../models/learning.dart';
 import '../models/models.dart';
 import '../models/premium.dart';
@@ -374,7 +375,9 @@ class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, _St
 
   @override
   Future<Clip> clip(String id) async {
-    final c = (await _allClips()).where((c) => c.id == id).firstOrNull;
+    // A full id, or the short one printed in the preview's share links.
+    final found = (await _allClips()).where((c) => clipIdMatches(c.id, id)).take(2).toList();
+    final c = found.length == 1 ? found.single : found.where((c) => c.id == id).firstOrNull;
     if (c == null) throw const NotFoundException();
     return _withLocalState(c, _local.follows, {for (final s in _local.savedClips) s.id});
   }

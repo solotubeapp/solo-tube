@@ -10,8 +10,20 @@ import 'explain_sheet.dart';
 /// Premium crown, or "1 FREE" once few Free uses are left (the app shows free
 /// counters only below 20%, see [showFreeCounter]); Premium learners see neither.
 class AiExplainButton extends ConsumerWidget {
-  const AiExplainButton({super.key, required this.videoId, required this.sentence, this.at, this.cue, this.focus = '', this.translation = ''});
+  const AiExplainButton({
+    super.key,
+    required this.videoId,
+    required this.sentence,
+    this.at,
+    this.cue,
+    this.focus = '',
+    this.translation = '',
+    this.compact = false,
+  });
   final String videoId, sentence, focus, translation;
+
+  /// Tighter padding and gaps, for a narrow row (a 320 pt phone).
+  final bool compact;
   final double? at;
   final int? cue;
 
@@ -31,7 +43,7 @@ class AiExplainButton extends ConsumerWidget {
           backgroundColor: p.surface,
           foregroundColor: p.text,
           side: BorderSide(color: p.border),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
         ),
@@ -39,10 +51,10 @@ class AiExplainButton extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Icon(Icons.auto_awesome_rounded, size: 18),
-            const SizedBox(width: 8),
+            SizedBox(width: compact ? 6 : 8),
             const Flexible(child: Text('AI explain', maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (!premium) ...[
-              const SizedBox(width: 8),
+              SizedBox(width: compact ? 6 : 8),
               if (counter)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

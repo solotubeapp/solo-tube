@@ -1,8 +1,14 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'colors.dart';
 
 ThemeData buildTheme(Brightness b) => b == Brightness.dark ? _dark : _light;
+
+/// The tap splash. The sparkle loads its shader over the network on the web, on the
+/// first tap: offline that fails with an uncaught error (and draws nothing). The web
+/// uses the plain ripple, as Flutter's own default does there.
+InteractiveInkFeatureFactory splashFactoryFor({required bool web}) => web ? InkRipple.splashFactory : InkSparkle.splashFactory;
 
 /// Built once: the player and Clips wrap their subtree in the dark theme on every
 /// build, and MaterialApp compares themes by identity.
@@ -38,7 +44,7 @@ ThemeData _build(StPalette p) {
     scaffoldBackgroundColor: p.bg,
     colorScheme: scheme,
     dividerColor: b == Brightness.light ? p.border : null,
-    splashFactory: InkSparkle.splashFactory,
+    splashFactory: splashFactoryFor(web: kIsWeb),
     extensions: [p],
   );
   return base.copyWith(
