@@ -76,5 +76,20 @@ class LocalStore {
     }
   }
 
+  // Dictation + AI explain (wave 2) -------------------------------------------
+  // Small JSON documents owned by features/dictation and features/explain.
+
+  Map<String, Object?> get dictationState {
+    final raw = _p.getString('dictation_state');
+    return raw == null ? {} : (jsonDecode(raw) as Map).cast<String, Object?>();
+  }
+
+  Future<void> setDictationState(Map<String, Object?> v) => _p.setString('dictation_state', jsonEncode(v));
+
+  /// Static preview only: sentences explained on this device (videoId:cue), which
+  /// stand in for the server's lifetime Free counter.
+  List<String> get explainUsed => _p.getStringList('explain_used') ?? const [];
+  Future<void> setExplainUsed(List<String> v) => _p.setStringList('explain_used', v);
+
   Future<void> clearAll() => _p.clear();
 }

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../core/config.dart';
+import '../core/entitlements.dart' show FreeLimits;
+import '../models/explain_dictation.dart';
 import '../models/models.dart';
 import 'local_store.dart';
 import 'repository.dart';
@@ -157,6 +159,111 @@ class StaticRepository implements SoloRepository {
 
   @override
   Future<void> deleteAccount() => _local.clearAll();
+
+  // Dictation + AI explain (wave 2) -------------------------------------------
+  // No server: dictation is counted on the device by the dictation feature, and AI
+  // explain reads pre-generated sentence answers (data/explain/<id>.<lang>.json) and
+  // keeps its Free counter on the device. Follow-up questions need the full app.
+
+  final _explainFiles = <String, Future<List<StaticExplainItem>>>{};
+
+  @override
+  Future<List<VideoCard>> dictationSources() async {
+    final recent = _local.progress.entries.where((e) => e.value[0] > 20).toList()..sort((a, b) => b.value[2].compareTo(a.value[2]));
+    final out = <VideoCard>[];
+    for (final e in recent.take(8)) {
+      try {
+        out.add(_withProgress((await _find(e.key)).card));
+      } on NotFoundException {
+        continue;
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<DictationDay> dictationToday(String day) async => DictationDay(day: day, used: 0, limit: FreeLimits.dictationPerDay, premium: false);
+
+  @override
+  Future<DictationDay> dictationDone(String day, String key, int correct, int total) async => dictationToday(day);
+
+  bool get _devPremium => _local.settings['dev_premium'] == true;
+
+  @override
+  Future<ExplainQuota> explainQuota() async =>
+      ExplainQuota(premium: _devPremium, freeLimit: FreeLimits.aiExplainLifetime, freeUsed: _local.explainUsed.length.clamp(0, FreeLimits.aiExplainLifetime));
+
+  Future<List<StaticExplainItem>> _explainItems(String videoId, String lang) => _explainFiles.putIfAbsent('$videoId.$lang', () async {
+    try {
+      final j = await _json('explain/$videoId.$lang.json') as Map;
+      return [for (final it in (j['items'] as List? ?? const [])) StaticExplainItem.fromJson((it as Map).cast<String, dynamic>())];
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return const <StaticExplainItem>[];
+      _explainFiles.remove('$videoId.$lang'); // network trouble: try again next time
+      rethrow;
+    } on NotFoundException {
+      return const <StaticExplainItem>[];
+    } on FormatException {
+      return const <StaticExplainItem>[]; // hosting answered with the app page: no file
+    }
+  });
+
+  @override
+  Future<ExplainResult> explain({
+    required String videoId,
+    int? cue,
+    double? at,
+    String focus = '',
+    required String lang,
+    required String idempotencyKey,
+  }) async {
+    final List<StaticExplainItem> items;
+    try {
+      items = await _explainItems(videoId, lang);
+    } catch (_) {
+      throw const ExplainException(ExplainFailure.network);
+    }
+    StaticExplainItem? hit;
+    for (final it in items) {
+      if (cue != null ? it.cue == cue : (it.start - (at ?? -100)).abs() < 0.6) {
+        hit = it;
+        break;
+      }
+    }
+    if (hit == null) throw const ExplainException(ExplainFailure.fullAppOnly);
+    final key = '$videoId:${hit.cue}';
+    final used = [..._local.explainUsed];
+    if (!_devPremium && !used.contains(key)) {
+      if (used.length >= FreeLimits.aiExplainLifetime) throw const ExplainException(ExplainFailure.limit);
+      used.add(key);
+      await _local.setExplainUsed(used);
+    }
+    String translation = '';
+    try {
+      final cues = await subtitles(videoId, lang);
+      translation = cues
+          .firstWhere(
+            (c) => c.index == hit!.cue,
+            orElse: () => const Cue(index: 0, start: 0, end: 0, en: '', tr: ''),
+          )
+          .tr;
+    } catch (_) {}
+    return ExplainResult(
+      id: 'static:$key',
+      videoId: videoId,
+      cue: hit.cue,
+      sentence: hit.en,
+      translation: translation,
+      answer: hit.answer,
+      followups: const [],
+      followupsLeft: 0,
+      quota: ExplainQuota(premium: _devPremium, freeLimit: FreeLimits.aiExplainLifetime, freeUsed: used.length.clamp(0, FreeLimits.aiExplainLifetime)),
+      followupsSupported: false,
+    );
+  }
+
+  @override
+  Future<ExplainResult> explainFollowup(String id, String question, String idempotencyKey) async => throw const ExplainException(ExplainFailure.fullAppOnly);
 }
 
 /// Same normalisation as the server: lower case, strip punctuation and a trailing 's.
