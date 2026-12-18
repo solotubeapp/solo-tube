@@ -27,7 +27,9 @@ for f in solotube-batch ffmpeg; do
   lipo -archs "$DATA/bin/$f" 2>/dev/null | grep -qw "$(uname -m)" || { echo "$f is not built for $(uname -m)"; exit 1; }
 done
 "$DATA/bin/ffmpeg" -hide_banner -version | head -1
-[ -n "$CSV" ] && cp "$CSV" "$DATA/channels.csv"
+if [ -n "$CSV" ] && ! [ "$CSV" -ef "$DATA/channels.csv" ]; then
+  cp "$CSV" "$DATA/channels.csv"
+fi
 
 if [ -n "$ENV_FILE" ]; then
   umask 077
