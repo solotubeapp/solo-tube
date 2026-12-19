@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -17,7 +18,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/auth"
 	"github.com/solotubeapp/solo-tube/backend/internal/dict"
 	"github.com/solotubeapp/solo-tube/backend/internal/feed"
-	"github.com/solotubeapp/solo-tube/backend/internal/segment"
+	"github.com/solotubeapp/solo-tube/backend/internal/ratelimit"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 	"github.com/solotubeapp/solo-tube/backend/internal/stt"
 )
@@ -55,83 +56,6 @@ func (s *Server) listTopics(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	writeJSON(w, http.StatusOK, map[string]any{"topics": t})
-}
-
-// SubtitleCue is one bilingual cue as sent to clients.
-type SubtitleCue struct {
-	ID    int     `json:"i"`
-	Start float64 `json:"s"`
-	End   float64 `json:"e"`
-	EN    string  `json:"en"`
-	TR    string  `json:"tr,omitempty"`
-}
-
-func (s *Server) getSubtitles(w http.ResponseWriter, r *http.Request) {
-	id, ok := videoParam(w, r)
-	if !ok {
-		return
-	}
-	lang := r.URL.Query().Get("lang")
-	if lang == "" {
-		lang = "vi"
-	}
-	if !activeNativeLangs[lang] && lang != "en" {
-		writeErr(w, http.StatusBadRequest, "bad_lang", "unsupported language")
-		return
-	}
-	cacheKey := "subs:" + id + ":" + lang
-	if b, err := s.Redis.Get(r.Context(), cacheKey).Bytes(); err == nil {
-		s.writeCachedJSON(w, r, b)
-		return
-	}
-	en, err := s.Store.GetTrack(r.Context(), id, "en")
-	if errors.Is(err, store.ErrNotFound) || (err == nil && en.Status != "published") {
-		writeErr(w, http.StatusNotFound, "not_found", "subtitles not available")
-		return
-	}
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	var cues []segment.Cue
-	if err := json.Unmarshal(en.Cues, &cues); err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	tr := map[int]string{}
-	rev := strconv.Itoa(en.Revision)
-	if lang != "en" {
-		t, err := s.Store.GetTrack(r.Context(), id, lang)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			s.internal(w, r, err)
-			return
-		}
-		if err == nil && t.Status == "published" {
-			var lines []struct {
-				ID   int    `json:"i"`
-				Text string `json:"t"`
-			}
-			if err := json.Unmarshal(t.Cues, &lines); err != nil {
-				s.internal(w, r, err)
-				return
-			}
-			for _, l := range lines {
-				tr[l.ID] = l.Text
-			}
-			rev += "." + strconv.Itoa(t.Revision)
-		}
-	}
-	out := make([]SubtitleCue, len(cues))
-	for i, c := range cues {
-		out[i] = SubtitleCue{ID: c.ID, Start: c.Start, End: c.End, EN: c.Text, TR: tr[c.ID]}
-	}
-	b, err := json.Marshal(map[string]any{"video_id": id, "lang": lang, "revision": rev, "cues": out})
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	_ = s.Redis.Set(r.Context(), cacheKey, b, 10*time.Minute).Err()
-	s.writeCachedJSON(w, r, b)
 }
 
 // writeCachedJSON serves public JSON with an ETag so the CDN and the app can revalidate cheaply.
@@ -222,17 +146,8 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.Feed.Invalidate(r.Context(), c.ID) // level and topics rank For You
 	s.getMe(w, r)
-}
-
-func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
-	c := caller(r)
-	if err := s.Store.DeleteUser(r.Context(), c.ID); err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	s.users.drop(c.ID)
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // mergeGuest moves a guest session's history into the signed-in account. The app calls it
@@ -268,6 +183,7 @@ func (s *Server) mergeGuest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.users.drop(from)
+	s.Feed.Invalidate(r.Context(), c.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -449,6 +365,7 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request) {
 		if err := s.Store.UpdateInterest(r.Context(), c.ID, id, 0.15); err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.Log.Warn("update interest", "err", err)
 		}
+		s.Feed.Invalidate(r.Context(), c.ID) // finished videos leave For You
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -493,6 +410,7 @@ func (s *Server) postFeedback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.Feed.Invalidate(r.Context(), c.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -510,6 +428,7 @@ func (s *Server) follow(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.Feed.Invalidate(r.Context(), caller(r).ID) // follows rank For You
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -523,6 +442,7 @@ func (s *Server) unfollow(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	s.Feed.Invalidate(r.Context(), caller(r).ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -622,12 +542,9 @@ func (s *Server) allowAudioLookup(r *http.Request, tzOffset int) bool {
 	uid := caller(r).ID
 	day := s.translateDay(r.Context(), uid, tzOffset, time.Now())
 	key := "lk:a:" + uid.String() + ":" + day.Format(time.DateOnly)
-	n, err := s.Redis.Incr(r.Context(), key).Result()
+	n, err := ratelimit.Incr(r.Context(), s.Redis, key, 49*time.Hour)
 	if err != nil {
 		return true
-	}
-	if n == 1 {
-		s.Redis.Expire(r.Context(), key, 49*time.Hour)
 	}
 	return n <= audioLookupsPerDay
 }
@@ -724,7 +641,10 @@ func (s *Server) otpStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.OTP.Request(r.Context(), b.Email, clientIP(r))
+	var locked *auth.LockedError
 	switch {
+	case errors.As(err, &locked):
+		writeLocked(w, locked)
 	case errors.Is(err, auth.ErrBadEmail):
 		writeErr(w, http.StatusBadRequest, "bad_email", "invalid email address")
 	case errors.Is(err, auth.ErrRateLimited):
@@ -748,8 +668,11 @@ func (s *Server) otpVerify(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, 1<<10, &b) {
 		return
 	}
-	tok, err := s.OTP.Verify(r.Context(), b.Email, b.Code)
+	tok, err := s.OTP.Verify(r.Context(), b.Email, b.Code, clientIP(r))
+	var locked *auth.LockedError
 	switch {
+	case errors.As(err, &locked):
+		writeLocked(w, locked)
 	case errors.Is(err, auth.ErrBadEmail):
 		writeErr(w, http.StatusBadRequest, "bad_email", "invalid email address")
 	case errors.Is(err, auth.ErrCodeInvalid):
@@ -759,6 +682,12 @@ func (s *Server) otpVerify(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, map[string]string{"custom_token": tok})
 	}
+}
+
+// writeLocked answers a sign-in that is locked out after too many wrong codes.
+func writeLocked(w http.ResponseWriter, e *auth.LockedError) {
+	w.Header().Set("Retry-After", itoa64(int64(math.Ceil(e.RetryAfter.Seconds()))))
+	writeErr(w, http.StatusTooManyRequests, "locked", "too many wrong codes, try again later")
 }
 
 // ---------------------------------------------------------------- edge agent

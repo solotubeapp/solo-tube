@@ -11,13 +11,13 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/auth"
 	"github.com/solotubeapp/solo-tube/backend/internal/config"
@@ -26,6 +26,7 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/feed"
 	"github.com/solotubeapp/solo-tube/backend/internal/notify"
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
+	"github.com/solotubeapp/solo-tube/backend/internal/ratelimit"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 )
 
@@ -46,11 +47,17 @@ type Server struct {
 	// Vetter resolves and checks channels suggested in the channel vote (wave 3);
 	// nil (no YouTube API key) = suggestions wait for an admin's review.
 	Vetter ChannelVetter
+	// Account deletion (account.go). Accounts deletes the Firebase Auth user (nil: no
+	// service-account credentials, only our data is deleted); AppleRevoke revokes Sign
+	// in with Apple tokens (nil: no Sign in with Apple key configured).
+	Accounts    AccountDeleter
+	AppleRevoke AppleRevoker
 
 	users        userCache
-	deviceSeen   userCache  // user|device|key whose last use was recorded recently
-	deviceBadKey userCache  // user|device|key refused recently (bound to another install key)
-	theme        themeCache // rendered GET /v1/config/theme (wave 3)
+	userLoads    singleflight.Group // one user lookup per identity at a time
+	deviceSeen   userCache          // user|device|key whose last use was recorded recently
+	deviceBadKey userCache          // user|device|key refused recently (bound to another install key)
+	theme        themeCache         // rendered GET /v1/config/theme (wave 3)
 }
 
 // Router builds the HTTP handler.
@@ -69,7 +76,6 @@ func (s *Server) Router() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.rateLimitIP("pub", 600, time.Minute))
 			r.Get("/topics", s.listTopics)
-			r.Get("/videos/{id}/subtitles", s.getSubtitles)
 			// Share links (wave 3): what a /s/<id> link opens (counts an open).
 			r.Get("/links/{id}", s.getLink)
 			// Seasonal themes (wave 3, seasonal.go).
@@ -80,6 +86,12 @@ func (s *Server) Router() http.Handler {
 			r.Get("/public/channels/{id}", s.getPublicChannel)
 			r.Get("/public/topics/{slug}", s.getPublicTopic)
 			r.Get("/public/sitemap", s.getPublicSitemap)
+		})
+		// Subtitles (subtitles.go): the whole track with the app's token (guests too),
+		// a short public preview without one; per-account and per-IP daily caps.
+		r.Group(func(r chi.Router) {
+			r.Use(s.rateLimitIP("subs", 600, time.Minute), s.optionalAuth)
+			r.Get("/videos/{id}/subtitles", s.getSubtitles)
 		})
 		// Email one-time code (no Firebase token yet).
 		r.Group(func(r chi.Router) {
@@ -242,6 +254,9 @@ const (
 	ctxIdentity
 )
 
+// userSeenEvery is how stale users.last_seen_at may get before a cache miss writes it.
+const userSeenEvery = 10 * time.Minute
+
 // Caller is the authenticated user of a request.
 type Caller struct {
 	ID       uuid.UUID
@@ -279,14 +294,21 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		if uid, ok := s.users.get(key); ok {
 			c.ID = uid
 		} else {
-			uid, err := s.Store.UpsertUser(r.Context(), id)
+			// Concurrent first requests of one user share a single lookup, and the
+			// lookup only writes when something changed or last_seen_at is stale.
+			v, err, _ := s.userLoads.Do(key, func() (any, error) {
+				uid, err := s.Store.ResolveUser(context.WithoutCancel(r.Context()), id, userSeenEvery)
+				if err == nil {
+					s.users.put(key, uid)
+				}
+				return uid, err
+			})
 			if err != nil {
-				s.Log.Error("upsert user", "err", err)
+				s.Log.Error("resolve user", "err", err)
 				writeErr(w, http.StatusInternalServerError, "internal", "could not load user")
 				return
 			}
-			c.ID = uid
-			s.users.put(key, uid)
+			c.ID = v.(uuid.UUID)
 		}
 		// Each device's last use is recorded every few minutes (Premium devices unused
 		// for 60 days lose their slot, so every device must be seen, not only the one
@@ -327,7 +349,8 @@ func (s *Server) edgeAuth(next http.Handler) http.Handler {
 	})
 }
 
-// rateLimitIP is a fixed-window limiter in Redis keyed by client IP. It fails open if
+// rateLimitIP is a fixed-window limiter in Redis keyed by client IP (the count and its
+// expiry are set atomically, see ratelimit.Incr). It fails open if
 // Redis is down: availability matters more than strict limits for these endpoints.
 func (s *Server) rateLimitIP(name string, limit int64, window time.Duration) func(http.Handler) http.Handler {
 	return s.rateLimit(name, limit, window, func(r *http.Request) string { return clientIP(r) })
@@ -342,11 +365,8 @@ func (s *Server) rateLimit(name string, limit int64, window time.Duration, keyOf
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			bucket := time.Now().Unix() / int64(window.Seconds())
 			key := "rl:" + name + ":" + keyOf(r) + ":" + itoa64(bucket)
-			n, err := s.Redis.Incr(r.Context(), key).Result()
+			n, err := ratelimit.Incr(r.Context(), s.Redis, key, window+time.Second)
 			if err == nil {
-				if n == 1 {
-					s.Redis.Expire(r.Context(), key, window+time.Second)
-				}
 				if n > limit {
 					w.Header().Set("Retry-After", itoa64(int64(window.Seconds())))
 					writeErr(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
@@ -409,53 +429,6 @@ func (s *Server) cors(next http.Handler) http.Handler {
 }
 
 // ---------------------------------------------------------------- helpers
-
-// userCache maps verified identities to user ids for a few minutes so a request does
-// not need a database write. Bounded: it is simply cleared when it grows too large.
-type userCache struct {
-	mu sync.Mutex
-	m  map[string]cachedUser
-}
-
-type cachedUser struct {
-	id  uuid.UUID
-	exp time.Time
-}
-
-func (c *userCache) get(k string) (uuid.UUID, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	v, ok := c.m[k]
-	if !ok || time.Now().After(v.exp) {
-		return uuid.Nil, false
-	}
-	return v.id, true
-}
-
-func (c *userCache) put(k string, id uuid.UUID) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.m == nil || len(c.m) > 200_000 {
-		c.m = make(map[string]cachedUser)
-	}
-	c.m[k] = cachedUser{id: id, exp: time.Now().Add(5 * time.Minute)}
-}
-
-// seen reports whether k was put within the last few minutes.
-func (c *userCache) seen(k string) bool {
-	_, ok := c.get(k)
-	return ok
-}
-
-func (c *userCache) drop(id uuid.UUID) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for k, v := range c.m {
-		if v.id == id {
-			delete(c.m, k)
-		}
-	}
-}
 
 type apiError struct {
 	Error struct {

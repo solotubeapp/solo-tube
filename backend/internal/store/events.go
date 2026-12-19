@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +57,63 @@ func (s *Store) InsertEvents(ctx context.Context, evs []Event) (int64, error) {
 
 // EnsureEventPartitions creates monthly partitions ahead of time.
 func (s *Store) EnsureEventPartitions(ctx context.Context, monthsAhead int) error {
-	_, err := s.Pool.Exec(ctx, `SELECT ensure_event_partitions($1)`, monthsAhead)
+	return s.EnsureMonthlyPartitions(ctx, "events", monthsAhead)
+}
+
+// Tables partitioned by month (migration 00014): behaviour events and the served-feed log.
+const (
+	EventsTable      = "events"
+	RecRequestsTable = "rec_requests"
+)
+
+// EnsureMonthlyPartitions creates the partitions of parent for this month and the next
+// monthsAhead months (existing ones are kept).
+func (s *Store) EnsureMonthlyPartitions(ctx context.Context, parent string, monthsAhead int) error {
+	if parent != EventsTable && parent != RecRequestsTable {
+		return fmt.Errorf("not a monthly partitioned table: %q", parent)
+	}
+	_, err := s.Pool.Exec(ctx, `SELECT ensure_monthly_partitions($1, $2)`, parent, monthsAhead)
 	return err
+}
+
+// DropPartitionsBefore drops the partitions of parent whose whole range ends at or
+// before cutoff (every row in them is older), oldest first, and returns their names.
+// Each drop is its own short transaction that gives up after a few seconds if a long
+// query holds the table (the next maintenance run tries again), so inserts never queue
+// behind it for long. Dropping a partition is instant whatever its size, unlike DELETE.
+func (s *Store) DropPartitionsBefore(ctx context.Context, parent string, cutoff time.Time) ([]string, error) {
+	if parent != EventsTable && parent != RecRequestsTable {
+		return nil, fmt.Errorf("not a monthly partitioned table: %q", parent)
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT name FROM (
+			SELECT c.relname AS name,
+			       (regexp_match(pg_get_expr(c.relpartbound, c.oid), 'TO \(''([^'']+)''\)'))[1]::timestamptz AS upper
+			FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+			WHERE i.inhparent = $1::regclass
+		) p
+		WHERE upper <= $2
+		ORDER BY upper`, parent, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	var dropped []string
+	for _, name := range names {
+		err := s.Tx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `DROP TABLE IF EXISTS `+pgx.Identifier{name}.Sanitize())
+			return err
+		})
+		if err != nil {
+			return dropped, fmt.Errorf("drop partition %s: %w", name, err)
+		}
+		dropped = append(dropped, name)
+	}
+	return dropped, nil
 }

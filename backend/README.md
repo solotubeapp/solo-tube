@@ -115,9 +115,25 @@ SOLOTUBE_LIVE=1 GEMINI_API_KEY=... go test -run Live -v ./internal/dict/
 
 - API and worker are stateless; Postgres (pgvector HNSW) and Redis are the only state.
 - Feeds: candidates from SQL (level band, topics, follows, vector similarity), ranked in Go,
-  stored as a list in Redis for 30 min; pages read from Redis. Every ranking is logged in
-  `rec_requests` for offline evaluation.
-- Subtitles are public and identical for every user: `Cache-Control: public` + ETag, so a CDN
-  serves them.
-- `events` is partitioned by month; client events are deduplicated by id in Redis.
+  stored as a list in Redis for 30 min; pages read from Redis. A learner's For You list is
+  reused for Home opens for `FEED_CACHE_TTL` (5 min) and dropped at once on follows,
+  feedback, finished videos and profile changes. A sample (`REC_LOG_SAMPLE`, 5%) of the
+  rankings, top 100 items, is logged in `rec_requests` for offline evaluation.
+- Subtitles: the whole track needs the app's token (guests have one) and is served
+  `Cache-Control: private` + ETag; without a token the endpoint gives a 90-second public
+  preview (the web site's video pages). Each account and each IP can read the subtitles of
+  at most `SUBTITLE_VIDEOS_PER_USER_DAY` / `SUBTITLE_VIDEOS_PER_IP_DAY` different videos a
+  day, so the translated catalog cannot be bulk-copied.
+- `events` and `rec_requests` are partitioned by month; the hourly maintenance job keeps 3
+  months of partitions ready and drops months past `EVENTS_RETENTION_DAYS` (400) /
+  `REC_REQUESTS_RETENTION_DAYS` (90). Client events are deduplicated by id in Redis.
+- Rate limits are fixed windows in Redis, each counter created with its expiry in one Lua
+  script. Email codes: 5 an hour and 10 a day per address, 5/20 per IP; wrong codes lock
+  the address (from 8 wrong codes) and the IP (from 30) for 15 min, then 1 h, 4 h, 16 h, 24 h.
+- The API keeps verified users and devices in a sharded LRU (5 min TTL, 256k entries per
+  instance); a miss reads the user and writes only when something changed or
+  `last_seen_at` is over 10 minutes old, and concurrent misses share one lookup.
+- `DELETE /v1/me` revokes Sign in with Apple tokens (when configured; needs a fresh
+  authorization code from the app), deletes our data, then the Firebase user; each failed
+  step answers its own error code and the request is safe to retry.
 - A video is processed once, for everyone; each tap on a word is one indexed read.

@@ -18,7 +18,7 @@ const MaintenanceBudget = 40 * time.Minute
 // a batch takes well under a second and never holds locks for long.
 const videoSearchBatch = 200
 
-// RunMaintenance completes partitioned indexes (built CONCURRENTLY, partition by
+// RunMaintenance applies the retention of the partitioned logs, completes partitioned indexes (built CONCURRENTLY, partition by
 // partition), the lemma counts and the search backfill of videos that existed before
 // those features, until done or until budget has passed (0: until done). All are
 // no-ops once finished.
@@ -28,6 +28,9 @@ func (p *Pipeline) RunMaintenance(ctx context.Context, budget time.Duration) err
 		return err
 	}
 	if err := p.referralUpkeep(ctx, start); err != nil {
+		return err
+	}
+	if err := p.retentionUpkeep(ctx, start); err != nil {
 		return err
 	}
 	if err := p.Store.BuildPartitionIndexes(ctx, func(ix store.PartitionIndex) {
@@ -142,4 +145,33 @@ func (p *Pipeline) referralUpkeep(ctx context.Context, now time.Time) error {
 		p.Log.Info("invite rewards settled", "paid", paid, "lapsed", expired)
 	}
 	return p.Store.PruneReferralIPs(ctx, now)
+}
+
+// PartitionsAhead is how many months of partitions beyond the current one are kept
+// ready for the monthly partitioned logs (the 5-minute sweep keeps 2 ready as well).
+const PartitionsAhead = 3
+
+// retentionUpkeep keeps future partitions of events and rec_requests ready and drops the
+// months that are entirely past EVENTS_RETENTION_DAYS / REC_REQUESTS_RETENTION_DAYS
+// (0 keeps everything).
+func (p *Pipeline) retentionUpkeep(ctx context.Context, now time.Time) error {
+	for _, t := range []struct {
+		table string
+		days  int
+	}{{store.EventsTable, p.Cfg.EventsRetentionDays}, {store.RecRequestsTable, p.Cfg.RecRequestsRetentionDays}} {
+		if err := p.Store.EnsureMonthlyPartitions(ctx, t.table, PartitionsAhead); err != nil {
+			return err
+		}
+		if t.days <= 0 {
+			continue
+		}
+		dropped, err := p.Store.DropPartitionsBefore(ctx, t.table, now.AddDate(0, 0, -t.days))
+		if len(dropped) > 0 {
+			p.Log.Info("old partitions dropped", "table", t.table, "partitions", dropped, "retention_days", t.days)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
