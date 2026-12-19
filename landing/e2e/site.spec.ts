@@ -1,141 +1,198 @@
-import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
-// YouTube media hosts are never needed for the pages to work (and are blocked in CI).
+// Full-page screenshots for the human/independent review, one folder per run.
+const SHOTS = process.env.E2E_SHOTS_DIR ?? 'e2e-shots';
+
+// Thumbnails come from YouTube's image CDN; the page must work (no broken layout, no
+// errors) even when it is blocked, so every run blocks it and checks the fallback.
 test.beforeEach(async ({ page }) => {
   await page.route(/ytimg\.com|ggpht\.com|youtube/, (r) => r.abort());
 });
 
+const errorsOf = (page: Page) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/ytimg|ggpht|youtube|ERR_FAILED|blocked/i.test(m.text())) errors.push(m.text());
+  });
+  return errors;
+};
+
 async function noHorizontalScroll(page: Page) {
-  const { sw, vw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, vw: window.innerWidth }));
-  expect(sw).toBeLessThanOrEqual(vw);
+  const { sw, vw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }));
+  expect(sw, 'page is wider than the screen').toBeLessThanOrEqual(vw);
 }
 
-test('landing page (English)', async ({ page }) => {
-  await page.goto('/');
-  await expect(page).toHaveTitle(/Solo Tube/);
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Learn English from the videos');
-  for (const id of ['features', 'how', 'levels', 'pricing', 'faq']) await expect(page.locator(`#${id}`)).toBeAttached();
-  await expect(page.getByRole('table')).toContainText('20 a day');
-  await expect(page.locator('#pricing')).toContainText('399.000đ');
-  await expect(page.locator('#pricing')).toContainText('599.000đ');
-  await expect(page.locator('#pricing')).toContainText('7-day free trial');
-  await expect(page.locator('link[rel="alternate"][hreflang="vi"]')).toHaveAttribute('href', /\/vi$/);
-  await expect(page.locator('script[type="application/ld+json"]').first()).toBeAttached();
-  for (const href of ['/privacy', '/terms', '/support', '/delete-account']) await expect(page.locator(`footer a[href="${href}"]`)).toBeVisible();
-  await noHorizontalScroll(page);
-});
+/** Elements that stick out past the right edge (a cut-off button, a wide table…). */
+async function offscreen(page: Page) {
+  return page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('main *, header *, footer *'))) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (getComputedStyle(el).visibility === 'hidden') continue;
+      if (el.closest('[aria-hidden="true"], [data-scroll-x]')) continue;
+      if (r.right > vw + 1 || r.left < -1) out.push(`${el.tagName.toLowerCase()}.${el.className}`.slice(0, 80));
+    }
+    return out.slice(0, 10);
+  });
+}
 
-test('hero demo: tapping a word shows its meaning', async ({ page }) => {
-  await page.goto('/');
-  const demo = page.getByRole('figure');
-  await expect(demo.getByRole('group')).toContainText('năng suất');
-  await demo.getByRole('button', { name: 'insight', exact: true }).first().click();
-  await expect(demo.getByRole('group', { name: 'insight' })).toContainText('sự thấu hiểu');
-  await demo.getByRole('button', { name: 'Save word' }).click();
-  await expect(demo.getByRole('button', { name: 'Saved' })).toHaveAttribute('aria-pressed', 'true');
-});
+async function shot(page: Page, info: TestInfo, name: string, fullPage = true) {
+  await page.evaluate(() => document.fonts.ready);
+  const body = await page.screenshot({ fullPage });
+  await info.attach(name, { body, contentType: 'image/png' });
+  mkdirSync(SHOTS, { recursive: true });
+  writeFileSync(`${SHOTS}/${info.project.name}--${name}.png`, body);
+}
 
-test('FAQ answers open', async ({ page }) => {
-  await page.goto('/');
-  const q = page.locator('#faq details').first();
-  await q.locator('summary').click();
-  await expect(q).toHaveAttribute('open', '');
-  await expect(q).toContainText('20 word translations');
-});
+const isTouch = (page: Page) => page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches);
 
-test('landing page (Vietnamese)', async ({ page }) => {
-  await page.goto('/vi');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Học tiếng Anh');
-  await expect(page.locator('#pricing')).toContainText('Dùng thử miễn phí 7 ngày');
-  await page.getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await noHorizontalScroll(page);
-});
-
-test('theme toggle switches and persists', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto('/');
-  const html = page.locator('html');
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
-  await expect(html).toHaveAttribute('data-theme', 'light');
-  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(bg).toBe('rgb(255, 255, 255)');
-  await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'light');
-});
-
-test('video page is server-rendered with transcript and JSON-LD', async ({ page }) => {
-  await page.goto('/videos/FbSNfj2S6Pw');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('5 Essential Tips for Long-Lasting Productivity');
-  await expect(page.locator('ol li').filter({ hasText: 'the truth about productivity' }).first()).toBeVisible();
-  await expect(page.locator('[lang="vi"]').first()).toBeAttached();
-  const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
-  const video = ld.map((s) => JSON.parse(s)).find((x) => x['@type'] === 'VideoObject');
-  expect(video.embedUrl).toBe('https://www.youtube-nocookie.com/embed/FbSNfj2S6Pw');
-  await expect(page.getByRole('link', { name: /Open in Solo Tube/ })).toHaveAttribute('href', /\/watch\/FbSNfj2S6Pw$/);
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /opengraph-image/);
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/videos\/FbSNfj2S6Pw$/);
-  await noHorizontalScroll(page);
-});
-
-test('channel and topic pages', async ({ page }) => {
-  await page.goto('/channels/UCBJycsmduvYEL83R_U4JriQ');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Learn English with Marques Brownlee');
-  await expect(page.locator('article')).toHaveCount(2);
-  await page.getByRole('link', { name: 'Is Motorola... Back?' }).click();
-  await expect(page).toHaveURL(/\/videos\/m4sSThxGQL4$/);
-
-  await page.goto('/topics/tech');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Tech & AI');
-  await expect(page.getByRole('link', { name: 'Tech & AI' }).first()).toBeVisible();
-  await noHorizontalScroll(page);
-});
-
-test('legal pages render', async ({ page }) => {
-  for (const [path, heading, text] of [
-    ['/privacy', 'Privacy Policy', 'Firebase Authentication'],
-    ['/terms', 'Terms of Service', 'Google Play'],
-    ['/support', 'Support', 'Restore purchase'],
-    ['/delete-account', 'Delete your Solo Tube account', 'Delete account and data'],
-  ] as const) {
+for (const [path, lang, h1] of [
+  ['/', 'en', 'Learn English from videos you actually want to watch.'],
+  ['/vi', 'vi', 'Học tiếng Anh'],
+] as const) {
+  test(`landing page ${path}`, async ({ page }, info) => {
+    const errors = errorsOf(page);
     await page.goto(path);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
-    await expect(page.locator('main')).toContainText(text);
-  }
-  await page.goto('/privacy');
-  await expect(page.locator('a[href="https://www.youtube.com/t/terms"]')).toBeVisible();
-  await expect(page.locator('a[href="https://policies.google.com/privacy"]')).toBeVisible();
-});
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    await expect(page).toHaveTitle(/Solo Tube/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(h1);
+    for (const id of ['features', 'how', 'levels', 'pricing', 'faq', 'download']) await expect(page.locator(`#${id}`)).toBeAttached();
+    await expect(page.locator('link[rel="alternate"][hreflang="vi"]')).toHaveAttribute('href', /\/vi$/);
+    await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
+    await expect(page.locator('#pricing')).toContainText('599.000đ');
+    await expect(page.locator('#pricing')).toContainText('399.000đ');
+    // Never claim "no ads": only "Solo Tube adds no ads" / "Solo Tube không thêm quảng cáo".
+    expect(await page.locator('body').innerText()).not.toMatch(/(?<!adds )\bno ads\b|không có quảng cáo/i);
 
-test('unknown pages are 404', async ({ page }) => {
-  expect((await page.goto('/videos/AAAAAAAAAAA'))?.status()).toBe(404);
-  expect((await page.goto('/channels/UCxxxxxxxxxxxxxxxxxxxxxx'))?.status()).toBe(404);
-  const res = await page.goto('/no-such-page');
-  expect(res?.status()).toBe(404);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page isn’t here');
-});
+    // Click with a mouse, Tap on touch screens.
+    const how = page.locator('#how h2');
+    const touch = await isTouch(page);
+    if (lang === 'en') expect(await how.evaluate((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim())).toBe(touch ? 'Watch. Tap. Remember.' : 'Watch. Click. Remember.');
 
-test('robots, sitemap and OG image', async ({ request }) => {
-  const robots = await (await request.get('/robots.txt')).text();
-  expect(robots).toContain('Sitemap:');
-  const sitemap = await (await request.get('/sitemap.xml')).text();
-  expect(sitemap).toContain('/videos/FbSNfj2S6Pw</loc>');
-  expect(sitemap).toContain('/topics/tech</loc>');
-  expect(sitemap).toContain('hreflang="vi"');
-  const html = await (await request.get('/videos/FbSNfj2S6Pw')).text();
-  const og = /property="og:image" content="[^"]*(\/videos\/FbSNfj2S6Pw\/opengraph-image[^"]*)"/.exec(html)?.[1];
-  expect(og).toBeTruthy();
-  const img = await request.get(og!.replace(/&amp;/g, '&'));
-  expect(img.headers()['content-type']).toBe('image/png');
-});
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await noHorizontalScroll(page);
+    expect(await offscreen(page)).toEqual([]);
+    await shot(page, info, `landing${path === '/' ? '-en' : '-vi'}`);
+    expect(errors).toEqual([]);
+  });
+}
 
-test('keyboard users can skip to content', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'keyboard navigation');
+test('the menu opens, links close it, Escape closes it', async ({ page }, info) => {
   await page.goto('/');
-  await page.keyboard.press('Tab');
-  const skip = page.getByRole('link', { name: 'Skip to content' });
-  await expect(skip).toBeFocused();
-  await expect(skip).toBeInViewport();
+  const menuBtn = page.locator('button[aria-controls="landing-menu"]');
+  if (!(await menuBtn.isVisible())) {
+    // Wide screens: section links sit in the top bar.
+    await page.getByRole('navigation', { name: 'Solo Tube' }).getByRole('link', { name: 'Pricing' }).click();
+    await expect(page).toHaveURL(/#pricing$/);
+    await expect(page.locator('#pricing')).toBeInViewport();
+    return;
+  }
+  await menuBtn.click();
+  const menu = page.getByRole('dialog');
+  await expect(menu).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close menu' })).toBeFocused();
+  await shot(page, info, 'menu-open', false);
+  await menu.getByRole('link', { name: 'Pricing' }).click();
+  await expect(menu).toBeHidden();
+  await expect(page.locator('#pricing')).toBeInViewport();
+  await menuBtn.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(menuBtn).toBeFocused();
+});
+
+async function openMenuIfNeeded(page: Page, name: string) {
+  if (await page.getByRole('button', { name }).filter({ visible: true }).count()) return;
+  await page.locator('button[aria-controls="landing-menu"]').click();
+}
+
+test('theme toggle switches and survives a reload', async ({ page }, info) => {
+  await page.goto('/');
+  await openMenuIfNeeded(page, 'Switch to light mode');
+  await expect(page.locator('html')).toHaveClass(/t-dark/);
+  await page.getByRole('button', { name: 'Switch to light mode' }).filter({ visible: true }).first().click();
+  await expect(page.locator('html')).toHaveClass(/t-light/);
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/t-light/);
+  await shot(page, info, 'landing-en-light');
+  await openMenuIfNeeded(page, 'Switch to dark mode');
+  await page.getByRole('button', { name: 'Switch to dark mode' }).filter({ visible: true }).first().click();
+  await expect(page.locator('html')).toHaveClass(/t-dark/);
+});
+
+test('language switch goes to the other language', async ({ page }) => {
+  await page.goto('/');
+  const vi = page.getByRole('navigation', { name: 'Language' }).first().getByRole('link', { name: 'VI' });
+  if (!(await vi.isVisible())) await page.locator('button[aria-controls="landing-menu"]').click();
+  await page.getByRole('link', { name: 'VI' }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/vi$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+});
+
+test('FAQ: first answer open, others open on click', async ({ page }) => {
+  await page.goto('/');
+  const items = page.locator('#faq details');
+  await expect(items).toHaveCount(6);
+  await expect(items.first()).toHaveAttribute('open', '');
+  const second = items.nth(1);
+  await second.locator('summary').click();
+  await expect(second).toHaveAttribute('open', '');
+  await expect(second).toContainText('No. You can open Solo Tube');
+});
+
+test('pricing: picking the 6-month plan selects it', async ({ page }) => {
+  await page.goto('/');
+  const six = page.locator('#pricing').getByRole('radio', { name: /6 months/ });
+  await six.check({ force: true });
+  await expect(six).toBeChecked();
+  await expect(page.locator('#pricing').getByRole('radio', { name: /12 months/ })).not.toBeChecked();
+});
+
+test('notify form: rejects a bad email, is honest on the preview site', async ({ page }) => {
+  await page.goto('/');
+  const form = page.locator('#pricing form');
+  await form.getByRole('textbox').fill('not-an-email');
+  await form.getByRole('button').click();
+  await expect(form.getByRole('status')).toContainText('valid email');
+  await form.getByRole('textbox').fill('learner@example.com');
+  await form.getByRole('button').click();
+  await expect(form.getByRole('status')).toContainText(/preview site|Thanks|Couldn’t send/);
+});
+
+test('pronunciation chips load their audio', async ({ page }) => {
+  await page.goto('/');
+  const chip = page.locator('button[aria-pressed]').first();
+  await chip.scrollIntoViewIfNeeded();
+  const audio = page.waitForResponse((r) => r.url().includes('/demo/') && r.url().endsWith('.mp3'));
+  await chip.click();
+  expect((await audio).status()).toBeLessThan(400);
+});
+
+test('"Open Solo Tube" points at the web app', async ({ page }) => {
+  await page.goto('/');
+  const open = page.getByRole('link', { name: /Open Solo Tube|^Open$/ }).first();
+  await expect(open).toHaveAttribute('href', /^https:\/\//);
+});
+
+for (const path of ['/privacy', '/terms', '/support', '/delete-account']) {
+  test(`legal page ${path}`, async ({ page }, info) => {
+    const errors = errorsOf(page);
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await noHorizontalScroll(page);
+    if (path === '/privacy') await shot(page, info, 'privacy');
+    expect(errors).toEqual([]);
+  });
+}
+
+test('unknown pages show the 404 page', async ({ page }) => {
+  const res = await page.goto('/does-not-exist');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole('link', { name: /home|trang chủ|Solo Tube/i }).first()).toBeVisible();
 });

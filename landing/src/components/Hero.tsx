@@ -14,7 +14,7 @@ export function Hero({ t, appBase }: { t: Landing; appBase: string }) {
   }
   return (
     <section className={l.hero} aria-labelledby="hero-title">
-      <div className={l.glow} />
+      <div className={l.glow} aria-hidden="true" />
       <div className={`${l.wrap} ${l.heroInner}`}>
         <span className={l.pill}>
           <b>{h.pillTag}</b>

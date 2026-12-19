@@ -9,3 +9,6 @@ screenshots/
 .env*.local
 .env
 coverage/
+e2e-shots/
+test-results/
+playwright-report/

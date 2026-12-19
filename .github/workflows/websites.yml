@@ -76,3 +76,57 @@ jobs:
           npx --yes firebase-tools@16 deploy --only hosting:landing --project solotube-app --non-interactive
           gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" -f state=success -f context=websites/landing \
             -f target_url=https://solotube-landing.web.app -f description="landing deployed"
+
+  # User-level checks of the deployed landing site: Chrome, Firefox, Safari (WebKit) on
+  # desktop, iPhone + iPad portrait/landscape (WebKit), Android (Chrome, Pixel 7). The
+  # screenshots go to a release (ui-landing-<run>) so they can be reviewed from anywhere.
+  e2e:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 10
+      - name: Playwright (all engines and devices)
+        working-directory: landing
+        env: {E2E_BASE_URL: "https://solotube-landing.web.app", E2E_SHOTS_DIR: "${{ github.workspace }}/shots"}
+        run: npx playwright test
+        timeout-minutes: 15
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots >/dev/null 2>&1 || exit 0
+          tag="ui-landing-${{ github.run_id }}-pw"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Landing screenshots (Playwright) ${{ github.run_id }}" --notes "Deployed landing site, run ${{ github.run_id }}"
+
+  # The real Safari on macOS (safaridriver), not just WebKit.
+  safari:
+    needs: deploy
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: sudo safaridriver --enable
+      - run: npm i --prefix /tmp/sd --no-audit --no-fund selenium-webdriver@4
+      - name: Desktop Safari checks
+        env: {NODE_PATH: /tmp/sd/node_modules}
+        run: cp landing/e2e/safari.mjs /tmp/sd/ && node /tmp/sd/safari.mjs https://solotube-landing.web.app "$PWD/shots"
+        timeout-minutes: 10
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots >/dev/null 2>&1 || exit 0
+          tag="ui-landing-${{ github.run_id }}-safari"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Landing screenshots (Safari) ${{ github.run_id }}" --notes "Deployed landing site, run ${{ github.run_id }}"
