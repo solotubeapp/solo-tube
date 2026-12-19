@@ -38,7 +38,7 @@ func TestNoFragmentedPhrases(t *testing.T) {
 		{"The deal that everyone had finally agreed upon was signed late on Friday night in a hotel in Geneva.",
 			[]string{"agreed|upon", "upon|was"}},
 		{"The change has to come from within the organisation itself rather than being imposed by some outside consultant.",
-			[]string{"come|from", "rather|than"}},
+			[]string{"within|the", "rather|than"}},
 		{"I asked him again and again whether he was sure, and every single time he told me the very same thing.",
 			[]string{"he|was"}},
 	}
