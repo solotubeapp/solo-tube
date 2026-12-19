@@ -10,6 +10,9 @@ export default defineConfig({
     css: { include: [/.+/], modules: { classNameStrategy: 'non-scoped' } },
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
+    // Whole-screen tests (a clip played, looped, saved and shared) take 2-3 s here and
+    // over 5 s on a busy 2-core CI runner with coverage on.
+    testTimeout: 20_000,
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.{ts,mjs}'],
     coverage: {
       provider: 'v8',
