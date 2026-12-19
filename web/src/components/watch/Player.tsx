@@ -4,6 +4,7 @@ import { Icon } from '@solotube/ui';
 import Link from 'next/link';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -311,11 +312,16 @@ export function Player({
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { failed: coverFailed, onError: coverError, onMount: coverMount } = useImageFailed();
 
-  useEffect(() => {
+  // Measured before paint (a layout effect), so the cropped iframe has its final size before
+  // YouTube's player starts in it: YouTube keeps the picture at the top if the frame only
+  // grows while it is still loading.
+  useLayoutEffect(() => {
     const onFs = () => setIsFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFs);
     const el = box.current!;
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => {
       document.removeEventListener('fullscreenchange', onFs);

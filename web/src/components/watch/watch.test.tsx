@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { resetYouTubeApiForTests } from '@/lib/player/youtube';
 import { FREE } from '@/lib/store/learner';
 import { learnerStore, resetLearnerStoreForTests } from '@/lib/store/store';
@@ -83,6 +83,8 @@ beforeEach(() => {
   stubNetwork();
 });
 afterEach(() => {
+  // Unmount first: leaving the page saves its progress, which must not land in the next test's store.
+  cleanup();
   uninstall();
   resetYouTubeApiForTests();
   resetLearnerStoreForTests();
