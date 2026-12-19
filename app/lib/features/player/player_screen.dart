@@ -576,7 +576,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             // During an ad YouTube's own UI (Skip, "Visit advertiser") must take taps:
             // no mask, no gesture layer, no tap interceptor over the video.
             // Fullscreen hides the screen's own back button, so the overlay has one.
-            if (s.adShowing) {
+            if (s.adShowing && s.playerState != PlayerState.cued && s.playerState != PlayerState.unStarted) {
               final inFullscreen = fullscreen || s.pseudoFullscreen;
               return _AdOverlay(showBack: inFullscreen || !kIsWeb, onBack: inFullscreen ? s.exitFullscreen : _leave);
             }

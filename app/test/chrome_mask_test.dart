@@ -8,8 +8,7 @@ ChromeMask mask(
   bool seeked = false,
   bool firstTop = false,
   bool ad = false,
-}) =>
-    chromeMaskFor(state: state, started: started, recentlySeeked: seeked, firstStartTop: firstTop, ad: ad);
+}) => chromeMaskFor(state: state, started: started, recentlySeeked: seeked, firstStartTop: firstTop, ad: ad);
 
 const both = ChromeMask(top: true, bottom: true);
 const thumb = ChromeMask(thumbnail: true);
@@ -46,14 +45,28 @@ void main() {
       expect(mask(PlayerState.paused, seeked: true), const ChromeMask(top: true, bottom: true, dim: true));
     });
 
-    test('buffering and any unclear state after a start: both bands', () {
-      for (final st in [PlayerState.buffering, PlayerState.cued, PlayerState.unStarted, PlayerState.unknown]) {
+    test('buffering and an unknown state after a start: both bands', () {
+      for (final st in [PlayerState.buffering, PlayerState.unknown]) {
         expect(mask(st), both, reason: '$st');
       }
     });
 
-    test('an ad lifts everything, in every state', () {
-      for (final st in PlayerState.values) {
+    test('cued or unstarted after a start (a start that failed): the thumbnail', () {
+      // Real Mobile Safari: a tap started playback for a moment, YouTube fell back to
+      // its cued screen and its big play button showed between the two bands.
+      for (final st in [PlayerState.cued, PlayerState.unStarted]) {
+        expect(mask(st), const ChromeMask(thumbnail: true), reason: '$st');
+        expect(mask(st, seeked: true), const ChromeMask(thumbnail: true), reason: '$st');
+      }
+    });
+
+    test('a cued player is covered even if an ad is suspected', () {
+      expect(mask(PlayerState.cued, ad: true), const ChromeMask(thumbnail: true));
+      expect(mask(PlayerState.unStarted, ad: true, started: false), const ChromeMask(thumbnail: true));
+    });
+
+    test('an ad lifts everything while it plays', () {
+      for (final st in PlayerState.values.where((st) => st != PlayerState.cued && st != PlayerState.unStarted)) {
         expect(mask(st, ad: true), ChromeMask.none, reason: '$st');
         expect(mask(st, ad: true, started: false, seeked: true, firstTop: true), ChromeMask.none, reason: '$st');
       }

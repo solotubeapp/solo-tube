@@ -31,18 +31,18 @@ class ChromeMask {
 
   @override
   bool operator ==(Object other) =>
-      other is ChromeMask && other.thumbnail == thumbnail && other.top == top && other.bottom == bottom && other.dim == dim;
+      other is ChromeMask &&
+      other.thumbnail == thumbnail &&
+      other.top == top &&
+      other.bottom == bottom &&
+      other.dim == dim;
 
   @override
   int get hashCode => Object.hash(thumbnail, top, bottom, dim);
 
   @override
-  String toString() => 'ChromeMask(${[
-    if (thumbnail) 'thumbnail',
-    if (top) 'top',
-    if (bottom) 'bottom',
-    if (dim) 'dim',
-  ].join(', ')})';
+  String toString() =>
+      'ChromeMask(${[if (thumbnail) 'thumbnail', if (top) 'top', if (bottom) 'bottom', if (dim) 'dim'].join(', ')})';
 }
 
 /// The owner's rule: YouTube's title, avatar, "More videos", link button and logo
@@ -62,8 +62,8 @@ class ChromeMask {
 /// * during an ad ([ad]): YouTube's ad UI, whose Skip button the user must reach,
 ///   so nothing is drawn.
 ///
-/// Any other state (unknown, unstarted or cued after a start) gets both bands:
-/// when unsure, cover.
+/// Cued or unstarted after a start (a failed start, a new cue) gets the thumbnail
+/// again; any other state (unknown) gets both bands: when unsure, cover.
 ChromeMask chromeMaskFor({
   required PlayerState state,
   required bool started,
@@ -71,8 +71,14 @@ ChromeMask chromeMaskFor({
   required bool firstStartTop,
   bool ad = false,
 }) {
-  if (ad) return ChromeMask.none;
-  if (!started || state == PlayerState.ended) return const ChromeMask(thumbnail: true);
+  // An ad plays (or pauses, or buffers); in a cued or unstarted player there is no
+  // ad UI to reach, whatever the detector believes.
+  if (ad && state != PlayerState.cued && state != PlayerState.unStarted) return ChromeMask.none;
+  // YouTube's cued screen (big play button, gradient) also comes back when a start
+  // fails or the video is cued again, so cued and unstarted always get the thumbnail.
+  if (!started || state == PlayerState.ended || state == PlayerState.cued || state == PlayerState.unStarted) {
+    return const ChromeMask(thumbnail: true);
+  }
   switch (state) {
     case PlayerState.playing:
       if (recentlySeeked) return const ChromeMask(top: true, bottom: true);
