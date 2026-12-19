@@ -150,6 +150,21 @@ jobs:
       - name: Coverage 100 %
         env: {BASE: "${{ needs.changes.outputs.base }}"}
         run: node ../tools/ci/coverage-gate.mjs lcov coverage/lcov.info --root lib --skip '_web\.dart$' --floor flutter ${BASE:+--changed-since $BASE}
+
+  # The web build the browser lanes test, in parallel with the unit tests (a coverage
+  # gap must not hide what the device lanes would find).
+  app-web:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run: {working-directory: app}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - run: flutter pub get
       - name: Web build (static preview data)
         run: |
           flutter build web --release --dart-define=DATA_SOURCE=static
@@ -234,7 +249,7 @@ jobs:
   # Every screen of qa/devices.json (Chromium; Flutter's WebGL runs on SwiftShader),
   # three jobs in parallel.
   app-framing:
-    needs: app
+    needs: app-web
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -265,13 +280,13 @@ jobs:
           if-no-files-found: ignore
 
   app-android:
-    needs: [changes, app]
+    needs: [changes, app-web]
     if: needs.changes.outputs.player == 'true'
     uses: ./.github/workflows/android.yml
     permissions: {contents: write}
 
   app-safari:
-    needs: [changes, app]
+    needs: [changes, app-web]
     if: needs.changes.outputs.player == 'true'
     uses: ./.github/workflows/sim-gate.yml
     with: {site-artifact: site}
@@ -341,7 +356,7 @@ jobs:
     # The check main requires: "ci-required".
     name: ci-required
     if: always()
-    needs: [changes, qa, backend, app, app-apk, app-framing, app-android, app-safari, sites, sites-e2e]
+    needs: [changes, qa, backend, app, app-web, app-apk, app-framing, app-android, app-safari, sites, sites-e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

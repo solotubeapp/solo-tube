@@ -26,7 +26,7 @@ requires it.
 |---|---|---|
 | always | unit tests of the CI tools; migration lint (versions unique and in order, ones on `main` never edited); content data lint (subtitles: no zero-length, overlapping or untranslated cues, few long lines; dictionary: keys are lemmas, forms resolve, audio exists, initialisms and "I" in capitals) | `qa/`, `tools/ci/` |
 | backend | `go vet`, `go test -race`, coverage gate, build | ubuntu + Postgres (pgvector) + Redis |
-| app | `flutter analyze`, `flutter test --coverage` + gate, web build, Android APK builds | ubuntu |
+| app | `flutter analyze`, `flutter test --coverage` + gate; web build (own job, so a coverage gap never hides the device lanes); Android APK builds | ubuntu |
 | app framing | every screen of `qa/devices.json`: watch, fullscreen, rotate | Chromium, 3 parallel jobs |
 | app Android | emulator (Pixel 7, API 35) walkthrough + Chrome Pixel 7 player flow | `android.yml`; on branches only for player / page-shell changes, always on main |
 | app Safari | iPhone + iPad portrait/landscape, real Mobile Safari in the iOS Simulator: no YouTube UI over the player | `sim-gate.yml`, macOS; same rule |

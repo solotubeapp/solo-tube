@@ -76,7 +76,12 @@ export const isTouch = (page: Page) => page.evaluate(() => matchMedia('(hover: n
  * could never move.
  */
 export async function press(page: Page, el: Locator) {
-  const b = await el.boundingBox();
+  let b = await el.boundingBox();
+  // Re-rendered just now (React swapped the node): look again before giving up.
+  for (let i = 0; !b && i < 5; i++) {
+    await page.waitForTimeout(200);
+    b = await el.boundingBox();
+  }
   if (!b) throw new Error('element not on screen');
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
@@ -127,4 +132,22 @@ export async function wake(page: Page, control: Locator) {
     await page.waitForTimeout(300);
     if (await control.isVisible()) return;
   }
+}
+
+/**
+ * Taps the first word of the captions and returns the word card and where the word was.
+ * The captions move on every second or two: a tap that landed as the line changed missed
+ * its word, so the word now there is tapped once more (a person would too).
+ */
+export async function openWordCard(page: Page) {
+  const card = page.getByRole('dialog', { name: /^Word: / });
+  const word = page.locator('[data-word]').filter({ visible: true }).first();
+  let at = await word.boundingBox();
+  await press(page, word);
+  if (!(await card.waitFor({ timeout: 2_000 }).then(() => true, () => false))) {
+    at = await word.boundingBox();
+    await press(page, word);
+  }
+  await expect(card).toBeVisible();
+  return { card, at };
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { knownEntry, loadKnown } from '../../qa/known.mjs';
-import { VIDEO, errorsOf, fakeYoutube, metaOf, players, press, seed, startPlaying, wake } from './matrix-helpers';
+import { VIDEO, errorsOf, fakeYoutube, metaOf, openWordCard, players, press, seed, startPlaying, wake } from './matrix-helpers';
 
 // The watch page under what people do while a video plays, on every screen of
 // qa/devices.json (playwright.matrix.config.ts). Each test stands for bugs past QA rounds
@@ -77,17 +77,7 @@ test('the word card stays on screen and off the tapped word; inside the player i
   await startPlaying(page);
   const problems: string[] = [];
   const openCard = async (where: string) => {
-    const card = page.getByRole('dialog', { name: /^Word: / });
-    const word = page.locator('[data-word]').filter({ visible: true }).first();
-    let wb = await word.boundingBox();
-    await press(page, word);
-    // The captions move on every second or two: a tap that landed as the line changed
-    // missed its word, so tap the word now there (a person would too).
-    if (!(await card.waitFor({ timeout: 2_000 }).then(() => true, () => false))) {
-      wb = await word.boundingBox();
-      await press(page, word);
-    }
-    await expect(card).toBeVisible();
+    const { card, at: wb } = await openWordCard(page);
     await page.waitForTimeout(400);
     const r = await card.evaluate((el) => {
       const b = el.getBoundingClientRect();
@@ -122,10 +112,7 @@ test('Back closes the word sheet before it leaves the page', async ({ page }, in
   await page.goto('/');
   await startPlaying(page);
   const url = page.url();
-  const word = page.locator('[data-word]').filter({ visible: true }).first();
-  await press(page, word);
-  const card = page.getByRole('dialog', { name: /^Word: / });
-  await expect(card).toBeVisible();
+  const { card } = await openWordCard(page);
   // Desktop and tablet show a small card by the word (like a popover): Back is the page's.
   const sheet = await card.evaluate((el) => el.getBoundingClientRect().width >= innerWidth - 2);
   test.skip(!sheet, 'the word card is a bottom sheet on phones only');

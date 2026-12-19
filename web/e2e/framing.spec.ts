@@ -98,6 +98,11 @@ test('the video shows whole and 16:9, inline and in fullscreen', async ({ page }
     const vp = page.viewportSize()!;
     await page.setViewportSize({ width: vp.height, height: vp.width });
     await idle(page);
-    await measure(page, info, 'rotate');
+    // Playwright's WebKit with a phone profile does not lay the page out at the new size
+    // after a resize (innerWidth stays off): that is not a turned iPhone, so it is not
+    // measured here. Real turning is covered by the iOS Simulator lanes.
+    const inner = await page.evaluate(() => [innerWidth, innerHeight]);
+    if (inner[0] !== vp.height || inner[1] !== vp.width) info.annotations.push({ type: 'framing', description: `rotate not measured: the browser laid the page out at ${inner.join('x')}, not ${vp.height}x${vp.width}` });
+    else await measure(page, info, 'rotate');
   }
 });
