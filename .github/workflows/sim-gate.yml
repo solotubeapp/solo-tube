@@ -1,0 +1,148 @@
+# Deploy gate (Quoc, 2026-12-18): a tap on the app's play button starts the video,
+# and YouTube's own UI (title, "More videos", logo, ...) is never visible over the
+# player in real Mobile Safari on an iPhone (iOS Simulator). See
+# deploy/web-preview/e2e/sim-gate.mjs for what is checked and how.
+#
+# No safaridriver: it hung on these runners run after run. The page is opened
+# with `simctl openurl`, JavaScript runs through the simulator's Web Inspector
+# socket, taps are real touches from AXe, screenshots come from simctl. Every
+# step has a short time limit, and each video runs in its own job, in parallel.
+#
+# Shared by every build that deploys a web preview (wave 1 live preview, wave 2/3
+# "wave2" channel): call it after the job that uploads the built site, e.g.
+#   gate:
+#     needs: build
+#     uses: ./.github/workflows/sim-gate.yml
+#     with: {site-artifact: site}          # optional; videos: '["id1","id2"]'
+# and make the deploy job need it. The caller needs `actions: read`.
+# Devices: iPhone (portrait), iPad portrait, iPad landscape; every video on every
+# device is its own job (videos run one after another on it), devices in parallel.
+# A push to the gate's own branch runs it against the site built by run
+# SITE_RUN_ID, to work on the gate without rebuilding or deploying anything.
+name: sim-gate
+on:
+  workflow_call:
+    inputs:
+      site-artifact: {description: "Artifact of the calling run that holds the built site", type: string, default: site}
+      videos: {description: "JSON list of YouTube ids to play", type: string, default: '["m4sSThxGQL4","FbSNfj2S6Pw"]'}
+  push:
+    branches: ["claude/project-thread-yedtbn"]
+    paths: ["deploy/web-preview/e2e/**", ".github/workflows/sim-gate.yml"]
+permissions:
+  contents: read
+  actions: read
+env:
+  SITE_RUN_ID: "50433951632"
+jobs:
+  safari:
+    name: ${{ matrix.target }} Safari
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [iphone-portrait, ipad-portrait, ipad-landscape]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the simulator
+        id: sim
+        timeout-minutes: 5
+        env: {TARGET: "${{ matrix.target }}"}
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, re, sys
+          ipad = os.environ["TARGET"].startswith("ipad")
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              if not m: continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for dev in devs:
+                  n = dev["name"]
+                  if ipad:
+                      if not n.startswith("iPad"): continue
+                      rank = 2 if n.startswith("iPad Pro 11") else 1 if n.startswith("iPad Air 11") else 0
+                  else:
+                      if not re.fullmatch(r"iPhone \d+ Pro", n): continue
+                      rank = int(re.search(r"\d+", n).group())
+                  key = (ver, rank, n)
+                  if best is None or key > best[0]: best = (key, dev["udid"], n, rt)
+          print(best[1]); print("simulator:", best[2], best[3], file=sys.stderr)
+          ')
+          # Boots in the background while AXe and the gate install.
+          xcrun simctl boot "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Get the built site (this run)
+        if: github.workflow != 'sim-gate'
+        uses: actions/download-artifact@v4
+        with: {name: "${{ inputs.site-artifact }}", path: deploy/web-preview/public}
+      - name: Get the built site (run ${{ env.SITE_RUN_ID }})
+        if: github.workflow == 'sim-gate'
+        uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public, run-id: "${{ env.SITE_RUN_ID }}", github-token: "${{ github.token }}"}
+      # AXe builds from source (~4 min on these runners): keep the built keg.
+      # Saved right after a fresh install, whatever the gate's result.
+      - name: Cached AXe
+        id: axe
+        uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/Cellar/axe
+          key: axe-2.3.0-${{ runner.os }}-${{ runner.arch }}
+      - name: Install AXe (simulator touches) and the gate
+        id: axe-install
+        timeout-minutes: 10
+        working-directory: deploy/web-preview/e2e
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1", HOMEBREW_NO_ENV_HINTS: "1"}
+        run: |
+          fresh=true
+          if [ "${{ steps.axe.outputs.cache-hit }}" = true ]; then
+            bin=$(ls /usr/local/Cellar/axe/*/bin/axe 2>/dev/null | head -n 1)
+            if [ -n "$bin" ] && perl -e 'alarm shift; exec @ARGV' 60 "$bin" --version; then
+              dirname "$bin" >> "$GITHUB_PATH"; fresh=false
+            fi
+          fi
+          if [ "$fresh" = true ]; then
+            brew install cameroncooke/axe/axe
+            axe --version
+          fi
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
+          npm install --no-audit --no-fund --omit=optional
+      - name: Save AXe
+        if: steps.axe-install.outputs.fresh == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/Cellar/axe
+          key: axe-2.3.0-${{ runner.os }}-${{ runner.arch }}
+      - name: Wait for the simulator
+        timeout-minutes: 8
+        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b >/dev/null
+      - name: Tap starts the video, no YouTube UI over the player
+        timeout-minutes: 30
+        working-directory: deploy/web-preview/e2e
+        env:
+          VIDEOS: ${{ inputs.videos || '["m4sSThxGQL4","FbSNfj2S6Pw"]' }}
+          SIM_UDID: "${{ steps.sim.outputs.udid }}"
+          E2E_DEVICE: "${{ startsWith(matrix.target, 'ipad') && 'ipad' || 'iphone' }}"
+          E2E_ORIENTATION: "${{ endsWith(matrix.target, 'landscape') && 'landscape' || 'portrait' }}"
+        run: |
+          cp e2e-setup.html ../public/e2e-setup.html
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          # perl alarm = a hard time limit (macOS has no `timeout`)
+          # The videos run one after another on this simulator (macOS runners are
+          # few, and each boot costs minutes); every one must pass.
+          status=0
+          for v in $(echo "$VIDEOS" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
+            echo "::group::$v"
+            # A fresh Safari for each video (the last one's player stops with it).
+            perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl terminate "$SIM_UDID" com.apple.mobilesafari 2>/dev/null || true
+            perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "$v" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+      - name: Keep gate screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "sim-gate-${{ matrix.target }}", path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
