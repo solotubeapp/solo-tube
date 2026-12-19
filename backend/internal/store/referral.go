@@ -69,15 +69,13 @@ func NormalizeInviteCode(raw string) string {
 	return b.String()
 }
 
-func newInviteCode() (string, error) {
+func newInviteCode() string {
 	buf := make([]byte, ReferralCodeLen)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
+	_, _ = rand.Read(buf) // crypto/rand.Read never fails (Go 1.24+ aborts the process instead)
 	for i, v := range buf {
 		buf[i] = referralAlphabet[int(v)%len(referralAlphabet)] // 256 % 32 == 0: unbiased
 	}
-	return string(buf), nil
+	return string(buf)
 }
 
 // ReferralCode is an account's invite code and its counters.
@@ -109,11 +107,8 @@ func (s *Store) EnsureReferralCode(ctx context.Context, user uuid.UUID) (Referra
 		return rc, ErrInviteSignIn
 	}
 	for range 8 { // a collision needs ~10^5 codes per try at 32^7; retry a few times anyway
-		code, err := newInviteCode()
-		if err != nil {
-			return rc, err
-		}
-		err = s.db.QueryRow(ctx, `
+		code := newInviteCode()
+		err := s.db.QueryRow(ctx, `
 			INSERT INTO referral_codes (user_id, code) VALUES ($1, $2)
 			ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id -- lost a race: read the winner's row
 			RETURNING code, joined, rewarded, pending, created_at`, user, code).Scan(&rc.Code, &rc.Joined, &rc.Rewarded, &rc.Pending, &rc.CreatedAt)

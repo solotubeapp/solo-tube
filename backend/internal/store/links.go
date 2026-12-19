@@ -20,17 +20,14 @@ const ShortLinkIDLen = 8
 const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 // NewShortLinkID returns a random base62 id.
-func NewShortLinkID() (string, error) {
+func NewShortLinkID() string {
 	b := make([]byte, ShortLinkIDLen)
 	max := big.NewInt(int64(len(base62)))
 	for i := range b {
-		n, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
+		n, _ := rand.Int(rand.Reader, max) // crypto/rand.Reader never fails (Go 1.24+)
 		b[i] = base62[n.Int64()]
 	}
-	return string(b), nil
+	return string(b)
 }
 
 // LinkPreview is the text of a link's landing page and its link preview (Open
@@ -62,18 +59,12 @@ func (s *Store) CreateShortLink(ctx context.Context, creator uuid.UUID, kind str
 	if creator != uuid.Nil {
 		by = &creator
 	}
-	prev, err := json.Marshal(p)
-	if err != nil {
-		return ShortLink{}, err
-	}
+	prev, _ := json.Marshal(p) // only strings: cannot fail
 	for range 5 {
-		id, err := NewShortLinkID()
-		if err != nil {
-			return ShortLink{}, err
-		}
+		id := NewShortLinkID()
 		var l ShortLink
 		var raw []byte
-		err = s.db.QueryRow(ctx, `
+		err := s.db.QueryRow(ctx, `
 			INSERT INTO short_links (id, kind, target, preview, target_key, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (created_by, target_key) WHERE created_by IS NOT NULL DO UPDATE SET created_by = EXCLUDED.created_by
