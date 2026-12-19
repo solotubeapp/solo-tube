@@ -121,6 +121,7 @@ Future<Harness> pumpApp(
       GoRoute(path: '/watch/:id', builder: (_, s) => placeholder('watch ${s.pathParameters['id']} t=${s.uri.queryParameters['t']}')),
       // Profile pages (wave 2).
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+      GoRoute(path: '/settings/topics', builder: (_, _) => placeholder('topics')),
       GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
       GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
       GoRoute(path: '/following', builder: (_, _) => placeholder('following')),

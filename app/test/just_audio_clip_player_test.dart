@@ -406,7 +406,10 @@ void main() {
         final p = player(web: false);
         var done = false;
         Object? error;
-        p.play(url).then((_) => done = true, onError: (Object e) => error = e);
+        p.play(url).then((_) => done = true, onError: (Object e) {
+          error = e;
+          return false;
+        });
         async.flushMicrotasks();
         expect(done, isTrue);
         fake().refuse(); // play() fails late (the stream dropped mid-clip)

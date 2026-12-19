@@ -1,7 +1,10 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/core/providers.dart';
+import 'package:solo_tube/widgets/common.dart';
 
 import '../support/fakes.dart';
 import '../support/harness.dart';
@@ -59,6 +62,27 @@ void main() {
     await t.tapAt(const Offset(10, 10)); // outside the sheet
     await t.pumpAndSettle();
     expect(h.container.read(profileProvider).level, 7.0);
+  });
+
+  testWidgets('English level with a screen reader: activating a level picks it', (t) async {
+    final semantics = t.ensureSemantics();
+    final h = await pumpApp(t, location: '/settings', prefs: {'onboarded': true, 'level': 5.0});
+    await t.tap(find.text('English level'));
+    await t.pumpAndSettle();
+    final choice = find.byWidgetPredicate((w) => w is ChoiceSemantics && (w.label ?? '').startsWith('8 · '));
+    t.binding.pipelineOwner.semanticsOwner!.performAction(t.getSemantics(choice).id, SemanticsAction.tap);
+    await t.pumpAndSettle();
+    expect(h.container.read(profileProvider).level, 8.0);
+    expect(find.text('Your level'), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('Topics opens the topic picker', (t) async {
+    await pumpApp(t, location: '/settings', prefs: {'onboarded': true});
+    await _scrollTo(t, find.text('Topics'));
+    await t.tap(find.text('Topics'));
+    await t.pumpAndSettle();
+    expect(find.text('route:topics'), findsOneWidget);
   });
 
   testWidgets('a guest is offered sign-in; Subscription opens Premium; Devices opens the device list', (t) async {

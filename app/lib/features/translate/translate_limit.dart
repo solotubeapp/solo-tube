@@ -23,12 +23,6 @@ class TranslationQuotaNotifier extends Notifier<TranslationQuota?> {
   TranslationQuota? build() => null;
 
   void set(TranslationQuota? q) => state = q;
-
-  Future<void> refresh() async {
-    try {
-      state = await ref.read(repositoryProvider).translationQuota();
-    } catch (_) {}
-  }
 }
 
 final translationQuotaProvider = NotifierProvider<TranslationQuotaNotifier, TranslationQuota?>(TranslationQuotaNotifier.new);

@@ -204,6 +204,17 @@ void main() {
       expect(await shareLink(title: 'T', text: 'x', url: 'u'), ShareOutcome.failed);
     });
 
+    test("web: the browser's share sheet, else a copy", () async {
+      final host = useWeb(host: FakeBrowserHost())!;
+      clipboard();
+      expect(await shareLink(title: 'T', text: 'Learn with me', url: 'https://x.y/i/ab'), ShareOutcome.shared);
+      expect(host.shares.single.url, 'https://x.y/i/ab');
+      expect(clip, isNull);
+      host.navigator = {}; // desktop Firefox: no Web Share
+      expect(await shareLink(title: 'T', text: 'Learn with me', url: 'https://x.y/i/ab'), ShareOutcome.copied);
+      expect(clip, 'Learn with me\nhttps://x.y/i/ab');
+    });
+
     testWidgets('showShareOutcome tells the learner, except when the sheet opened', (t) async {
       late BuildContext ctx;
       await t.pumpWidget(
