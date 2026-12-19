@@ -74,6 +74,21 @@ func (e *env) failQuery(table, like string) (restore func()) {
 	}
 }
 
+// failRows makes every read of table fail when it reaches a row matching the SQL
+// condition (e.g. "lang = 'vi'"), so a test can break one of two reads that share a
+// statement and differ only in their parameters. The returned func restores it.
+func (e *env) failRows(table, cond string) (restore func()) {
+	e.t.Helper()
+	e.exec(`CREATE OR REPLACE FUNCTION test_fail_row() RETURNS boolean LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'injected failure'; END $$`)
+	e.exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_real`)
+	e.exec(`CREATE VIEW ` + table + ` AS SELECT * FROM ` + table + `_real WHERE CASE WHEN ` + cond + ` THEN test_fail_row() ELSE true END`)
+	return func() {
+		e.exec(`DROP VIEW ` + table)
+		e.exec(`ALTER TABLE ` + table + `_real RENAME TO ` + table)
+	}
+}
+
 func quoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // Every JSON endpoint refuses malformed bodies and unknown fields with 400 bad_request.
