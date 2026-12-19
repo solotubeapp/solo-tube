@@ -334,6 +334,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: StColors.muted, fontSize: 13),
               )
+            : s.playerStuck
+            ? TextButton(
+                onPressed: s.reloadPlayer,
+                child: const Text(
+                  "The video didn't load. Tap to try again.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: StColors.text, fontSize: 13),
+                ),
+              )
             : s.playerError != null
             ? const Text(
                 "YouTube can't play this video right now. Try another one.",

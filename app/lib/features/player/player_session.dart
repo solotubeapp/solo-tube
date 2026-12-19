@@ -219,12 +219,41 @@ class PlayerSession extends ChangeNotifier {
     if (!_cued) {
       _cued = true;
       if (_resumeAt > 0 && position == 0) position = _resumeAt; // show where it resumes, not 0:00
-      unawaited(controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null));
+      unawaited(_cue());
     }
     notifyListeners();
   }
 
   bool _cued = false;
+
+  /// The player's page never became ready (slow or failed network, a webview
+  /// that hung): the screen offers to load it again ([reloadPlayer]).
+  bool playerStuck = false;
+
+  // The plugin gives up on a player that is not ready within 30 s. The first
+  // time, the player's page is loaded again; after that the screen says so.
+  Future<void> _cue({bool reloaded = false}) async {
+    try {
+      await controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null);
+    } on TimeoutException {
+      if (_disposed) return;
+      if (!reloaded && !kIsWeb) {
+        await controller.webViewController.reload().catchError((Object _) {});
+        return _cue(reloaded: true);
+      }
+      playerStuck = true;
+      notifyListeners();
+    } catch (_) {
+      // A closed controller (the screen left while loading): nothing to show.
+    }
+  }
+
+  Future<void> reloadPlayer() async {
+    playerStuck = false;
+    notifyListeners();
+    if (!kIsWeb) await controller.webViewController.reload().catchError((Object _) {});
+    await _cue(reloaded: true);
+  }
 
   Future<void> retry() async {
     loadError = null;
