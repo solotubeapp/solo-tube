@@ -21,3 +21,25 @@ func TestStylePrompts(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchByEchoRenumberedChunk(t *testing.T) {
+	var ch []segment.Cue
+	var items []item
+	for i := 0; i < 50; i++ {
+		ch = append(ch, segment.Cue{ID: 701 + i, Text: "line number " + strings.Repeat("x", i%7) + string(rune('a'+i%26))})
+		if i == 10 {
+			continue // the model skipped one line
+		}
+		items = append(items, item{ID: 1 + i, EN: ch[i].Text, TR: "dòng"})
+	}
+	out := matchByEcho(items, ch)
+	if len(out) != 49 {
+		t.Fatalf("matched %d", len(out))
+	}
+	if _, ok := out[711]; ok {
+		t.Fatal("skipped line got a translation")
+	}
+	if _, ok := out[712]; !ok {
+		t.Fatal("line after the gap lost")
+	}
+}

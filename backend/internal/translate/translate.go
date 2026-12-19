@@ -245,6 +245,13 @@ func (t *Translator) translateChunk(ctx context.Context, meta Meta, lang, transc
 				}
 			}
 		}
+		if shifted > 0 {
+			// Ids far off (a chunk numbered from 1 instead of 701): key each item by the
+			// cue its echo matches, in order.
+			if o := matchByEcho(items, ch); len(o) >= len(ch)-max(1, len(ch)/25) {
+				out, shifted = o, 0
+			}
+		}
 		if len(out) > len(best) {
 			best = out
 		}
@@ -278,6 +285,32 @@ func matchItems(items []item, want map[int]string, offset int, minEcho float64) 
 		out[id] = strings.TrimSpace(it.TR)
 	}
 	return out, shifted
+}
+
+// matchByEcho pairs items with cues by their English echo alone, walking both in order:
+// each item takes the best-matching cue among the next few after the previous match,
+// and only a near-exact echo counts (a fuzzy one could be the neighbouring line).
+func matchByEcho(items []item, ch []segment.Cue) map[int]string {
+	const exact = 0.95
+	out := map[int]string{}
+	next := 0
+	for _, it := range items {
+		if strings.TrimSpace(it.TR) == "" || next >= len(ch) {
+			continue
+		}
+		bestJ, bestSim := -1, exact
+		e := letters(it.EN)
+		for j := next; j < len(ch) && j < next+4; j++ { // a few skipped cues at most
+			if sim := similarity(letters(ch[j].Text), e); sim >= bestSim && (bestJ < 0 || sim > bestSim) {
+				bestJ, bestSim = j, sim
+			}
+		}
+		if bestJ >= 0 {
+			out[ch[bestJ].ID] = strings.TrimSpace(it.TR)
+			next = bestJ + 1
+		}
+	}
+	return out
 }
 
 func (t *Translator) review(ctx context.Context, meta Meta, lang string, cues []segment.Cue, got map[int]string,

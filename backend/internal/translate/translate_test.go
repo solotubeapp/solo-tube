@@ -101,9 +101,8 @@ func TestTranslateRejectsShiftedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Retries == 0 {
-		t.Errorf("expected a retry after the shifted answer")
-	}
+	// The echo proves which line each translation belongs to: the answer is re-keyed by
+	// echo (or retried); either way no line may end up next to the wrong cue.
 	for i, l := range res.Lines {
 		if !strings.HasSuffix(l.Text, fmt.Sprintf("number %d.", i+1)) {
 			t.Fatalf("line %d is shifted: %q", l.ID, l.Text)
