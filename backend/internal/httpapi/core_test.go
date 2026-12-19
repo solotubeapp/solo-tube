@@ -349,9 +349,13 @@ func TestDictionaryLookupModes(t *testing.T) {
 	if code := e.do("GET", "/v1/dictionary/zebra?src=audio&lang=vi", tok, nil, &entry); code != 200 || entry["meaning"] != nil && entry["meaning"] != "" {
 		t.Fatalf("audio lookup has a translation: %d %v", code, entry)
 	}
-	// The audio lookups of a Free learner are capped per day.
+	// The audio lookups of a Free learner are capped per day. The day is the one the
+	// server counts in: the first lookup above pinned the learner's offset, so near
+	// midnight UTC it can differ from the UTC date.
+	uid := e.userID(tok)
+	day := e.api.translateDay(context.Background(), uid, 0, time.Now())
 	for i := 0; i < audioLookupsPerDay; i++ {
-		e.rdb.Incr(context.Background(), "lk:a:"+e.userID(tok).String()+":"+time.Now().UTC().Format(time.DateOnly))
+		e.rdb.Incr(context.Background(), "lk:a:"+uid.String()+":"+day.Format(time.DateOnly))
 	}
 	if code, _, b := e.raw("GET", "/v1/dictionary/zebra?src=audio&lang=vi&tz_offset=0", tok, "", nil); code != 429 || errCode(b) != "lookup_limit" {
 		t.Fatalf("audio cap: %d %s", code, b)
