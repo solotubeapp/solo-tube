@@ -41,8 +41,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        video: ${{ fromJSON(inputs.videos || '["m4sSThxGQL4"]') }}
-        target: [iphone-portrait]
+        video: ${{ fromJSON(inputs.videos || '["m4sSThxGQL4","FbSNfj2S6Pw"]') }}
+        target: [iphone-portrait, ipad-portrait, ipad-landscape]
     steps:
       - uses: actions/checkout@v4
       - name: Start the simulator
@@ -106,18 +106,11 @@ jobs:
           SIM_UDID: "${{ steps.sim.outputs.udid }}"
           E2E_DEVICE: "${{ startsWith(matrix.target, 'ipad') && 'ipad' || 'iphone' }}"
           E2E_ORIENTATION: "${{ endsWith(matrix.target, 'landscape') && 'landscape' || 'portrait' }}"
-          E2E_DEBUG: "1"
-          E2E_PROBE: "1"
         run: |
           cp e2e-setup.html ../public/e2e-setup.html
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
           # perl alarm = a hard time limit (macOS has no `timeout`)
-          if [ -n "$E2E_PROBE" ]; then
-            xcrun simctl openurl "$SIM_UDID" "http://127.0.0.1:8080/e2e-setup.html#${{ matrix.video }}"
-            perl -e 'alarm shift; exec @ARGV' 300 node probe.mjs http://127.0.0.1:8080 "${{ matrix.video }}" || true
-            exit 1
-          fi
           perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "${{ matrix.video }}"
       - name: Keep gate screenshots
         if: always()

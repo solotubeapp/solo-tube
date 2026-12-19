@@ -250,9 +250,9 @@ export class Inspector {
     for (;;) {
       for (const [targetId, t] of this.targets) {
         if (t.provisional) continue;
-        const ctxs = this.contextsOf(targetId);
-        const list = ctxs.length ? ctxs : (t.type === 'frame' ? [{ id: undefined }] : []);
-        for (const c of list) {
+        // Contexts of every frame are reported on the page target (Page + Runtime
+        // enabled); frame targets have no Runtime domain on iOS 26.
+        for (const c of this.contextsOf(targetId)) {
           let href = null;
           try { href = await this.evaluate('return location.href', { targetId, contextId: c.id, ms: 4000 }); } catch (_) { continue; }
           if (/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(href || '')) return { targetId, contextId: c.id, href };
