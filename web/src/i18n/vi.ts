@@ -201,6 +201,8 @@ export const vi: Messages = {
     noSubsTitle: 'Video này chưa có phụ đề',
     noSubsBody: 'Solo Tube cần phụ đề tiếng Anh để tạo bài học. Bạn vẫn có thể xem video.',
     withSubs: 'Video có phụ đề',
+    stalledTitle: 'Video ngừng tải',
+    stalledBody: 'YouTube không gửi tiếp phần còn lại của video. Kiểm tra mạng rồi thử lại từ đúng chỗ đang xem.',
     offlineTitle: 'Mất kết nối mạng',
     offlineBody: 'Video và tra từ sẽ tiếp tục khi có mạng trở lại.',
     notFound: 'Video này không có trên Solo Tube',

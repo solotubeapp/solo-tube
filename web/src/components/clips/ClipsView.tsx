@@ -580,6 +580,17 @@ function ClipPane({
               {t.common.share}
             </button>
           </div>
+          {/* Phones have no ↑ ↓ column: the previous and next clip are one tap away here. */}
+          <div className={k.mNav}>
+            <button type="button" className="btn tonal grow" disabled={!prev} onClick={() => go(prev)}>
+              <Icon name="arrowUp" size={17} />
+              {t.clips.prevClip}
+            </button>
+            <button type="button" className="btn primary grow" disabled={!next} onClick={() => go(next)}>
+              {t.clips.nextClip}
+              <Icon name="arrowDown" size={17} />
+            </button>
+          </div>
           {next && nextVideo && <CompactItem video={nextVideo} clip={next} note={t.clips.next} className={k.mNext} onSelect={() => go(next)} />}
           {lines}
           <Link href={`${href(`/watch/${clip.videoId}`)}?t=${Math.floor(clip.start)}`} className={`btn tonal ${k.mFull}`}>

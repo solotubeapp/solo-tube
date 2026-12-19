@@ -1,7 +1,7 @@
 'use client';
 
 import { Icon } from '@solotube/ui';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useLocale, useT } from '@/i18n';
 import type { Library } from '@/lib/data/library';
 import { submitNotify, type NotifyResult } from '@/lib/notify';
@@ -19,6 +19,15 @@ export function PremiumView({ library }: { library: Library }) {
   const t = useT();
   const [plan, setPlan] = useState<Plan>('year');
   const formId = useId();
+  // Phones: the fixed "Notify me" bar steps aside while the form itself is on screen, so it
+  // never covers the email field.
+  const [formShown, setFormShown] = useState(false);
+  useEffect(() => {
+    const form = document.getElementById(formId)!;
+    const io = new IntersectionObserver(([e]) => setFormShown(e!.isIntersecting));
+    io.observe(form);
+    return () => io.disconnect();
+  }, [formId]);
   return (
     <AppShell active="premium" channels={library.channels} focus>
       <div className={p.page}>
@@ -105,7 +114,7 @@ export function PremiumView({ library }: { library: Library }) {
         </div>
 
         {/* Phones: the button stays at the bottom of the screen. */}
-        <div className={p.mBar}>
+        <div className={`${p.mBar} ${formShown ? p.mBarAway : ''}`}>
           <button type="submit" form={formId} className="btn primary lg">
             <Icon name="mail" size={18} />
             {t.premium.notify}

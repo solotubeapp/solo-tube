@@ -19,6 +19,8 @@ export interface PlayerOptions {
 }
 
 /** The page has had a click, tap or key press (sticky user activation). */
+const MAX_RELOADS = 2;
+
 function hasUserActivation(): boolean {
   return navigator.userActivation?.hasBeenActive ?? false;
 }
@@ -50,6 +52,9 @@ export function usePlayer(o: PlayerOptions) {
   // window resized past the phone width or an iPad turned), it carries on from the same moment,
   // playing if it was.
   const carry = useRef<{ videoId: string; t: number; playing: boolean } | null>(null);
+  // YouTube sometimes stops sending a video (error 5 after a far seek on a slow network): the
+  // player is made again from the same moment, twice at most per video, before an error shows.
+  const reloads = useRef({ videoId: '', n: 0, resume: false });
 
   useEffect(() => {
     if (!box) return;
@@ -72,6 +77,15 @@ export function usePlayer(o: PlayerOptions) {
         onProgress: (t, d) => latest.current.hooks.onProgress?.(t, d),
         onWatched: (sec) => latest.current.hooks.onWatched?.(sec),
         onEnded: () => latest.current.hooks.onEnded?.(),
+        onLoadError: () => {
+          const r = reloads.current;
+          if (r.videoId !== opts.videoId) reloads.current = { videoId: opts.videoId, n: 0, resume: false };
+          if (reloads.current.n >= MAX_RELOADS) return false;
+          reloads.current.n++;
+          reloads.current.resume = true;
+          setAttempt((n) => n + 1);
+          return true;
+        },
       },
     });
     setSession(s);
@@ -119,7 +133,8 @@ export function usePlayer(o: PlayerOptions) {
     return () => {
       cancelled = true;
       const last = s.get();
-      carry.current = { videoId: opts.videoId, t: last.position, playing: last.playing };
+      carry.current = { videoId: opts.videoId, t: last.position, playing: last.playing || reloads.current.resume || last.loadError };
+      reloads.current.resume = false;
       window.removeEventListener('pagehide', s.saveNow);
       document.removeEventListener('visibilitychange', save);
       cleanupPlayer();

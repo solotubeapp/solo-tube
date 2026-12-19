@@ -128,6 +128,17 @@ describe('PlayerSession', () => {
     expect(s.get().duration).toBe(100);
   });
 
+  it('hands a load error (2 / 5) to its owner, else shows it as a load error', () => {
+    const owner = make({ hooks: { onLoadError: () => true } });
+    owner.s.attach(owner.yt);
+    owner.s.onError(5);
+    expect(owner.s.get()).toMatchObject({ unavailable: false, loadError: false });
+    const { s, yt } = make();
+    s.attach(yt);
+    s.onError(2);
+    expect(s.get()).toMatchObject({ unavailable: true, loadError: true });
+  });
+
   it('marks unavailable videos', () => {
     const { s, yt } = make();
     s.attach(yt);

@@ -328,6 +328,13 @@
   .inlineBtn {
     display: none;
   }
+  /* The form is on screen and the bar stepped aside: the form's own button sends it. */
+  .page:has(.mBarAway) .row {
+    flex-direction: column;
+  }
+  .page:has(.mBarAway) .inlineBtn {
+    display: inline-flex;
+  }
   .compareT {
     margin-top: 40px;
   }
@@ -355,6 +362,9 @@
   }
   .mBar :global(.btn) {
     width: 100%;
+  }
+  .mBarAway {
+    display: none;
   }
   .mBar :global(.cap) {
     margin-top: 8px;

@@ -6,6 +6,14 @@
 @import '@solotube/ui/base.css' layer(base);
 
 @layer base {
+  /* Touch screens: chips and small buttons (36 px) get a 44 px tall tap area. */
+  @media (pointer: coarse) {
+    .chip::after,
+    .btn.sm::after {
+      top: -4px;
+      bottom: -4px;
+    }
+  }
   /* An input inside a rounded field: the field draws the ring (:focus-within), not the input. */
   .noring:focus-visible {
     outline: none !important;

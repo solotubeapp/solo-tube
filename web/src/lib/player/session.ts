@@ -41,6 +41,8 @@ export interface PlayerSnapshot {
   loopClip: boolean;
   /** YouTube error: the video can't play here (private, removed, embedding off). */
   unavailable: boolean;
+  /** With `unavailable`: YouTube stopped sending the video (error 2 / 5), a retry may work. */
+  loadError: boolean;
   mask: ChromeMask;
 }
 
@@ -55,6 +57,11 @@ export interface SessionHooks {
   /** Seconds actually watched since the last call (for the daily goal and streak). */
   onWatched?(seconds: number): void;
   onEnded?(): void;
+  /**
+   * YouTube stopped sending the video (error 2 / 5, e.g. a far seek on a slow network): true
+   * when the owner makes the player again (from the same moment), so no error is shown.
+   */
+  onLoadError?(): boolean;
 }
 
 export interface SessionOptions {
@@ -133,6 +140,7 @@ export class PlayerSession {
       range: this.range,
       loopClip: false,
       unavailable: false,
+      loadError: false,
       mask: chromeMaskFor({ state: 'unstarted', started: false }),
     };
   }
@@ -197,10 +205,11 @@ export class PlayerSession {
 
   /** onError: 2 / 5 bad request or HTML5 error, 100 removed or private, 101 / 150 embedding not allowed. */
   onError(code: number): void {
-    if (code === 100 || code === 101 || code === 150 || code === 2 || code === 5) {
-      this.stopTicking();
-      this.set({ unavailable: true, playing: false });
-    }
+    const load = code === 2 || code === 5;
+    if (!load && code !== 100 && code !== 101 && code !== 150) return;
+    if (load && this.hooks.onLoadError?.()) return;
+    this.stopTicking();
+    this.set({ unavailable: true, loadError: load, playing: false });
   }
 
   /** Where YouTube should start (the resume point), for the player's `start` param. */

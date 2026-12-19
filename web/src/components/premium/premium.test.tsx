@@ -5,6 +5,25 @@ import { LIB } from '@/test/fixtures';
 import { renderPage } from '@/test/render';
 import { PremiumView } from './PremiumView';
 
+// The form is on screen first, then scrolled away: the phone bar shows only then.
+let seen: ((e: { isIntersecting: boolean }[]) => void) | null = null;
+beforeEach(() => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private cb: (e: { isIntersecting: boolean }[]) => void) {}
+      observe(el: Element) {
+        if (el.tagName !== 'FORM') return;
+        seen = this.cb;
+        this.cb([{ isIntersecting: true }]);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
 const msg = () => document.querySelector('form [role=status]');
 const field = () => screen.getByRole('textbox', { name: 'Email address' });
 const submit = async () => {
@@ -22,6 +41,10 @@ describe('Premium', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Understand every word you hear' })).toBeInTheDocument();
     expect(screen.getByText('Unlimited word and sentence lookups')).toBeInTheDocument();
     expect(screen.getByText('Unlimited lookups')).toBeInTheDocument(); // phones
+    const bar = screen.getAllByRole('button', { name: 'Notify me at launch', hidden: true }).at(-1)!.parentElement!;
+    expect(bar).toHaveClass('mBarAway');
+    act(() => seen!([{ isIntersecting: false }]));
+    expect(bar).not.toHaveClass('mBarAway');
     const plans = screen.getByRole('group', { name: 'Choose a plan' });
     const year = within(plans).getByRole('radio', { name: /12 months/ });
     const half = within(plans).getByRole('radio', { name: /6 months/ });

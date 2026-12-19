@@ -172,8 +172,10 @@ export function searchLibrary(lib: Library, index: SearchIndex, q: string, o: Se
   // Channels: a title match, or the channel of a listed video (it passed the filters) whose title matches.
   const channelTitle = (c: ChannelSummary) => new Set(wordsIn(c.title).map((w) => key(w.key)));
   const fromTitles = new Set(byScore.filter((x) => x.titleHit && keep(x.hit.video, o)).map((x) => x.hit.video.channel.id));
+  // A level or length filter also hides channels with no video left to show.
+  const listed = new Set(lib.videos.filter((v) => keep(v, o)).map((v) => v.channel.id));
   const channels = lib.channels
-    .filter((c) => fromTitles.has(c.id) || keys.every((k) => channelTitle(c).has(k)))
+    .filter((c) => listed.has(c.id) && (fromTitles.has(c.id) || keys.every((k) => channelTitle(c).has(k))))
     .sort((a, b) => order(byScore, a.id) - order(byScore, b.id))
     .slice(0, 3);
 

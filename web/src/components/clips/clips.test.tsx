@@ -301,6 +301,14 @@ describe('Clips (phone)', () => {
     fireEvent.click(screen.getByText('Second clip').closest('a')!);
     await flush();
     expect(window.location.pathname).toBe('/clips/k2');
+    // Previous / next clip buttons.
+    fireEvent.click(screen.getByRole('button', { name: /^Previous clip/ }));
+    await flush();
+    expect(window.location.pathname).toBe('/clips/k1');
+    expect(screen.getByRole('button', { name: /^Previous clip/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Next clip/ }));
+    await flush();
+    expect(window.location.pathname).toBe('/clips/k2');
     delete (navigator as { share?: unknown }).share;
     m.restore();
   });

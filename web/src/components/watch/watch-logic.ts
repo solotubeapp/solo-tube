@@ -167,6 +167,8 @@ export interface Placement {
   arrow: 'down' | 'up' | null;
   /** Arrow x inside the card. */
   arrowX: number;
+  /** The tallest the card may be (the visible band; it scrolls inside beyond that). */
+  maxHeight?: number;
 }
 
 /**
@@ -188,8 +190,9 @@ export function placeWordCard(o: {
   const p = placeInPlayer(o);
   if (!o.band) return p;
   const top = Math.max(o.band.top, Math.min(p.top, o.band.bottom - o.card.height));
+  const maxHeight = o.band.bottom - o.band.top;
   // Moved to stay on screen: the arrow would no longer point at the word.
-  return top === p.top ? p : { ...p, top, arrow: null };
+  return top === p.top ? { ...p, maxHeight } : { ...p, top, arrow: null, maxHeight };
 }
 
 /** Narrow players on narrow screens (tablets in portrait) get the card under the video. */

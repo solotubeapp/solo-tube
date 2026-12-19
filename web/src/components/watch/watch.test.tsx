@@ -482,6 +482,32 @@ describe('Watch page (desktop)', () => {
     expect(learnerStore().get().settings).toMatchObject({ showEn: true, showVi: true, autoPause: false });
   });
 
+  it('makes the player again from the same moment when YouTube stops sending the video', async () => {
+    await mount();
+    await startPlaying();
+    yt().t = 200;
+    await tick(300);
+    for (let i = 0; i < 2; i++) {
+      const before = yt();
+      act(() => before.error(5));
+      await flush();
+      expect(yt()).not.toBe(before);
+      expect(Number(yt().vars.start)).toBeGreaterThan(100);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      act(() => yt().ready());
+      expect(yt().calls).toContain('play');
+    }
+    // A third time in a row: the error shows, with Retry from the same moment.
+    act(() => yt().error(5));
+    expect(screen.getByRole('alert')).toHaveTextContent('The video stopped loading');
+    const last = yt();
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
+    await flush();
+    expect(yt()).not.toBe(last);
+    act(() => yt().ready());
+    expect(yt().calls).toContain('play');
+  });
+
   it('offers a retry when YouTube cannot load or the network drops', async () => {
     uninstall();
     stubNetwork({ ok: false });

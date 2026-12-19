@@ -1,5 +1,5 @@
 import { NotFoundView } from '@/components/NotFoundView';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { installFakeYt } from '@/test/fake-yt';
@@ -152,11 +152,21 @@ describe('app routes', () => {
   });
 
   it('renders Premium in both languages', async () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     expect(premiumMeta).toMatchObject({ title: 'Premium', alternates: { canonical: '/premium' } });
     expect(premiumMetaVi).toMatchObject({ alternates: { canonical: '/vi/premium' } });
     render(await resolve(PremiumVi())).unmount();
     render(await resolve(Premium()));
     expect(screen.getByRole('heading', { level: 1, name: 'Understand every word you hear' })).toBeInTheDocument();
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
   it('renders the library pages and Settings, never indexed', async () => {

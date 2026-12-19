@@ -319,6 +319,7 @@ function CardHost({
       style={{
         left: place?.left ?? -9999,
         top: place?.top ?? 0,
+        maxHeight: place?.maxHeight,
         ['--ax' as string]: `${place?.arrowX ?? 0}px`,
       }}
     >

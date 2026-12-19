@@ -96,6 +96,8 @@ describe('searchLibrary', () => {
     // Its only matching video is filtered out by level: no channel card either.
     expect(searchLibrary(LIB, INDEX, 'productivity', { ...O, levelFilter: 'easy' }).channels).toEqual([]);
     expect(searchLibrary(LIB, INDEX, 'cnbc', O).channels.map((c) => c.id)).toEqual(['ch2']);
+    // Found by its name, but none of its videos is at the chosen level.
+    expect(searchLibrary(LIB, INDEX, 'cnbc', { ...O, levelFilter: 'fit' }).channels).toEqual([]);
     expect(searchLibrary(LIB, INDEX, 'tech', O).videos.map((h) => h.video.id)).toEqual([C.id]);
     expect(searchLibrary(LIB, INDEX, 'history', O).videos.map((h) => h.video.id)).toEqual([B.id]);
     // A word only in a channel title: no word result.

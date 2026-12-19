@@ -201,6 +201,8 @@ export const en = {
     noSubsTitle: 'This video has no subtitles yet',
     noSubsBody: 'Solo Tube needs the English subtitles to make the lesson. You can still watch it.',
     withSubs: 'Videos with subtitles',
+    stalledTitle: 'The video stopped loading',
+    stalledBody: 'YouTube didn’t send the rest of the video. Check your connection, then try again from the same moment.',
     offlineTitle: 'You’re offline',
     offlineBody: 'The video and word lookups will continue when you’re back online.',
     notFound: 'This video isn’t on Solo Tube',

@@ -507,12 +507,12 @@ export function Player({
       {(snap.unavailable || failed) && (
         <div className={w.over} role="alert">
           <span className={w.overIc}>
-            <Icon name={failed ? 'wifiOff' : 'alert'} size={28} />
+            <Icon name={failed || snap.loadError ? 'wifiOff' : 'alert'} size={28} />
           </span>
-          <div className={w.overT}>{failed ? t.watch.offlineTitle : t.watch.unavailableTitle}</div>
-          <div className={w.overD}>{failed ? t.watch.offlineBody : t.watch.unavailableBody}</div>
+          <div className={w.overT}>{failed ? t.watch.offlineTitle : snap.loadError ? t.watch.stalledTitle : t.watch.unavailableTitle}</div>
+          <div className={w.overD}>{failed ? t.watch.offlineBody : snap.loadError ? t.watch.stalledBody : t.watch.unavailableBody}</div>
           <div className={w.overBtns}>
-            {failed ? (
+            {failed || snap.loadError ? (
               <button type="button" className={`btn ${w.light}`} onClick={retry}>
                 <Icon name="refresh" size={17} />
                 {t.common.retry}

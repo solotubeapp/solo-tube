@@ -154,7 +154,17 @@ describe('word card placement', () => {
       card,
       band: { top: 64, bottom: 1000 },
     });
-    expect(low).toMatchObject({ top: 700, arrow: null });
+    expect(low).toMatchObject({ top: 700, arrow: null, maxHeight: 936 });
+    // A short window: the card never reaches past the bottom (it scrolls inside).
+    const short = placeWordCard({
+      player: { left: 300, top: 80, width: 428, height: 241 },
+      word: { left: 400, top: 260, width: 60, height: 30 },
+      captionsTop: 250,
+      viewport: 1470,
+      card: { width: 328, height: 350 },
+      band: { top: 64, bottom: 365 },
+    });
+    expect(short).toMatchObject({ top: 64, maxHeight: 301 });
     const fits = placeWordCard({
       player: { left: 24, top: 80, width: 966, height: 543 },
       word: { left: 820, top: 500, width: 60, height: 30 },
@@ -163,7 +173,7 @@ describe('word card placement', () => {
       card,
       band: { top: 64, bottom: 888 },
     });
-    expect(fits).toEqual(p);
+    expect(fits).toEqual({ ...p, maxHeight: 824 });
     const far = placeWordCard({
       player: { left: 24, top: 80, width: 966, height: 543 },
       word: { left: 100, top: 500, width: 60, height: 30 },
