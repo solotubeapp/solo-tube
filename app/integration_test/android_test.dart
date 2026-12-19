@@ -177,11 +177,17 @@ void main() {
       await wait(400);
     }
 
-    Future<void> step(String name, Future<void> Function() body) async {
+    // [blocked]: YouTube refused playback; the app then shows its own "can't play"
+    // line instead of subtitles and drops the video controls. A failure in that state
+    // is marked as following from the bot check (never as passed).
+    Future<void> step(String name, Future<void> Function() body, {bool blocked = false}) async {
       try {
         await body();
       } catch (e) {
-        fail('$name: $e');
+        final cantPlay = find.textContaining("can't play this video right now").evaluate().isNotEmpty;
+        fail(blocked && cantPlay
+            ? 'BLOCKED (follows from YouTube\'s bot check: the app shows "YouTube can\'t play this video right now" instead of subtitles and controls): $name: $e'
+            : '$name: $e');
       }
     }
 
@@ -289,7 +295,7 @@ void main() {
         await tapLabel('Exit fullscreen');
         await wait(3000);
         await check('$id-16-after-fullscreen');
-      });
+      }, blocked: blocked);
       await step('$id back', () async {
         await tapLabel('Back');
         await wait(2500);

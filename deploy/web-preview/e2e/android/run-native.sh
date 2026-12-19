@@ -40,5 +40,6 @@ curl -s -o "$OUT/summary.txt" -w "%{http_code}" http://127.0.0.1:8765/summary > 
 cat "$OUT/summary.txt"
 cleanup
 SUM=$(cat "$OUT/summary.code")
+if [ "$WALK" != 0 ] && grep -q "YOUTUBE BOT CHECK" "$OUT/summary.txt"; then echo "NOTE: YouTube refused playback on this runner; the walkthrough steps that need a playing video (subtitle words, fullscreen subtitles) cannot pass here, and later steps can fail in their wake."; fi
 if [ "$DRIVE" != 0 ] || [ "$WALK" != 0 ] || [ "$SUM" != 200 ]; then echo "ANDROID NATIVE: FAILED"; exit 1; fi
 echo "ANDROID NATIVE: PASSED"

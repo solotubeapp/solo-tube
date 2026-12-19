@@ -217,9 +217,18 @@ async function untilState(id, want, ms) {
   while (Date.now() < end) { if ((await state(id)) === want) return true; await sleep(300); }
   return false;
 }
+// While YouTube refuses playback the app shows its own "YouTube can't play this
+// video right now" line instead of subtitles and drops the video controls. A step
+// that fails then is marked as a consequence of the bot check, never as passed.
+let blockedNow = false;
+const CANT_PLAY = /can.t play this video right now/;
 async function step(name, fn) {
   log(`== ${name}`);
+  const before = failures.length;
   try { await within(fn(), 6 * 60 * 1000, name); } catch (e) { fail(`${name}: ${String(e.message || e).slice(0, 300)}`); await screen(`error-${name.replace(/\W+/g, '_')}`).catch(() => {}); }
+  if (blockedNow && failures.length > before && (await findNodes(CANT_PLAY).catch(() => [])).length) {
+    for (let i = before; i < failures.length; i++) if (!/BLOCKED/.test(failures[i])) failures[i] = `BLOCKED (follows from YouTube's bot check: the app shows "YouTube can't play this video right now" instead of subtitles and controls): ${failures[i]}`;
+  }
 }
 
 // Records what a tap does: touch/pointer events on the page, player calls the app makes.
@@ -319,6 +328,7 @@ for (const id of VIDEOS) {
   // YouTube's bot check: nothing plays, so the playback steps cannot be tested here.
   // The screens and the YouTube-UI check in the states YouTube does reach still run.
   const blocked = botWall.has(id);
+  blockedNow = blocked;
   if (blocked) fail(`${id}: BLOCKED: YouTube refused playback on this runner ("Sign in to confirm you're not a bot"); play, pause, seek, next/previous sentence, loop and auto-pause could not be tested`);
   if (!blocked) {
   await step(`${id}: tap on the video`, async () => {
@@ -464,6 +474,7 @@ for (const id of VIDEOS) {
     await sleep(1500);
     await check(id, '22-after-fullscreen');
   });
+  blockedNow = false;
   if (!blocked) await step(`${id}: ending`, async () => {
     const dur = Number(await player(id, 'player.getDuration()')) || 0;
     if (dur > 30) { await player(id, `(player.seekTo(${dur - 4}, true), 1)`); await at(id, '23-ending', 3000, 8000); }
