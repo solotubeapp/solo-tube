@@ -9,7 +9,13 @@ import 'player_session.dart';
 /// Full bilingual transcript; the current line is highlighted and kept in view.
 /// Tap a line to jump there.
 class TranscriptPanel extends StatefulWidget {
-  const TranscriptPanel({super.key, required this.session, required this.prefs, required this.onClose, required this.onWord});
+  const TranscriptPanel({
+    super.key,
+    required this.session,
+    required this.prefs,
+    required this.onClose,
+    required this.onWord,
+  });
   final PlayerSession session;
   final PlayerPrefs prefs;
   final VoidCallback onClose;
@@ -45,7 +51,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     setState(() {});
     final ctx = _keys[s.index]?.currentContext;
     if (ctx != null) {
-      Scrollable.ensureVisible(ctx, alignment: 0.3, duration: jump ? Duration.zero : const Duration(milliseconds: 250), curve: Curves.easeOut);
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.3,
+        duration: jump ? Duration.zero : const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
     }
   }
 
@@ -141,7 +152,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                   if (widget.prefs.showEn)
                     Text(
                       c.en,
-                      style: TextStyle(fontSize: 14, height: 1.4, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? p.text : p.text2),
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                        color: on ? p.text : p.text2,
+                      ),
                     ),
                   if (widget.prefs.showNative && c.tr.isNotEmpty) ...[
                     const SizedBox(height: 2),

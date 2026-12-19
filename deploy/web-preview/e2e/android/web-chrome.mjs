@@ -456,7 +456,7 @@ for (const id of VIDEOS) {
     }
     await tapOverlay(id, 'Fullscreen');
     await sleep(1500);
-    const hint = await waitFor('Turn your phone sideways for a bigger picture', 4000);
+    const hint = await waitFor('Turn your device sideways for a bigger picture', 4000);
     if (!hint) fail(`${id}: portrait fullscreen shows no "turn your phone sideways" hint`);
     await at(id, '19-fullscreen-portrait', 300, 3000, 6000);
     const vp = page.viewportSize();

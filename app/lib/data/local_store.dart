@@ -30,7 +30,8 @@ class LocalStore {
     return raw == null ? {} : (jsonDecode(raw) as Map).cast<String, Object?>();
   }
 
-  Future<void> mergeSettings(Map<String, Object?> patch) => _p.setString('settings', jsonEncode({...settings, ...patch}));
+  Future<void> mergeSettings(Map<String, Object?> patch) =>
+      _p.setString('settings', jsonEncode({...settings, ...patch}));
 
   // Saved words --------------------------------------------------------------
   List<SavedWord> get savedWords {
@@ -39,7 +40,8 @@ class LocalStore {
     return [for (final j in jsonDecode(raw) as List) SavedWord.fromJson((j as Map).cast<String, dynamic>())];
   }
 
-  Future<void> setSavedWords(List<SavedWord> v) => _p.setString('saved_words', jsonEncode([for (final w in v) w.toJson()]));
+  Future<void> setSavedWords(List<SavedWord> v) =>
+      _p.setString('saved_words', jsonEncode([for (final w in v) w.toJson()]));
 
   // Static-mode progress & follows -------------------------------------------
   Map<String, List<num>> get progress {

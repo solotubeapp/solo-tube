@@ -22,7 +22,16 @@ class EventLogger {
   List<Map<String, Object?>>? _pending;
   String? _pendingId;
 
-  void log(String type, {String? videoId, String? channelId, String? surface, int? rank, String? requestId, double? positionSec, Map<String, Object?>? props}) {
+  void log(
+    String type, {
+    String? videoId,
+    String? channelId,
+    String? surface,
+    int? rank,
+    String? requestId,
+    double? positionSec,
+    Map<String, Object?>? props,
+  }) {
     _queue.add({
       'event_id': const Uuid().v7(),
       'session_id': _session,

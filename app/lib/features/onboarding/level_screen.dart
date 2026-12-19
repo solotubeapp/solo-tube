@@ -30,7 +30,10 @@ class LevelScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const ScreenTitle('How good is your English?', subtitle: "Rate yourself from 1 to 10. No test needed: we'll fine-tune it as you watch."),
+                      const ScreenTitle(
+                        'How good is your English?',
+                        subtitle: "Rate yourself from 1 to 10. No test needed: we'll fine-tune it as you watch.",
+                      ),
                       const SizedBox(height: 28),
                       GridView.count(
                         crossAxisCount: 5,
@@ -86,12 +89,19 @@ class LevelScreen extends ConsumerWidget {
                                     decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8)),
                                     child: Text(
                                       info.cefr,
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: StColors.green),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: StColors.green,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Flexible(
-                                    child: Text('Level $level · ${info.title}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                                    child: Text(
+                                      'Level $level · ${info.title}',
+                                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                                    ),
                                   ),
                                 ],
                               ),

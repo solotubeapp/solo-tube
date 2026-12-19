@@ -19,7 +19,14 @@ final _lookupProvider = FutureProvider.autoDispose.family<DictEntry, (String, St
 /// Bottom sheet for a tapped word: IPA, pronunciation tip, US/UK/slow audio,
 /// meaning in the native language, the sentence from the video, Save word.
 class WordSheet extends ConsumerStatefulWidget {
-  const WordSheet({super.key, required this.word, required this.sentence, required this.videoId, required this.at, this.onReplay});
+  const WordSheet({
+    super.key,
+    required this.word,
+    required this.sentence,
+    required this.videoId,
+    required this.at,
+    this.onReplay,
+  });
   final String word, sentence, videoId;
   final double at;
   final VoidCallback? onReplay;
@@ -36,7 +43,14 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   void initState() {
     super.initState();
     _pronouncer = ref.read(pronouncerProvider);
-    ref.read(eventsProvider).log('word_lookup', videoId: widget.videoId, positionSec: widget.at, props: {'word': widget.word.toLowerCase()});
+    ref
+        .read(eventsProvider)
+        .log(
+          'word_lookup',
+          videoId: widget.videoId,
+          positionSec: widget.at,
+          props: {'word': widget.word.toLowerCase()},
+        );
   }
 
   @override
@@ -82,7 +96,10 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                   if (_retryable(err))
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: SecondaryButton(label: 'Try again', onPressed: () => ref.invalidate(_lookupProvider((widget.word, lang)))),
+                      child: SecondaryButton(
+                        label: 'Try again',
+                        onPressed: () => ref.invalidate(_lookupProvider((widget.word, lang))),
+                      ),
                     ),
                 ],
               ),
@@ -118,12 +135,24 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             children: [
               Text(
                 e?.lemma.isNotEmpty == true ? e!.lemma : widget.word,
-                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: StColors.text),
+                style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                  color: StColors.text,
+                ),
               ),
-              if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: const TextStyle(fontSize: 15, color: StColors.muted))],
+              if (sub.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(sub, style: const TextStyle(fontSize: 15, color: StColors.muted)),
+              ],
               if (loading) ...[
                 const SizedBox(height: 12),
-                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: StColors.muted)),
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: StColors.muted),
+                ),
               ],
             ],
           ),
@@ -141,7 +170,9 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   }
 
   Widget _content(DictEntry e) {
-    final saved = ref.watch(savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())));
+    final saved = ref.watch(
+      savedWordsProvider.select((l) => l.any((w) => w.entry.lemma.toLowerCase() == e.lemma.toLowerCase())),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -254,8 +285,19 @@ class _WordSheetState extends ConsumerState<WordSheet> {
               final wasSaved = saved;
               await ref
                   .read(savedWordsProvider.notifier)
-                  .toggle(SavedWord(word: widget.word, entry: e, sentence: widget.sentence, videoId: widget.videoId, at: widget.at, savedAt: DateTime.now()));
-              ref.read(eventsProvider).log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
+                  .toggle(
+                    SavedWord(
+                      word: widget.word,
+                      entry: e,
+                      sentence: widget.sentence,
+                      videoId: widget.videoId,
+                      at: widget.at,
+                      savedAt: DateTime.now(),
+                    ),
+                  );
+              ref
+                  .read(eventsProvider)
+                  .log(wasSaved ? 'word_unsave' : 'word_save', videoId: widget.videoId, props: {'word': e.lemma});
               if (!wasSaved && mounted) await showGuestPrompt(context, ref);
             },
             icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 20),
@@ -322,7 +364,11 @@ class _VoiceChip extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 label,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: selected ? StColors.green : StColors.text2),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? StColors.green : StColors.text2,
+                ),
               ),
             ],
           ),

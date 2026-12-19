@@ -16,7 +16,11 @@ class VideoCardTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
     final level = ref.watch(profileProvider.select((s) => s.level));
-    final meta = [video.channel.title, if (video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · ');
+    final meta = [
+      video.channel.title,
+      if (video.topicName.isNotEmpty) video.topicName,
+      formatDuration(video.durationSec),
+    ].join(' · ');
     return Semantics(
       button: true,
       label: '${video.title}, ${video.channel.title}, ${formatDuration(video.durationSec)}',
@@ -106,7 +110,10 @@ class ContinueBar extends StatelessWidget {
                         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.3),
                       ),
                       const SizedBox(height: 2),
-                      Text('Continue watching · ${formatDuration(left)} left', style: TextStyle(fontSize: 12, color: p.muted)),
+                      Text(
+                        'Continue watching · ${formatDuration(left)} left',
+                        style: TextStyle(fontSize: 12, color: p.muted),
+                      ),
                     ],
                   ),
                 ),

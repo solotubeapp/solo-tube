@@ -30,8 +30,12 @@ class Profile {
   final List<int> topics;
   final bool onboarded;
 
-  Profile copyWith({String? nativeLang, double? level, List<int>? topics, bool? onboarded}) =>
-      Profile(nativeLang: nativeLang ?? this.nativeLang, level: level ?? this.level, topics: topics ?? this.topics, onboarded: onboarded ?? this.onboarded);
+  Profile copyWith({String? nativeLang, double? level, List<int>? topics, bool? onboarded}) => Profile(
+    nativeLang: nativeLang ?? this.nativeLang,
+    level: level ?? this.level,
+    topics: topics ?? this.topics,
+    onboarded: onboarded ?? this.onboarded,
+  );
 }
 
 class ProfileNotifier extends Notifier<Profile> {
@@ -96,7 +100,13 @@ final profileProvider = NotifierProvider<ProfileNotifier, Profile>(ProfileNotifi
 
 /// Player preferences (saved on device; also mirrored to the account settings).
 class PlayerPrefs {
-  const PlayerPrefs({this.showEn = true, this.showNative = true, this.rate = 1.0, this.autoPause = false, this.subSize = 1.0});
+  const PlayerPrefs({
+    this.showEn = true,
+    this.showNative = true,
+    this.rate = 1.0,
+    this.autoPause = false,
+    this.subSize = 1.0,
+  });
   final bool showEn, showNative, autoPause;
   final double rate, subSize;
 
@@ -145,7 +155,9 @@ class SavedWordsNotifier extends Notifier<List<SavedWord>> {
 
   Future<void> toggle(SavedWord w) async {
     final exists = contains(w.entry.lemma);
-    state = exists ? state.where((x) => x.entry.lemma.toLowerCase() != w.entry.lemma.toLowerCase()).toList() : [w, ...state];
+    state = exists
+        ? state.where((x) => x.entry.lemma.toLowerCase() != w.entry.lemma.toLowerCase()).toList()
+        : [w, ...state];
     await ref.read(localStoreProvider).setSavedWords(state);
   }
 

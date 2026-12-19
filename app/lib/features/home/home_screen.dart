@@ -47,7 +47,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: IndexedStack(
                 index: _tab.index,
-                children: [for (final t in FeedTab.values) _FeedList(tab: t, onSwitchTab: (t) => setState(() => _tab = t))],
+                children: [
+                  for (final t in FeedTab.values) _FeedList(tab: t, onSwitchTab: (t) => setState(() => _tab = t)),
+                ],
               ),
             ),
             if (cont != null) ContinueBar(video: cont),
@@ -82,7 +84,11 @@ class _TabPill extends StatelessWidget {
             child: Center(
               child: Text(
                 label,
-                style: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.bg : p.text),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? p.bg : p.text,
+                ),
               ),
             ),
           ),
@@ -120,7 +126,11 @@ class _FeedList extends ConsumerWidget {
               action: 'Find videos',
               onAction: () => onSwitchTab(FeedTab.forYou),
             )
-          : const MessageView(icon: Icons.video_library_outlined, title: 'No videos yet', body: 'New videos are being prepared. Check back soon.');
+          : const MessageView(
+              icon: Icons.video_library_outlined,
+              title: 'No videos yet',
+              body: 'New videos are being prepared. Check back soon.',
+            );
     }
     return RefreshIndicator(
       onRefresh: () async {
@@ -178,7 +188,10 @@ class _Skeleton extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [box(14), const SizedBox(height: 6), box(12, w: 160)]),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [box(14), const SizedBox(height: 6), box(12, w: 160)],
+                ),
               ),
             ],
           ),

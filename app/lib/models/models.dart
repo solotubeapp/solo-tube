@@ -28,8 +28,11 @@ class ChannelRef {
   const ChannelRef({required this.id, required this.title, required this.thumbnailUrl});
   final String id, title, thumbnailUrl;
 
-  factory ChannelRef.fromJson(Map<String, dynamic> j) =>
-      ChannelRef(id: j['id'] as String? ?? '', title: j['title'] as String? ?? '', thumbnailUrl: j['thumbnail_url'] as String? ?? '');
+  factory ChannelRef.fromJson(Map<String, dynamic> j) => ChannelRef(
+    id: j['id'] as String? ?? '',
+    title: j['title'] as String? ?? '',
+    thumbnailUrl: j['thumbnail_url'] as String? ?? '',
+  );
 
   Map<String, dynamic> toJson() => {'id': id, 'title': title, 'thumbnail_url': thumbnailUrl};
 }
@@ -106,8 +109,11 @@ class VideoDetail {
   final String description;
   final bool following;
 
-  factory VideoDetail.fromJson(Map<String, dynamic> j) =>
-      VideoDetail(card: VideoCard.fromJson(j), description: j['description'] as String? ?? '', following: j['following'] == true);
+  factory VideoDetail.fromJson(Map<String, dynamic> j) => VideoDetail(
+    card: VideoCard.fromJson(j),
+    description: j['description'] as String? ?? '',
+    following: j['following'] == true,
+  );
 }
 
 /// One bilingual subtitle line.
@@ -117,8 +123,13 @@ class Cue {
   final double start, end;
   final String en, tr;
 
-  factory Cue.fromJson(Map<String, dynamic> j) =>
-      Cue(index: _i(j['i']), start: _d(j['s']), end: _d(j['e']), en: j['en'] as String? ?? '', tr: j['tr'] as String? ?? '');
+  factory Cue.fromJson(Map<String, dynamic> j) => Cue(
+    index: _i(j['i']),
+    start: _d(j['s']),
+    end: _d(j['e']),
+    en: j['en'] as String? ?? '',
+    tr: j['tr'] as String? ?? '',
+  );
 }
 
 class DictEntry {
@@ -203,7 +214,14 @@ class FeedPage {
 
 /// A word the learner saved, with the sentence it came from.
 class SavedWord {
-  const SavedWord({required this.word, required this.entry, required this.sentence, required this.videoId, required this.at, required this.savedAt});
+  const SavedWord({
+    required this.word,
+    required this.entry,
+    required this.sentence,
+    required this.videoId,
+    required this.at,
+    required this.savedAt,
+  });
   final String word;
   final DictEntry entry;
   final String sentence, videoId;

@@ -53,7 +53,11 @@ Future<void> main() async {
   }
 
   final container = ProviderContainer(
-    overrides: [localStoreProvider.overrideWithValue(local), authServiceProvider.overrideWithValue(auth), repositoryProvider.overrideWithValue(repo)],
+    overrides: [
+      localStoreProvider.overrideWithValue(local),
+      authServiceProvider.overrideWithValue(auth),
+      repositoryProvider.overrideWithValue(repo),
+    ],
   );
   // Returning users: make sure the guest identity exists and the profile is synced.
   if (local.onboarded) unawaited(container.read(profileProvider.notifier).syncToServer());

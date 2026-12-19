@@ -12,13 +12,15 @@ class WordToken {
 }
 
 final _wordRe = RegExp(r"[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*", unicode: true);
+final _letterRe = RegExp(r'\p{L}', unicode: true);
 
 List<WordToken> tokenize(String line) {
   final out = <WordToken>[];
   var pos = 0;
   for (final part in line.split(' ')) {
-    final m = _wordRe.firstMatch(part);
-    out.add(WordToken(part, m?.group(0) ?? '', pos));
+    final w = _wordRe.firstMatch(part)?.group(0) ?? '';
+    // Numbers ("5", "120", "2026") have no dictionary entry: not tappable.
+    out.add(WordToken(part, _letterRe.hasMatch(w) ? w : '', pos));
     pos += part.length + 1;
   }
   return out;

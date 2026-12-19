@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/platform/web_layout.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 import 'features/auth/sign_in_screen.dart';
@@ -94,13 +95,18 @@ class SoloTubeApp extends ConsumerWidget {
               // A phone held sideways (short height) uses the full width so the
               // landscape player fills the screen. Same widget tree either way, so
               // rotating never rebuilds the page (or reloads the video).
+              // A video in the fullscreen layout also gets the whole window.
               final phoneLandscape = MediaQuery.sizeOf(context).height < 560;
               return ColoredBox(
                 color: Colors.black,
                 child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: phoneLandscape ? double.infinity : 480),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: webFullWidth,
                     child: child,
+                    builder: (context, full, child) => ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: phoneLandscape || full ? double.infinity : 480),
+                      child: child,
+                    ),
                   ),
                 ),
               );

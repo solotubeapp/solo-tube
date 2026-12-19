@@ -17,7 +17,8 @@ class LocalAuthService implements AuthService {
   Stream<AuthState> get changes => _ctrl.stream;
 
   @override
-  AuthState get current => _local.guestId == null ? const AuthState(AuthKind.none) : AuthState(AuthKind.guest, uid: _local.guestId);
+  AuthState get current =>
+      _local.guestId == null ? const AuthState(AuthKind.none) : AuthState(AuthKind.guest, uid: _local.guestId);
 
   @override
   Future<void> ensureGuest() async {

@@ -31,7 +31,12 @@ class FirebaseAuthService implements AuthService {
 
   AuthState _map(User? u) {
     if (u == null) return const AuthState(AuthKind.none);
-    return AuthState(u.isAnonymous ? AuthKind.guest : AuthKind.account, uid: u.uid, email: u.email, displayName: u.displayName);
+    return AuthState(
+      u.isAnonymous ? AuthKind.guest : AuthKind.account,
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+    );
   }
 
   @override
@@ -107,8 +112,11 @@ class FirebaseAuthService implements AuthService {
   @override
   Future<void> signInWithApple() async {
     try {
-      final apple = await SignInWithApple.getAppleIDCredential(scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName]);
-      final cred = OAuthProvider('apple.com').credential(idToken: apple.identityToken, accessToken: apple.authorizationCode);
+      final apple = await SignInWithApple.getAppleIDCredential(
+        scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName],
+      );
+      final cred = OAuthProvider('apple.com')
+          .credential(idToken: apple.identityToken, accessToken: apple.authorizationCode);
       await _linkOrSignIn(cred);
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code == AuthorizationErrorCode.canceled) return;

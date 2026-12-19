@@ -8,6 +8,7 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/events.dart';
 import '../../core/platform/browser_fullscreen.dart';
+import '../../core/platform/web_layout.dart';
 import '../../core/platform/yt_direct.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
@@ -533,10 +534,18 @@ class PlayerSession extends ChangeNotifier {
   /// fullscreen where the Fullscreen API exists (not on iPhone).
   bool pseudoFullscreen = false;
 
+  /// Web only: a phone held sideways (set by the screen from its size). Its page is
+  /// too short for the regular layout, so it gets the fullscreen layout as well.
+  bool webLandscape = false;
+
+  /// Web: whether the fullscreen layout is in use (asked for, or a phone sideways).
+  bool get webFullscreen => pseudoFullscreen || webLandscape;
+
   void enterFullscreen() {
     if (kIsWeb) {
       if (pseudoFullscreen || _disposed) return;
       pseudoFullscreen = true;
+      webFullWidth.value = true;
       requestBrowserFullscreen();
       notifyListeners();
     } else {
@@ -582,6 +591,7 @@ class PlayerSession extends ChangeNotifier {
     if (kIsWeb) {
       if (!pseudoFullscreen || _disposed) return;
       pseudoFullscreen = false;
+      webFullWidth.value = false;
       exitBrowserFullscreen();
       notifyListeners();
     } else {
@@ -678,7 +688,10 @@ class PlayerSession extends ChangeNotifier {
     _adTimer?.cancel();
     _seekMaskTimer?.cancel();
     _firstStartTimer?.cancel();
-    if (pseudoFullscreen) exitBrowserFullscreen();
+    if (pseudoFullscreen) {
+      webFullWidth.value = false;
+      exitBrowserFullscreen();
+    }
     if (!kIsWeb && (_forcedLandscape || (_orientationTimer?.isActive ?? false))) {
       _forcedLandscape = true;
       _restoreOrientation(now: true);

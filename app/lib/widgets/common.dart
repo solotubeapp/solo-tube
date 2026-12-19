@@ -15,7 +15,14 @@ String formatDuration(num seconds) {
 
 /// White pill used for the main action of a screen.
 class PrimaryButton extends StatelessWidget {
-  const PrimaryButton({super.key, required this.label, required this.onPressed, this.height = 56, this.icon, this.loading = false});
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.height = 56,
+    this.icon,
+    this.loading = false,
+  });
   final String label;
   final VoidCallback? onPressed;
   final double height;
@@ -121,7 +128,10 @@ class StepHeader extends StatelessWidget {
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 250),
                     height: 4,
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), color: i < step ? StColors.green : p.border),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(2),
+                      color: i < step ? StColors.green : p.border,
+                    ),
                   ),
                 ),
               ],
@@ -148,7 +158,10 @@ class ScreenTitle extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(title, style: const TextStyle(fontSize: 28, height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
-      if (subtitle != null) ...[const SizedBox(height: 10), Text(subtitle!, style: TextStyle(fontSize: 15, height: 1.5, color: context.pal.muted))],
+      if (subtitle != null) ...[
+        const SizedBox(height: 10),
+        Text(subtitle!, style: TextStyle(fontSize: 15, height: 1.5, color: context.pal.muted)),
+      ],
     ],
   );
 }
@@ -165,7 +178,10 @@ class LevelBadge extends StatelessWidget {
     final text = userLevel == null ? cefrOf(videoLevel) : '${cefrOf(videoLevel)} · ${fitLabel(videoLevel, userLevel!)}';
     return Container(
       padding: EdgeInsets.symmetric(horizontal: small ? 6 : 8, vertical: small ? 2 : 3),
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(small ? 5 : 6)),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(small ? 5 : 6),
+      ),
       child: Text(
         text,
         style: TextStyle(fontSize: small ? 11 : 12, fontWeight: FontWeight.w800, color: StColors.green),
@@ -175,7 +191,14 @@ class LevelBadge extends StatelessWidget {
 }
 
 class VideoThumb extends StatelessWidget {
-  const VideoThumb({super.key, required this.video, this.userLevel, this.radius = 14, this.small = false, this.showProgress = true});
+  const VideoThumb({
+    super.key,
+    required this.video,
+    this.userLevel,
+    this.radius = 14,
+    this.small = false,
+    this.showProgress = true,
+  });
   final VideoCard video;
   final double? userLevel;
   final double radius;
@@ -306,7 +329,13 @@ class MessageView extends StatelessWidget {
 /// from the catalog), decoded at the size it is drawn so big files cost no extra
 /// memory. Falls back to hqdefault, which every video has, if the URL fails.
 class ThumbImage extends StatefulWidget {
-  const ThumbImage({super.key, required this.videoId, required this.url, this.background = Colors.black, this.errorIconColor});
+  const ThumbImage({
+    super.key,
+    required this.videoId,
+    required this.url,
+    this.background = Colors.black,
+    this.errorIconColor,
+  });
   final String videoId, url;
   final Color background;
   final Color? errorIconColor;
@@ -350,7 +379,9 @@ class _ThumbImageState extends State<ThumbImage> {
             }
             return ColoredBox(
               color: widget.background,
-              child: canFallBack || widget.errorIconColor == null ? null : Icon(Icons.image_not_supported_outlined, color: widget.errorIconColor),
+              child: canFallBack || widget.errorIconColor == null
+                  ? null
+                  : Icon(Icons.image_not_supported_outlined, color: widget.errorIconColor),
             );
           },
         );

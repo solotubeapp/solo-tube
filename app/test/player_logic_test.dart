@@ -6,10 +6,10 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/data/static_repository.dart';
 
 List<Cue> cues() => const [
-      Cue(index: 1, start: 1.0, end: 3.0, en: 'Hello there.', tr: 'Xin chào.'),
-      Cue(index: 2, start: 3.0, end: 6.0, en: 'How are you today?', tr: 'Hôm nay bạn thế nào?'),
-      Cue(index: 3, start: 7.0, end: 9.0, en: "I'm fine.", tr: 'Tôi khỏe.'),
-    ];
+  Cue(index: 1, start: 1.0, end: 3.0, en: 'Hello there.', tr: 'Xin chào.'),
+  Cue(index: 2, start: 3.0, end: 6.0, en: 'How are you today?', tr: 'Hôm nay bạn thế nào?'),
+  Cue(index: 3, start: 7.0, end: 9.0, en: "I'm fine.", tr: 'Tôi khỏe.'),
+];
 
 void main() {
   group('cueIndexAt', () {
@@ -103,6 +103,10 @@ void main() {
       expect(t.map((e) => e.word).toList(), ['Well', "it's", 'the', 'U', 'economy']);
     });
     test('pure punctuation has no word', () => expect(tokenize('— hi').first.word, ''));
+    test('numbers are not tappable', () {
+      expect(tokenize('5 120, 2026').map((t) => t.word), ['', '', '']);
+      expect(tokenize('COVID-19 3D').map((t) => t.word), ['COVID-19', '3D']);
+    });
   });
 
   test('normalizeWord matches the server rules', () {

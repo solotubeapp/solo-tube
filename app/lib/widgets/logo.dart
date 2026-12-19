@@ -12,7 +12,8 @@ class AppLogo extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => SvgPicture.string(logoSvg, width: size, height: size, semanticsLabel: 'Solo Tube');
+  Widget build(BuildContext context) =>
+      SvgPicture.string(logoSvg, width: size, height: size, semanticsLabel: 'Solo Tube');
 }
 
 class LogoWordmark extends StatelessWidget {

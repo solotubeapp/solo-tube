@@ -62,7 +62,12 @@ class ApiRepository implements SoloRepository {
   Future<UserProfile> me() async => UserProfile.fromJson(await _get('/v1/me'));
 
   @override
-  Future<UserProfile> updateProfile({String? nativeLang, double? level, List<int>? topics, bool onboarded = false}) async {
+  Future<UserProfile> updateProfile({
+    String? nativeLang,
+    double? level,
+    List<int>? topics,
+    bool onboarded = false,
+  }) async {
     final r = await _dio.patch<Map<String, dynamic>>(
       '/v1/me',
       data: {'native_lang': ?nativeLang, 'level': ?level, 'topics': ?topics, if (onboarded) 'onboarded': true},
@@ -73,7 +78,9 @@ class ApiRepository implements SoloRepository {
   @override
   Future<FeedPage> feed(FeedTab tab, {String? cursor}) async {
     final j = await _get('/v1/feed/${tab.path}', {'cursor': ?cursor});
-    return FeedPage([for (final v in (j['items'] as List? ?? const [])) VideoCard.fromJson((v as Map).cast<String, dynamic>())], j['next_cursor'] as String?);
+    return FeedPage([
+      for (final v in (j['items'] as List? ?? const [])) VideoCard.fromJson((v as Map).cast<String, dynamic>()),
+    ], j['next_cursor'] as String?);
   }
 
   @override
@@ -110,13 +117,16 @@ class ApiRepository implements SoloRepository {
   );
 
   @override
-  Future<void> setFollow(String channelId, bool follow) => follow ? _dio.put('/v1/channels/$channelId/follow') : _dio.delete('/v1/channels/$channelId/follow');
+  Future<void> setFollow(String channelId, bool follow) =>
+      follow ? _dio.put('/v1/channels/$channelId/follow') : _dio.delete('/v1/channels/$channelId/follow');
 
   @override
-  Future<DictEntry> lookup(String word, String lang) async => DictEntry.fromJson(await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {'lang': lang}));
+  Future<DictEntry> lookup(String word, String lang) async =>
+      DictEntry.fromJson(await _get('/v1/dictionary/${Uri.encodeComponent(word)}', {'lang': lang}));
 
   @override
-  Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) => _dio.post('/v1/events', data: {'batch_id': batchId, 'events': events});
+  Future<void> sendEvents(String batchId, List<Map<String, Object?>> events) =>
+      _dio.post('/v1/events', data: {'batch_id': batchId, 'events': events});
 
   @override
   Future<void> mergeGuest(String guestToken) => _dio.post('/v1/me/merge', data: {'guest_token': guestToken});

@@ -69,11 +69,18 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
                   offset: const Offset(-10, 0),
-                  child: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20), tooltip: 'Back'),
+                  child: IconButton(
+                    onPressed: () => context.pop(),
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                    tooltip: 'Back',
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
-              ScreenTitle('Enter the code', subtitle: 'We sent a 6-digit code to ${widget.email}. It works for 10 minutes.'),
+              ScreenTitle(
+                'Enter the code',
+                subtitle: 'We sent a 6-digit code to ${widget.email}. It works for 10 minutes.',
+              ),
               const SizedBox(height: 28),
               TextField(
                 controller: _code,
@@ -100,7 +107,10 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                   ),
                 ),
               ),
-              if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A80)))],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A80))),
+              ],
               const SizedBox(height: 16),
               PrimaryButton(label: 'Verify', height: 54, loading: _busy, onPressed: _verify),
               const SizedBox(height: 8),

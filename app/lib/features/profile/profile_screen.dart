@@ -42,7 +42,10 @@ class ProfileScreen extends ConsumerWidget {
               type: MaterialType.transparency,
               child: Column(
                 children: [
-                  for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(height: 1, color: p.border, indent: 16), children[i]],
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0) Divider(height: 1, color: p.border, indent: 16),
+                    children[i],
+                  ],
                 ],
               ),
             ),
@@ -79,7 +82,9 @@ class ProfileScreen extends ConsumerWidget {
                       children: [
                         Text(
                           authState.signedIn
-                              ? (authState.displayName?.isNotEmpty == true ? authState.displayName! : (authState.email ?? 'Signed in'))
+                              ? (authState.displayName?.isNotEmpty == true
+                                    ? authState.displayName!
+                                    : (authState.email ?? 'Signed in'))
                               : 'Guest',
                           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                         ),
@@ -96,7 +101,11 @@ class ProfileScreen extends ConsumerWidget {
                       height: 36,
                       child: FilledButton(
                         onPressed: () => context.push('/signin'),
-                        style: FilledButton.styleFrom(backgroundColor: p.text, foregroundColor: p.bg, shape: const StadiumBorder()),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.text,
+                          foregroundColor: p.bg,
+                          shape: const StadiumBorder(),
+                        ),
                         child: const Text('Sign in', style: TextStyle(fontWeight: FontWeight.w700)),
                       ),
                     ),
@@ -106,7 +115,10 @@ class ProfileScreen extends ConsumerWidget {
             section('LEARNING', [
               ListTile(
                 title: const Text('My level'),
-                subtitle: Text('Level ${profile.level.round()} · ${info.cefr} ${info.title}', style: TextStyle(color: p.muted)),
+                subtitle: Text(
+                  'Level ${profile.level.round()} · ${info.cefr} ${info.title}',
+                  style: TextStyle(color: p.muted),
+                ),
                 trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
                 onTap: () => _pickLevel(context, ref),
               ),
@@ -152,7 +164,8 @@ class ProfileScreen extends ConsumerWidget {
                   ],
                   selected: {prefs.subSize},
                   showSelectedIcon: false,
-                  onSelectionChanged: (v) => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(subSize: v.first)),
+                  onSelectionChanged: (v) =>
+                      ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(subSize: v.first)),
                 ),
               ),
             ]),
@@ -202,7 +215,11 @@ class ProfileScreen extends ConsumerWidget {
                 runSpacing: 8,
                 children: [
                   for (final l in LevelInfo.all)
-                    ChoiceChip(label: Text('${l.n} · ${l.cefr}'), selected: l.n == cur, onSelected: (_) => Navigator.pop(ctx, l.n)),
+                    ChoiceChip(
+                      label: Text('${l.n} · ${l.cefr}'),
+                      selected: l.n == cur,
+                      onSelected: (_) => Navigator.pop(ctx, l.n),
+                    ),
                 ],
               ),
             ],

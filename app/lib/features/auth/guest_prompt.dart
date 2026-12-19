@@ -38,7 +38,10 @@ Future<void> showGuestPrompt(BuildContext context, WidgetRef ref) async {
               child: const Icon(Icons.bookmark_rounded, color: StColors.green),
             ),
             const SizedBox(height: 12),
-            const Text('Sign in to keep your words', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)),
+            const Text(
+              'Sign in to keep your words',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25),
+            ),
             const SizedBox(height: 8),
             Text(
               'You’re using Solo Tube as a guest. Sign in and everything you’ve done so far (saved words, history, streak) moves to your account.',

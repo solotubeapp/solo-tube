@@ -109,7 +109,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const ScreenTitle('Save your progress', subtitle: 'Sign in to keep your saved words, streak and history on every device.'),
+                    const ScreenTitle(
+                      'Save your progress',
+                      subtitle: 'Sign in to keep your saved words, streak and history on every device.',
+                    ),
                     const SizedBox(height: 32),
                     if (auth.supportsApple) ...[
                       _ProviderButton(
@@ -171,7 +174,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      PrimaryButton(label: 'Send me a 6-digit code', height: 54, loading: _busy == 'email', onPressed: _busy == null ? _sendCode : null),
+                      PrimaryButton(
+                        label: 'Send me a 6-digit code',
+                        height: 54,
+                        loading: _busy == 'email',
+                        onPressed: _busy == null ? _sendCode : null,
+                      ),
                     ],
                     if (!auth.supportsGoogle && !auth.supportsEmail)
                       Container(
@@ -186,13 +194,19 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           style: TextStyle(fontSize: 14, height: 1.5, color: p.text2),
                         ),
                       ),
-                    if (_error != null) ...[const SizedBox(height: 16), Text(_error!, style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A80)))],
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Text(_error!, style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A80))),
+                    ],
                     const Spacer(),
                     const SizedBox(height: 16),
                     TextButton(
                       onPressed: _busy == null ? _guest : null,
                       style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
-                      child: const Text('Continue as guest', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      child: const Text(
+                        'Continue as guest',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -212,7 +226,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 }
 
 class _ProviderButton extends StatelessWidget {
-  const _ProviderButton({required this.label, required this.icon, required this.onPressed, this.filled = false, this.busy = false});
+  const _ProviderButton({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.filled = false,
+    this.busy = false,
+  });
   final String label;
   final Widget icon;
   final VoidCallback? onPressed;
@@ -234,7 +254,10 @@ class _ProviderButton extends StatelessWidget {
         ),
         child: busy
             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : Row(mainAxisAlignment: MainAxisAlignment.center, children: [icon, const SizedBox(width: 10), Text(label)]),
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [icon, const SizedBox(width: 10), Text(label)],
+              ),
       ),
     );
   }

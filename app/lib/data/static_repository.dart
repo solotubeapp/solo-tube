@@ -27,9 +27,11 @@ class StaticRepository implements SoloRepository {
   }
 
   Future<List<_Video>> _videos() =>
-      _catalog ??= _json('catalog.json').then((j) => [for (final v in (j as Map)['videos'] as List) _Video((v as Map).cast<String, dynamic>())]);
+      _catalog ??= _json('catalog.json')
+          .then((j) => [for (final v in (j as Map)['videos'] as List) _Video((v as Map).cast<String, dynamic>())]);
 
-  Future<_Video> _find(String id) async => (await _videos()).firstWhere((v) => v.card.id == id, orElse: () => throw const NotFoundException());
+  Future<_Video> _find(String id) async =>
+      (await _videos()).firstWhere((v) => v.card.id == id, orElse: () => throw const NotFoundException());
 
   VideoCard _withProgress(VideoCard c) {
     final p = _local.progress[c.id];
@@ -48,7 +50,12 @@ class StaticRepository implements SoloRepository {
   );
 
   @override
-  Future<UserProfile> updateProfile({String? nativeLang, double? level, List<int>? topics, bool onboarded = false}) async {
+  Future<UserProfile> updateProfile({
+    String? nativeLang,
+    double? level,
+    List<int>? topics,
+    bool onboarded = false,
+  }) async {
     if (nativeLang != null) await _local.setNativeLang(nativeLang);
     if (level != null) await _local.setLevel(level);
     if (topics != null) await _local.setTopics(topics);
@@ -63,7 +70,11 @@ class StaticRepository implements SoloRepository {
     final fit = (1 - ((v.card.level - (level + 0.3)).abs() / 1.5)).clamp(0.0, 1.0);
     final ageDays = DateTime.now().difference(v.card.publishedAt ?? DateTime(2020)).inHours / 24;
     final fresh = ageDays < 0 ? 1.0 : 1 / (1 + ageDays / 30);
-    return 0.35 * topic + 0.3 * fit + 0.15 * fresh + 0.1 * (follows.contains(v.card.channel.id) ? 1 : 0) + 0.1 * v.popularity;
+    return 0.35 * topic +
+        0.3 * fit +
+        0.15 * fresh +
+        0.1 * (follows.contains(v.card.channel.id) ? 1 : 0) +
+        0.1 * v.popularity;
   }
 
   @override
@@ -79,7 +90,14 @@ class StaticRepository implements SoloRepository {
             if (e.value[1] > 0 && e.value[0] >= e.value[1] * 0.9) e.key,
         };
         list = all.where((v) => !done.contains(v.card.id)).toList()
-          ..sort((a, b) => _score(b, _local.level, _local.topics, follows).compareTo(_score(a, _local.level, _local.topics, follows)));
+          ..sort(
+            (a, b) => _score(
+              b,
+              _local.level,
+              _local.topics,
+              follows,
+            ).compareTo(_score(a, _local.level, _local.topics, follows)),
+          );
       case FeedTab.following:
         list = all.where((v) => follows.contains(v.card.channel.id)).toList()
           ..sort((a, b) => (b.card.publishedAt ?? DateTime(0)).compareTo(a.card.publishedAt ?? DateTime(0)));
@@ -91,8 +109,11 @@ class StaticRepository implements SoloRepository {
 
   @override
   Future<VideoCard?> continueWatching() async {
-    final entries = _local.progress.entries.where((e) => e.value[0] > 10 && (e.value[1] == 0 || e.value[0] < e.value[1] * 0.9)).toList()
-      ..sort((a, b) => b.value[2].compareTo(a.value[2]));
+    final entries =
+        _local.progress.entries
+            .where((e) => e.value[0] > 10 && (e.value[1] == 0 || e.value[0] < e.value[1] * 0.9))
+            .toList()
+          ..sort((a, b) => b.value[2].compareTo(a.value[2]));
     for (final e in entries) {
       try {
         return _withProgress((await _find(e.key)).card);
@@ -106,7 +127,11 @@ class StaticRepository implements SoloRepository {
   @override
   Future<VideoDetail> video(String id) async {
     final v = await _find(id);
-    return VideoDetail(card: _withProgress(v.card), description: v.description, following: _local.follows.contains(v.card.channel.id));
+    return VideoDetail(
+      card: _withProgress(v.card),
+      description: v.description,
+      following: _local.follows.contains(v.card.channel.id),
+    );
   }
 
   @override
@@ -115,7 +140,8 @@ class StaticRepository implements SoloRepository {
     final all = await _videos();
     final others = all.where((v) => v.card.id != id).toList()
       ..sort((a, b) {
-        double s(_Video v) => v.topics.keys.where(me.topics.containsKey).length - (v.card.level - _local.level).abs() / 3;
+        double s(_Video v) =>
+            v.topics.keys.where(me.topics.containsKey).length - (v.card.level - _local.level).abs() / 3;
         return s(b).compareTo(s(a));
       });
     return [for (final v in others.take(10)) _withProgress(v.card)];
@@ -128,7 +154,8 @@ class StaticRepository implements SoloRepository {
   }
 
   @override
-  Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0}) => _local.saveProgress(id, positionSec, durationSec);
+  Future<void> saveProgress(String id, double positionSec, int durationSec, {double watchedDelta = 0}) =>
+      _local.saveProgress(id, positionSec, durationSec);
 
   @override
   Future<void> setFollow(String channelId, bool follow) {
@@ -172,7 +199,10 @@ class _Video {
     : card = VideoCard.fromJson(j),
       description = j['description'] as String? ?? '',
       popularity = (j['popularity'] as num?)?.toDouble() ?? 0,
-      topics = {for (final e in ((j['topic_weights'] as Map?) ?? const {}).entries) int.parse('${e.key}'): (e.value as num).toDouble()};
+      topics = {
+        for (final e in ((j['topic_weights'] as Map?) ?? const {}).entries)
+          int.parse('${e.key}'): (e.value as num).toDouble(),
+      };
 
   final VideoCard card;
   final String description;

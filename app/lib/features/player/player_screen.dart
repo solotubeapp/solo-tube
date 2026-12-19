@@ -247,10 +247,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final level = ref.watch(profileProvider.select((p) => p.level));
     // Web fullscreen is laid out here (see PlayerSession.pseudoFullscreen). The player
     // keeps the same place in the tree either way, so the iframe is never reloaded.
-    final fs = s.pseudoFullscreen;
+    final size = MediaQuery.sizeOf(context);
+    // A phone held sideways in a browser: the regular page would crop the video and
+    // hide the subtitles, so it gets the fullscreen layout (no browser fullscreen).
+    s.webLandscape = kIsWeb && size.width > size.height && size.height < 560;
+    final fs = s.webFullscreen;
     final nativeRefused = !kIsWeb && s.playerError != null;
     return PopScope(
-      canPop: !fs,
+      canPop: !s.pseudoFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) s.exitFullscreen();
       },
@@ -287,7 +291,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            'Turn your phone sideways for a bigger picture',
+                            'Turn your device sideways for a bigger picture',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: StColors.muted, fontSize: 13),
                           ),
@@ -576,7 +580,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             // Web fullscreen uses the landscape layout only when the screen is landscape;
             // in portrait the screen draws subtitles below the video (see _portrait).
             final size = MediaQuery.sizeOf(context);
-            final fullscreen = widget.fullscreen || (s.pseudoFullscreen && size.width > size.height);
+            final fullscreen = widget.fullscreen || (s.webFullscreen && size.width > size.height);
             // During an ad YouTube's own UI (Skip, "Visit advertiser") must take taps:
             // no mask, no gesture layer, no tap interceptor over the video.
             // Fullscreen hides the screen's own back button, so the overlay has one.
@@ -676,7 +680,11 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             top: 14,
             child: Row(
               children: [
-                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
+                // A phone that is simply held sideways has no fullscreen to leave: Back.
+                if (s.webLandscape && !s.pseudoFullscreen)
+                  _RoundIcon(icon: Icons.arrow_back_ios_new_rounded, label: 'Back', onTap: _leave)
+                else
+                  _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(

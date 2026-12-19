@@ -26,7 +26,10 @@ class WordsScreen extends ConsumerWidget {
               child: Row(
                 children: [
                   const Expanded(
-                    child: Text('Words', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                    child: Text(
+                      'Words',
+                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                    ),
                   ),
                   if (words.isNotEmpty) Text('${words.length} saved', style: TextStyle(fontSize: 13, color: p.muted)),
                 ],
@@ -51,7 +54,10 @@ class WordsScreen extends ConsumerWidget {
                           background: Container(
                             alignment: Alignment.centerRight,
                             padding: const EdgeInsets.only(right: 20),
-                            decoration: BoxDecoration(color: const Color(0xFF5A1F1F), borderRadius: BorderRadius.circular(16)),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF5A1F1F),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
                             child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
                           ),
                           onDismissed: (_) => ref.read(savedWordsProvider.notifier).remove(w.entry.lemma),
@@ -89,7 +95,10 @@ class WordsScreen extends ConsumerWidget {
                                           const SizedBox(height: 4),
                                           Text(
                                             w.entry.meaning,
-                                            style: TextStyle(fontSize: 14, color: p.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00)),
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              color: p.bg == StColors.bg ? StColors.gold : const Color(0xFF8A6A00),
+                                            ),
                                           ),
                                           if (w.sentence.isNotEmpty) ...[
                                             const SizedBox(height: 6),

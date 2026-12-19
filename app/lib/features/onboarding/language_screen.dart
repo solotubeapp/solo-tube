@@ -39,8 +39,7 @@ class LanguageScreen extends ConsumerWidget {
               const SizedBox(height: 24),
               const ScreenTitle(
                 "What's your native language?",
-                subtitle:
-                    'Subtitles, word meanings and explanations will be shown in this language. Vietnamese is available now; more languages are coming soon.',
+                subtitle: 'Subtitles, word meanings and explanations will be shown in this language. Vietnamese is available now; more languages are coming soon.',
               ),
               const SizedBox(height: 20),
               Expanded(
@@ -76,7 +75,12 @@ class LanguageScreen extends ConsumerWidget {
                                     decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
                                     child: Text(
                                       l.code.toUpperCase(),
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.text2, letterSpacing: 0.5),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.text2,
+                                        letterSpacing: 0.5,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -92,7 +96,10 @@ class LanguageScreen extends ConsumerWidget {
                                   if (l.soon)
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(6)),
+                                      decoration: BoxDecoration(
+                                        color: p.raised,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
                                       child: Text(
                                         'Coming soon',
                                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.text2),

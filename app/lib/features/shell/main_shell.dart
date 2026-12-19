@@ -31,7 +31,11 @@ class MainShell extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   label,
-                  style: TextStyle(fontSize: 12, fontWeight: on ? FontWeight.w700 : FontWeight.w600, color: on ? fg : muted),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w600,
+                    color: on ? fg : muted,
+                  ),
                 ),
               ],
             ),

@@ -9,7 +9,13 @@ ThemeData buildTheme(Brightness b) {
     useMaterial3: true,
     fontFamily: 'Inter',
     scaffoldBackgroundColor: p.bg,
-    colorScheme: ColorScheme.fromSeed(seedColor: StColors.green, brightness: b, surface: p.bg, primary: StColors.green, onSurface: p.text),
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: StColors.green,
+      brightness: b,
+      surface: p.bg,
+      primary: StColors.green,
+      onSurface: p.text,
+    ),
     splashFactory: InkSparkle.splashFactory,
     extensions: [p],
   );

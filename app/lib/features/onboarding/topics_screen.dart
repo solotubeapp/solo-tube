@@ -63,7 +63,11 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                   alignment: Alignment.centerLeft,
                   child: Transform.translate(
                     offset: const Offset(-10, 0),
-                    child: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20), tooltip: 'Back'),
+                    child: IconButton(
+                      onPressed: () => context.pop(),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                      tooltip: 'Back',
+                    ),
                   ),
                 )
               else
@@ -92,12 +96,18 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                widget.editing ? '${_picked.length} selected' : '${_picked.length} selected · change anytime in Profile',
+                widget.editing
+                    ? '${_picked.length} selected'
+                    : '${_picked.length} selected · change anytime in Profile',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: p.muted),
               ),
               const SizedBox(height: 10),
-              PrimaryButton(label: ready ? (widget.editing ? 'Save' : 'Continue') : 'Pick at least 3', onPressed: ready ? _continue : null, loading: _busy),
+              PrimaryButton(
+                label: ready ? (widget.editing ? 'Save' : 'Continue') : 'Pick at least 3',
+                onPressed: ready ? _continue : null,
+                loading: _busy,
+              ),
             ],
           ),
         ),

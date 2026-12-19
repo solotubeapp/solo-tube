@@ -42,7 +42,10 @@ class WelcomeScreen extends StatelessWidget {
                     TextButton(
                       onPressed: () => context.push('/signin?from=welcome'),
                       style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
-                      child: const Text('I already have an account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      child: const Text(
+                        'I already have an account',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ],
                 ),
@@ -77,7 +80,11 @@ class _DemoPlayer extends StatelessWidget {
                     children: [
                       const DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF24475A), Color(0xFF1F3A4A)]),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF24475A), Color(0xFF1F3A4A)],
+                          ),
                         ),
                       ),
                       Positioned(
@@ -158,7 +165,12 @@ class _DemoPlayer extends StatelessWidget {
                           ],
                         ),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700, height: 1.35),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          height: 1.35,
+                        ),
                       ),
                       const SizedBox(height: 3),
                       const Text(

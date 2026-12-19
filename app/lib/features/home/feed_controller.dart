@@ -40,7 +40,11 @@ class FeedNotifier extends Notifier<FeedState> {
     try {
       final page = await ref.read(repositoryProvider).feed(tab, cursor: state.cursor);
       final seen = {for (final v in state.items) v.id};
-      state = FeedState(items: [...state.items, ...page.items.where((v) => !seen.contains(v.id))], cursor: page.nextCursor, loadedOnce: true);
+      state = FeedState(
+        items: [...state.items, ...page.items.where((v) => !seen.contains(v.id))],
+        cursor: page.nextCursor,
+        loadedOnce: true,
+      );
     } catch (e) {
       state = FeedState(items: state.items, cursor: state.cursor, error: e, loadedOnce: true);
     }
