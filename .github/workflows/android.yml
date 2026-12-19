@@ -32,6 +32,10 @@ jobs:
       - uses: actions/setup-java@v4
         timeout-minutes: 5
         with: {distribution: temurin, java-version: "17"}
+      # Gradle's dependency cache: Maven Central answers 429 to runners now and then,
+      # which failed whole runs before the app was even built.
+      - uses: gradle/actions/setup-gradle@v4
+        timeout-minutes: 5
       - uses: actions/setup-node@v4
         timeout-minutes: 5
         with: {node-version: "22"}
@@ -47,10 +51,14 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --debug --target=integration_test/android_test.dart \
-            --dart-define=DATA_SOURCE=static \
-            --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
-            --dart-define=SIGNIN_PREVIEW=true
+          # One retry after a pause: a rate-limited dependency download is not an app bug.
+          build() {
+            flutter build apk --debug --target=integration_test/android_test.dart \
+              --dart-define=DATA_SOURCE=static \
+              --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
+              --dart-define=SIGNIN_PREVIEW=true
+          }
+          build || { sleep 60; build; }
       - name: Emulator, walkthrough and player states
         timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@v2
