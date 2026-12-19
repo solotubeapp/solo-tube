@@ -191,7 +191,7 @@ export interface NextItem {
 export interface PlayerProps {
   video: VideoCard;
   cues: readonly Cue[];
-  host: RefObject<HTMLDivElement | null>;
+  host: (el: HTMLDivElement | null) => void;
   box: RefObject<HTMLDivElement | null>;
   session: PlayerSession | null;
   snap: PlayerSnapshot;

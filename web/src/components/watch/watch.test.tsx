@@ -544,6 +544,20 @@ describe('Watch page (desktop)', () => {
 });
 
 describe('Watch page (phone and tablet)', () => {
+  it('makes the player again when the layout swaps its element after loading (desktop to phone)', async () => {
+    const m = mockMedia(() => false);
+    const { container } = await mount();
+    const first = yt();
+    act(() => m.change((q) => q.includes('(max-width: 699px)')));
+    await flush();
+    // The new layout's element holds a fresh player; the old one is gone with its element.
+    expect(yt()).not.toBe(first);
+    expect(container.querySelector('.player iframe')).not.toBeNull();
+    await startPlaying();
+    expect(container.querySelector('.player')).toHaveAttribute('data-state', 'playing');
+    m.restore();
+  });
+
   it('uses tabs, a bottom-sheet word card and touch controls on phones', async () => {
     const m = mockMedia((q) => q.includes('(max-width: 699px)') || q.includes('hover: none'));
     const { container } = await mount();

@@ -30,7 +30,10 @@ const IDLE: PlayerSnapshot = new PlayerSession({
  * progress. `failed` is set when YouTube's script can't load (offline, blocked).
  */
 export function usePlayer(o: PlayerOptions) {
-  const host = useRef<HTMLDivElement>(null);
+  // A callback ref, not a ref object: when the layout swaps the player's element (phone and
+  // desktop layouts settle right after the page loads), the player is made again inside the
+  // new one instead of staying in the element that left the page.
+  const [box, host] = useState<HTMLDivElement | null>(null);
   const latest = useRef(o);
   useEffect(() => {
     latest.current = o;
@@ -40,6 +43,7 @@ export function usePlayer(o: PlayerOptions) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!box) return;
     const opts = latest.current;
     const s = new PlayerSession({
       videoId: opts.videoId,
@@ -58,7 +62,6 @@ export function usePlayer(o: PlayerOptions) {
     });
     setSession(s);
     setFailed(false);
-    const box = host.current!;
     // Closing or hiding the tab never unmounts the page: save the position then too.
     const save = () => {
       if (document.visibilityState === 'hidden') s.saveNow();
@@ -106,7 +109,7 @@ export function usePlayer(o: PlayerOptions) {
       s.dispose();
       box.replaceChildren();
     };
-  }, [o.videoId, attempt]);
+  }, [o.videoId, attempt, box]);
 
   const snap = useSyncExternalStore(
     session?.subscribe ?? noSubscribe,
