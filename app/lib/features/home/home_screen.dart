@@ -218,7 +218,7 @@ class _FeedList extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (context, c) {
             // A tablet's wider column shows the cards in a grid (QA round 5 iPad H2).
-            final columns = feedColumns(c.maxWidth);
+            final columns = feedColumns(c.maxWidth, scaler: MediaQuery.textScalerOf(context));
             final rows = (s.items.length / columns).ceil();
             return ListView.separated(
               // A small gap under the chips, so the first card never touches them.
@@ -255,9 +255,18 @@ class _FeedList extends ConsumerWidget {
 
 const _gridGap = 16.0;
 
-/// Video cards per row in a feed [width] wide: one on a phone, two from 600 px.
+/// The narrowest a video card of the two-column grid may be (at 100% text): a
+/// narrower one cut titles and channel names with "…" (QA round 6 iPad L3, split
+/// view at 640: 290 px cards).
+const minGridCardWidth = 300.0;
+
+/// Video cards per row in a feed [width] wide (with its 16 px padding each side):
+/// two where each card gets [minGridCardWidth] at the text size in use, else one.
 @visibleForTesting
-int feedColumns(double width) => width >= 600 ? 2 : 1;
+int feedColumns(double width, {TextScaler scaler = TextScaler.noScaling}) {
+  final card = (width - 32 - _gridGap) / 2;
+  return card >= scaler.scale(minGridCardWidth) ? 2 : 1;
+}
 
 class _Skeleton extends StatelessWidget {
   const _Skeleton();

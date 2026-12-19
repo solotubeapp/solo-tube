@@ -93,11 +93,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    test('one column on a phone, two from 600 px', () {
+    test('one column on a phone, two where each card gets 300 px', () {
       expect(feedColumns(390), 1);
       expect(feedColumns(599), 1);
-      expect(feedColumns(600), 2);
+      // Split view on an iPad: 290 px cards cut their titles (QA round 6 iPad L3).
+      expect(feedColumns(640), 1);
+      expect(feedColumns(647), 1);
+      expect(feedColumns(648), 2, reason: 'two 300 px cards');
+      expect(feedColumns(694), 2);
       expect(feedColumns(840), 2);
+      // Larger text needs wider cards.
+      expect(feedColumns(694, scaler: const TextScaler.linear(1.3)), 1);
+      expect(feedColumns(840, scaler: const TextScaler.linear(1.3)), 2);
     });
 
     testWidgets('cards side by side, 16 px apart; an odd last card keeps its width', (tester) async {
@@ -112,6 +119,13 @@ void main() {
       await tester.scrollUntilVisible(find.text('Video 6'), 300, scrollable: find.byType(Scrollable).last);
       await tester.pumpAndSettle();
       expect(tester.getRect(find.text('Video 6')).left, first.left);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('iPad split view at 640: one card per row, titles whole (QA round 6 iPad L3)', (tester) async {
+      await pumpHome(tester, const Size(640, 1024));
+      final first = tester.getRect(find.text('Video 0'));
+      expect(tester.getRect(find.text('Video 1')).top, greaterThan(first.bottom));
       expect(tester.takeException(), isNull);
     });
 
