@@ -10,6 +10,7 @@ import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/models/clip.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/learning.dart';
+import 'package:solo_tube/models/premium.dart' show TranslateResult;
 
 import '../support/fake_audio.dart';
 
@@ -133,6 +134,9 @@ class FakeRepo with FollowChangeEvents implements SoloRepository {
     followCalls.add((channelId, follow));
     notifyFollowChanged(channelId, follow);
   }
+
+  @override
+  Future<TranslateResult> translate(String word, String lang) async => TranslateResult(await lookup(word, lang));
 
   @override
   Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async =>

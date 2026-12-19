@@ -315,7 +315,13 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     final items = _items;
     _currentPlayback?.leave();
     _current = i;
-    if (i < items.length) _feed.setIndex(i);
+    if (i < items.length) {
+      _feed.setIndex(i);
+    } else {
+      // The loading page at the end: a first page too short to prefetch from (one
+      // clip) never asked for more, and the spinner stayed up for good.
+      unawaited(_feed.loadMore());
+    }
     if (_hint && i > 0) _dismissHint();
     _syncPool();
   }
