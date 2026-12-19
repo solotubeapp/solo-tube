@@ -74,10 +74,13 @@ try {
   await driver.sleep(1500);
   check(/productiv/i.test(await driver.findElement(By.css('main')).getText()), 'History shows the watched video');
 
-  // Watch: the transcript has the subtitle lines.
+  // Watch: the Transcript tab (side column on desktop) lists the subtitle lines.
   await driver.get(base + '/watch/FbSNfj2S6Pw');
   await driver.sleep(2500);
-  check(/the truth/i.test(await driver.findElement(By.css('main')).getText()), 'Watch page shows the subtitles');
+  await driver.findElement(By.xpath("//*[@role='tab'][contains(., 'Transcript')]")).click();
+  await driver.sleep(500);
+  writeFileSync(`${dir}/desktop-safari-real--watch-transcript.png`, await driver.takeScreenshot(), 'base64');
+  check(/the truth/i.test(await driver.executeScript('return document.body.innerText')), 'Watch page shows the subtitles');
 
   // Settings: the theme switch works and is kept after a reload.
   await driver.get(base + '/settings');
