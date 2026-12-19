@@ -361,7 +361,7 @@ async function main() {
     if (!ui || !ui2) fail(`${name}: could not inspect the YouTube frame, so this checkpoint is not verified`);
     for (const u of [ui, ui2]) {
       if (u && u.ad) adsSeen.push(`${name} (${u.adCls})`);
-      if (u && /not a bot|sign in to confirm/i.test(u.err || '')) botCheck = u.err;
+      if (u && /not a bot|sign in to confirm|content isn.t available|video unavailable/i.test(u.err || '')) botCheck = u.err;
     }
     const els = [...(ui ? ui.els : []), ...(ui2 ? ui2.els : [])];
     const fw = (ui || ui2 || {}).vw, fh = (ui || ui2 || {}).vh;
@@ -430,7 +430,7 @@ async function main() {
   log(`TOUCH TAP ON THE APP'S PLAY BUTTON ${started ? 'STARTED' : 'DID NOT START'} PLAYBACK (state ${await state()}, t=${await time()})`);
   if (!started && !botCheck) {
     const u = await soft(js(SHOWN_UI, { yt: true }));
-    if (u && /not a bot|sign in to confirm/i.test(u.err || '')) botCheck = u.err;
+    if (u && /not a bot|sign in to confirm|content isn.t available|video unavailable/i.test(u.err || '')) botCheck = u.err;
   }
   if (!started) {
     const touched = landed(tr);

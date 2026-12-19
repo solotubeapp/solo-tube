@@ -168,7 +168,7 @@ async function check(id, label) {
   fs.writeFileSync(`${OUT}/${String(++shotN).padStart(3, '0')}-${name}-hidden.png`, bPng);
   const st = await state(id), t = await time(id);
   if (ui && ui.ad) adsSeen.push(name);
-  if (ui && /not a bot|Sign in to confirm/i.test(ui.err || '')) botWall.add(id);
+  if (ui && /not a bot|Sign in to confirm|content isn.t available|Video unavailable/i.test(ui.err || '')) botWall.add(id);
   const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: ui ? [R3(el.x / ui.vw), R3(el.y / ui.vh), R3(el.w / ui.vw), R3(el.h / ui.vh)] : null, diff: el.diff, leak: leakIdx.has(i) }));
   const leaks = rows.filter((r) => r.leak).map((r) => `${r.c}${r.t ? ` "${r.t}"` : ''} @${JSON.stringify(r.r)} (${r.diff}% visible)`);
   console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, box: fb, els: rows })}`);

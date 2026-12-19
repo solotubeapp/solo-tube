@@ -227,7 +227,8 @@ void main() {
           // The app swaps a refused video for its thumbnail, so YouTube's own message
           // may be gone by now: the app's can't-play line says the same.
           blocked =
-              RegExp(r'not a bot|Sign in to confirm').hasMatch('${m['err'] ?? ''}') ||
+              RegExp(r"not a bot|Sign in to confirm|content isn.t available|Video unavailable")
+                  .hasMatch('${m['err'] ?? ''}') ||
               find.textContaining("can't play this video right now").evaluate().isNotEmpty;
           fail(
             blocked

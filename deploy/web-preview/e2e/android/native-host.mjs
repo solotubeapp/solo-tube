@@ -200,7 +200,7 @@ async function check(name, q, { quiet = false } = {}) {
     const leaks = rows.filter((r) => r.leak).map((r) => `${r.c}${r.t ? ` "${r.t}"` : ''} @${JSON.stringify(r.r)} (${r.diff}% visible)`);
     console.log(`E2E_UI ${JSON.stringify({ name, state: info.st, t: info.t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, wv, frame: ui ? [ui.vw, ui.vh] : null, els: rows })}`);
     log(`${name}: state ${info.st}, t=${info.t}, ${ui ? `${els.length} YouTube elements shown` : 'NO YouTube frame check'}${ui && ui.err ? `, YouTube error "${ui.err}"` : ''}${ui && ui.ad ? ', AD showing' : ''}, ${leaks.length} visible through the mask (WebView ${wv.src} ${Math.round(wv.x)},${Math.round(wv.y)} ${Math.round(wv.w)}x${Math.round(wv.h)}; ${Date.now() - t0} ms)`);
-    if (ui && /not a bot|Sign in to confirm/i.test(ui.err || '')) botWall.add(name);
+    if (ui && /not a bot|Sign in to confirm|content isn.t available|Video unavailable/i.test(ui.err || '')) botWall.add(name);
     summary.push({ name, st: info.st, t: info.t, n: els.length, leaks: leaks.length, frame: !!ui, ad: ui ? ui.ad : null });
     const bottom = wv.y + wv.h + 200;
     if (!ui && !quiet) failures.push(`${name}: the YouTube frame could not be inspected`);

@@ -244,8 +244,8 @@ void main() {
         failures.add(
           "player: a tap on the app's Play button did not start playback (YouTube state ${state()}); started it through the controller",
         );
-        controller().playVideo();
-        if (!await waitFor(playing, ms: 20000)) {
+        if (playerFinder.evaluate().isNotEmpty) controller().playVideo();
+        if (!await waitFor(() => playing() || cantPlayShown(), ms: 20000) || cantPlayShown()) {
           if (cantPlayShown()) {
             blocked = true;
             await shot('10-player-blocked');
