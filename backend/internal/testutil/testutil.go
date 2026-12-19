@@ -101,7 +101,7 @@ func SeedCatalog(t testing.TB, st *store.Store) {
 			Features: map[string]any{}, Topics: map[int16]float32{2: 1}, Tags: map[string]float32{}, Embedding: emb}))
 		score := float32(1)
 		Must(t, st.SaveTrack(ctx, store.Track{VideoID: id, Lang: "en", Kind: "original", Source: "stt", ModelVersion: "t",
-			Cues: json.RawMessage(`[{"i":1,"s":0,"e":2,"t":"Hello zebra."},{"i":2,"s":2,"e":4,"t":"Bye now."}]`), CueCount: 2,
+			Cues: json.RawMessage(`[{"i":1,"s":0,"e":2,"t":"Hello there, little zebra."},{"i":2,"s":2,"e":4,"t":"Bye now, my friend."}]`), CueCount: 2,
 			QAScore: &score, QAIssues: json.RawMessage(`[]`), Status: "published"}))
 		Must(t, st.SaveTrack(ctx, store.Track{VideoID: id, Lang: "vi", Kind: "translation", Source: "llm", ModelVersion: "t",
 			Cues: json.RawMessage(`[{"i":1,"t":"Chào ngựa vằn."},{"i":2,"t":"Tạm biệt."}]`), CueCount: 2,
@@ -310,7 +310,70 @@ func atoi(s string) int {
 var (
 	reTranslateRange = regexp.MustCompile(`cue ids into \w+: (\d+) to (\d+)`)
 	reTranslateLine  = regexp.MustCompile(`(?m)^(\d+) \| [\d.]+ \| (.*)$`)
+	reExplainIDs     = regexp.MustCompile(`line ids separately: ([\d, ]+)\.`)
 )
+
+// ExplainItem is a well-formed AI explain answer for one subtitle line.
+func ExplainItem(id int) map[string]any {
+	return map[string]any{
+		"id": id, "meaning": "Ý chính của câu " + strconv.Itoa(id) + ".",
+		"points": []any{map[string]any{"term": "zebra", "kind": "word", "explain": "con ngựa vằn",
+			"example": map[string]any{"en": "A zebra runs.", "tr": "Ngựa vằn chạy."}}},
+		"tip": "Mẹo nhỏ.", "suggestions": []any{"Give me 2 more examples"},
+	}
+}
+
+// Gemini starts a fake Gemini generateContent endpoint answering with handle (the
+// request's system instruction and first user text become llm.Request.System and
+// Prompt). A handler error becomes HTTP status 500, or the status of an *HTTPError.
+func Gemini(t testing.TB, handle func(llm.Request) (llm.Response, error)) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			SystemInstruction struct {
+				Parts []struct{ Text string } `json:"parts"`
+			} `json:"systemInstruction"`
+			Contents []struct {
+				Parts []struct{ Text string } `json:"parts"`
+			} `json:"contents"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		var lr llm.Request
+		if len(req.SystemInstruction.Parts) > 0 {
+			lr.System = req.SystemInstruction.Parts[0].Text
+		}
+		if len(req.Contents) > 0 && len(req.Contents[0].Parts) > 0 {
+			lr.Prompt = req.Contents[0].Parts[0].Text
+		}
+		out, err := handle(lr)
+		if err != nil {
+			code := http.StatusInternalServerError
+			if he, ok := err.(*HTTPError); ok {
+				code = he.Status
+			}
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(err.Error()))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates":    []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": out.Text}}}, "finishReason": "STOP"}},
+			"usageMetadata": map[string]any{"promptTokenCount": 10, "candidatesTokenCount": 5},
+			"modelVersion":  "fake-gemini",
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// HTTPError makes the fake Gemini answer with a status and body.
+type HTTPError struct {
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string { return e.Body }
+
+// GeminiDailyQuota is Gemini's answer when a model's per-day quota is used up.
+var GeminiDailyQuota = &HTTPError{Status: http.StatusTooManyRequests, Body: `{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}`}
 
 // Answer is a plausible model answer for each prompt the pipeline sends: translations
 // ("VI:" + the English line), an empty review, a Tech/B1 classification, no clips,
@@ -328,6 +391,18 @@ func Answer(r llm.Request) (llm.Response, error) {
 		return resp(`{"clips":[]}`)
 	case strings.Contains(r.System, "restore punctuation"):
 		return resp(strings.TrimSpace(r.Prompt) + ".")
+	}
+	if m := reExplainIDs.FindStringSubmatch(r.Prompt); m != nil {
+		var items []any
+		for _, f := range strings.Split(m[1], ", ") {
+			id, _ := strconv.Atoi(f)
+			items = append(items, ExplainItem(id))
+		}
+		b, _ := json.Marshal(items)
+		return resp(string(b))
+	}
+	if strings.Contains(r.Prompt, "The learner's question:") {
+		return resp(`{"answer":"Trả lời.","examples":[{"en":"Ex.","tr":"Ví dụ."}],"suggestions":["More?"]}`)
 	}
 	if m := reTranslateRange.FindStringSubmatch(r.Prompt); m != nil {
 		lo, _ := strconv.Atoi(m[1])
