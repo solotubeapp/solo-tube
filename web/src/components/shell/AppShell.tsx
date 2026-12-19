@@ -3,7 +3,7 @@
 import { Icon, Wordmark, type IconName } from '@solotube/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useHref, useT } from '@/i18n';
 import type { ChannelSummary } from '@/lib/data/library';
 import { dueCount, streak } from '@/lib/store/learner';
@@ -187,6 +187,14 @@ export function AppShell({
     </button>
   );
 
+  // The logo on Home loads Home afresh (top of the page, all videos), as on YouTube.
+  const onLogo = (e: ReactMouseEvent) => {
+    if (active !== 'home') return;
+    e.preventDefault();
+    window.scrollTo(0, 0);
+    window.location.reload();
+  };
+
   return (
     <>
       <a className="skip" href="#main">
@@ -198,7 +206,7 @@ export function AppShell({
             <button type="button" className="ibtn" aria-label={t.shell.openMenu} onClick={toggleMenu} aria-expanded={drawer}>
               <Icon name="menu" size={22} />
             </button>
-            <Link href={href('/')} aria-label="Solo Tube">
+            <Link href={href('/')} aria-label="Solo Tube" onClick={onLogo}>
               <Wordmark size={28} fontSize={18} />
             </Link>
           </div>
@@ -233,7 +241,7 @@ export function AppShell({
           </header>
         ) : (
           <header className={s.mTop}>
-            <Link href={href('/')} aria-label="Solo Tube" className="grow">
+            <Link href={href('/')} aria-label="Solo Tube" className="grow" onClick={onLogo}>
               <Wordmark size={26} fontSize={17} />
             </Link>
             <StreakChip />

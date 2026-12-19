@@ -6,7 +6,6 @@
 (function () {
   var calls = (window.__ytCalls = []);
   function Player(el, opts) {
-    window.__ytMade = (window.__ytMade || 0) + 1;
     var f = document.createElement('iframe');
     f.title = 'YouTube video player';
     f.src = 'about:blank';

@@ -31,6 +31,24 @@ describe('AppShell', () => {
     expect(screen.queryByText(/due/)).not.toBeInTheDocument();
   });
 
+  it('the logo loads Home afresh when already on Home, and goes Home elsewhere', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    renderPage(shell());
+    const [logo] = screen.getAllByRole('link', { name: 'Solo Tube' });
+    // jsdom can't reload: the click is not followed as a plain link (prevented).
+    expect(fireEvent.click(logo!)).toBe(false);
+    expect(scroll).toHaveBeenCalledWith(0, 0);
+    renderPage(shell({ active: 'words' }));
+    const other = screen.getAllByRole('link', { name: 'Solo Tube' }).at(-1)!;
+    expect(other).toHaveAttribute('href', '/');
+    scroll.mockClear();
+    fireEvent.click(other);
+    expect(scroll).not.toHaveBeenCalled();
+    quiet.mockRestore();
+    scroll.mockRestore();
+  });
+
   it('shows the streak, words due and followed channels', () => {
     learnerStore().update((s) => addWatched(s, 90, Date.now()));
     learnerStore().update((s) => toggleWord(s, { lemma: 'a', word: 'a', videoId: 'v', t: 0, en: '', vi: '' }, Date.now()).state);

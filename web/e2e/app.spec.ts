@@ -203,14 +203,6 @@ test('watch: play, captions over the video, look up a word and save it', async (
 
   // Watched past 3 s, then leave: the word is in Words, the video in History.
   await page.waitForTimeout(3500);
-  // Diagnostics in the CI log (how many players were made, what was called, where it is).
-  const diag = await page.evaluate(() => ({
-    made: (window as unknown as { __ytMade?: number }).__ytMade,
-    calls: (window as unknown as { __ytCalls?: string[] }).__ytCalls?.slice(-20),
-    state: document.querySelector<HTMLElement>('[data-state]')?.dataset.state,
-    time: document.querySelector('[role=slider]')?.getAttribute('aria-valuetext'),
-  }));
-  console.log(`E2E_DIAG ${info.project.name} ${JSON.stringify(diag)}`);
   await page.goto('/words');
   await expect(page.locator('main')).toContainText(new RegExp(picked.replace(/s$/, ''), 'i'));
   await page.goto('/history');

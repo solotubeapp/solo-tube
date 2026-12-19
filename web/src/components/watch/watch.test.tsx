@@ -629,9 +629,23 @@ describe('Watch page (phone and tablet)', () => {
 
   it('plays a new video by itself once the page has been used, not on a first visit', async () => {
     vi.stubGlobal('navigator', { ...navigator, userActivation: { hasBeenActive: true } });
+    // Opened from its own URL: it waits for Play.
+    await mount();
+    act(() => yt().ready());
+    expect(yt().calls).not.toContain('play');
+    cleanup();
+    // Reached from another page of the app.
+    const nav = vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ name: 'http://localhost/elsewhere' } as PerformanceEntry]);
     await mount();
     act(() => yt().ready());
     expect(yt().calls).toContain('play');
+    cleanup();
+    // A browser without the user activation API waits for Play.
+    vi.stubGlobal('navigator', { ...navigator, userActivation: undefined });
+    await mount();
+    act(() => yt().ready());
+    expect(yt().calls).not.toContain('play');
+    nav.mockRestore();
   });
 
   it('uses tabs, a bottom-sheet word card and touch controls on phones', async () => {

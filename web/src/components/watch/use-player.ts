@@ -25,6 +25,12 @@ function hasUserActivation(): boolean {
   return navigator.userActivation?.hasBeenActive ?? false;
 }
 
+/** The page was reached inside the app (a click, Up next, autoplay), not loaded from its URL. */
+function cameInApp(): boolean {
+  const first = performance.getEntriesByType('navigation')[0]?.name ?? window.location.href;
+  return first !== window.location.href;
+}
+
 const IDLE: PlayerSnapshot = new PlayerSession({
   videoId: '',
   cues: [],
@@ -63,7 +69,8 @@ export function usePlayer(o: PlayerOptions) {
     carry.current = null;
     // A new video plays by itself once the learner has used the page (Up next, autoplay, a
     // click on a video), as on YouTube; browsers refuse sound before any interaction.
-    const autoplay = kept ? kept.playing : hasUserActivation();
+    // A page opened from its URL (typed, a link from outside, a reload) waits for Play.
+    const autoplay = kept ? kept.playing : cameInApp() && hasUserActivation();
     const s = new PlayerSession({
       videoId: opts.videoId,
       cues: opts.cues,
