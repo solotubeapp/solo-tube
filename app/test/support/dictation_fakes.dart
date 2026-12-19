@@ -40,6 +40,10 @@ class FakeAuth implements AuthService {
   @override
   Future<void> signInWithApple() async {}
   @override
+  bool get usesApple => false;
+  @override
+  Future<String?> appleAuthorizationCode() async => null;
+  @override
   Future<void> startEmail(String email) async {}
   @override
   Future<void> verifyEmail(String email, String code) async {}
@@ -228,7 +232,7 @@ class FakeRepo implements SoloRepository {
   @override
   Future<void> mergeGuest(String guestToken) async {}
   @override
-  Future<void> deleteAccount() async {}
+  Future<void> deleteAccount({String? appleAuthorizationCode}) async {}
 }
 
 /// Records what the dictation screen asks the player to do.

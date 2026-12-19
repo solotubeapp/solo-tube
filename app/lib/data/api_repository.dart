@@ -165,7 +165,15 @@ class ApiRepository with _ApiDiscover, _ApiProfile, _ApiPremium, _ApiCommunity, 
   Future<void> mergeGuest(String guestToken) => _dio.post('/v1/me/merge', data: {'guest_token': guestToken});
 
   @override
-  Future<void> deleteAccount() => _dio.delete('/v1/me');
+  Future<void> deleteAccount({String? appleAuthorizationCode}) async {
+    try {
+      await _dio.delete<void>('/v1/me', data: appleAuthorizationCode == null ? null : {'apple_authorization_code': appleAuthorizationCode});
+    } on DioException catch (e) {
+      final f = accountDeletionFailureOf(e);
+      if (f != null) throw AccountDeletionException(f);
+      rethrow;
+    }
+  }
 
   // Wave 2: saved words, flashcards, streak ---------------------------------------
 
@@ -312,6 +320,21 @@ class ApiRepository with _ApiDiscover, _ApiProfile, _ApiPremium, _ApiCommunity, 
 
   @override
   Future<Clip> clip(String id) async => Clip.fromJson(await _get('/v1/clips/${Uri.encodeComponent(id)}'));
+}
+
+/// Maps a DELETE /v1/me error the server names to what the app does next; null for
+/// anything else (network errors, unexpected answers).
+AccountDeletionFailure? accountDeletionFailureOf(DioException e) {
+  final body = e.response?.data;
+  final code = body is Map && body['error'] is Map ? (body['error'] as Map)['code'] : null;
+  return switch ((e.response?.statusCode, code)) {
+    (409, 'apple_reauth_required') => AccountDeletionFailure.appleReauthRequired,
+    (400, 'apple_code_invalid') => AccountDeletionFailure.appleCodeInvalid,
+    (502, 'apple_revoke_failed') => AccountDeletionFailure.appleRevokeFailed,
+    (500, 'delete_failed') => AccountDeletionFailure.deleteFailed,
+    (502, 'auth_delete_failed') => AccountDeletionFailure.signInDeleteFailed,
+    _ => null,
+  };
 }
 
 /// Maps an AI explain HTTP error to what the app shows.

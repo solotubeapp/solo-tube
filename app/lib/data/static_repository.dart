@@ -244,7 +244,7 @@ class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, _St
   Future<void> mergeGuest(String guestToken) async {}
 
   @override
-  Future<void> deleteAccount() => _local.clearAll();
+  Future<void> deleteAccount({String? appleAuthorizationCode}) => _local.clearAll();
 
   // Wave 2: saved words, flashcards and streak stay on the device (LocalStore) -------
 

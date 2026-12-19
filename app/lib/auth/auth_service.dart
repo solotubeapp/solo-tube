@@ -35,6 +35,15 @@ abstract interface class AuthService {
   Future<void> signInWithGoogle();
   Future<void> signInWithApple();
 
+  /// Whether the signed-in account uses Sign in with Apple: deleting it needs a fresh
+  /// Apple authorization so the server can revoke the Apple tokens (guideline 5.1.1(v)).
+  bool get usesApple;
+
+  /// Runs Sign in with Apple again, without changing who is signed in, for a fresh
+  /// one-time authorization code. Null when the learner cancels; [AuthException] when
+  /// it fails or this device cannot sign in with Apple.
+  Future<String?> appleAuthorizationCode();
+
   /// Email one-time code: the backend mails it and returns a custom token on verify.
   Future<void> startEmail(String email);
   Future<void> verifyEmail(String email, String code);

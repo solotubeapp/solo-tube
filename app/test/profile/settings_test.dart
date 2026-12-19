@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/core/site_links.dart';
+import 'package:solo_tube/data/repository.dart';
 
 import '../support/fakes.dart';
 import '../support/harness.dart';
@@ -30,9 +31,20 @@ void main() {
   tearDown(() => externalUrlOpener = original);
 
   group('Delete account (review #3)', () {
-    Future<(Harness, FakeAuth)> open(WidgetTester tester, {Object? error, bool light = false}) async {
-      final auth = FakeAuth(state: _account);
-      final repo = FakeRepo()..deleteAccountError = error;
+    Future<(Harness, FakeAuth)> open(
+      WidgetTester tester, {
+      Object? error,
+      List<Object?> errors = const [],
+      bool light = false,
+      bool apple = false,
+      List<Object?> appleCodes = const [],
+    }) async {
+      final auth = FakeAuth(state: _account)
+        ..apple = apple
+        ..appleCodes.addAll(appleCodes);
+      final repo = FakeRepo()
+        ..deleteAccountError = error
+        ..deleteAccountErrors.addAll(errors);
       final h = await pumpApp(tester, location: '/settings', auth: auth, repo: repo, light: light, prefs: {'onboarded': true, 'level': 6.0});
       await scrollTo(tester, find.byKey(const ValueKey('settings-delete-account')));
       await tester.tap(find.byKey(const ValueKey('settings-delete-account')));
@@ -83,6 +95,105 @@ void main() {
       expect(h.repo.deleteAccountCalls, 1);
       expect(auth.signOuts, 1);
       expect(find.text('route:welcome'), findsOneWidget);
+    });
+
+    group('Sign in with Apple (guideline 5.1.1(v))', () {
+      Future<void> confirm(WidgetTester tester, [String label = 'Delete account']) async {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      for (final light in [false, true]) {
+        testWidgets('Apple account: confirms with Apple, sends the code, then signs out (${light ? 'light' : 'dark'})', (tester) async {
+          final (h, auth) = await open(tester, apple: true, appleCodes: ['code-1'], light: light);
+          await confirm(tester);
+          expect(auth.appleConfirms, 1);
+          expect(h.repo.deleteAccountCodes, ['code-1']);
+          expect(auth.signOuts, 1);
+          expect(find.text('route:welcome'), findsOneWidget);
+        });
+      }
+
+      testWidgets('409 apple_reauth_required: asks Apple, retries with the code, then Welcome', (tester) async {
+        final (h, auth) = await open(tester, errors: [const AccountDeletionException(AccountDeletionFailure.appleReauthRequired)], appleCodes: ['code-1']);
+        await confirm(tester);
+        expect(h.repo.deleteAccountCodes, [null, 'code-1']);
+        expect(auth.signOuts, 1);
+        expect(find.text('route:welcome'), findsOneWidget);
+      });
+
+      testWidgets('cancelling Apple keeps the account and explains; Try again asks Apple again', (tester) async {
+        final (h, auth) = await open(tester, apple: true, appleCodes: [null, 'code-2']);
+        await confirm(tester);
+        expect(h.repo.deleteAccountCalls, 0);
+        expect(find.textContaining('quick confirmation with Apple'), findsOneWidget);
+        expect(auth.signOuts, 0);
+        await confirm(tester, 'Try again');
+        expect(h.repo.deleteAccountCodes, ['code-2']);
+        expect(find.text('route:welcome'), findsOneWidget);
+      });
+
+      testWidgets('400 apple_code_invalid: asks to confirm again, and Try again gets a fresh code', (tester) async {
+        final (h, auth) = await open(
+          tester,
+          apple: true,
+          appleCodes: ['code-1', 'code-2'],
+          errors: [const AccountDeletionException(AccountDeletionFailure.appleCodeInvalid)],
+        );
+        await confirm(tester);
+        expect(find.text('The confirmation with Apple expired. Tap Try again to confirm with Apple again.'), findsOneWidget);
+        expect(auth.signOuts, 0);
+        expect(find.text('route:welcome'), findsNothing);
+        await confirm(tester, 'Try again');
+        expect(h.repo.deleteAccountCodes, ['code-1', 'code-2']);
+        expect(auth.signOuts, 1);
+        expect(find.text('route:welcome'), findsOneWidget);
+      });
+
+      testWidgets('502 apple_revoke_failed: error, still signed in, Try again', (tester) async {
+        final (h, auth) = await open(
+          tester,
+          apple: true,
+          appleCodes: ['code-1', 'code-2'],
+          errors: [const AccountDeletionException(AccountDeletionFailure.appleRevokeFailed)],
+        );
+        await confirm(tester);
+        expect(find.textContaining('Couldn’t reach Apple'), findsOneWidget);
+        expect(find.text('Try again'), findsOneWidget);
+        expect(auth.signOuts, 0);
+        expect(h.local.onboarded, isTrue);
+        await confirm(tester, 'Try again');
+        expect(h.repo.deleteAccountCodes, ['code-1', 'code-2']);
+        expect(find.text('route:welcome'), findsOneWidget);
+      });
+
+      testWidgets('500 delete_failed after Apple: error, Try again goes without asking Apple again', (tester) async {
+        final (h, auth) = await open(
+          tester,
+          apple: true,
+          appleCodes: ['code-1'],
+          errors: [const AccountDeletionException(AccountDeletionFailure.deleteFailed)],
+        );
+        await confirm(tester);
+        expect(find.text('Couldn’t delete your account. Check your connection and try again.'), findsOneWidget);
+        expect(auth.signOuts, 0);
+        await confirm(tester, 'Try again');
+        expect(h.repo.deleteAccountCodes, ['code-1', null]);
+        expect(auth.appleConfirms, 1);
+        expect(find.text('route:welcome'), findsOneWidget);
+      });
+
+      testWidgets('502 auth_delete_failed: says the data is gone, stays signed in until the retry finishes', (tester) async {
+        final (h, auth) = await open(tester, errors: [const AccountDeletionException(AccountDeletionFailure.signInDeleteFailed)]);
+        await confirm(tester);
+        expect(find.textContaining('Your data was deleted'), findsOneWidget);
+        expect(auth.signOuts, 0);
+        expect(find.text('route:welcome'), findsNothing);
+        await confirm(tester, 'Try again');
+        expect(h.repo.deleteAccountCalls, 2);
+        expect(auth.signOuts, 1);
+        expect(find.text('route:welcome'), findsOneWidget);
+      });
     });
 
     testWidgets('Cancel deletes nothing', (tester) async {

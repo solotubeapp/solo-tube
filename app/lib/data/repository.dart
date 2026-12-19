@@ -32,6 +32,34 @@ class NotFoundException implements Exception {
 
 /// Everything the app reads or writes. Two implementations: the Go API, and a
 /// static snapshot (web preview without a backend).
+/// Why DELETE /v1/me failed, as the server says (ApiRepository.deleteAccount).
+/// Network errors stay [DioException]s.
+enum AccountDeletionFailure {
+  /// 409 apple_reauth_required: the account uses Sign in with Apple; send a fresh
+  /// authorization code (App Store guideline 5.1.1(v)). Nothing was deleted.
+  appleReauthRequired,
+
+  /// 400 apple_code_invalid: Apple refused the code (expired or used). Nothing was deleted.
+  appleCodeInvalid,
+
+  /// 502 apple_revoke_failed: Apple could not be reached. Nothing was deleted.
+  appleRevokeFailed,
+
+  /// 500 delete_failed: our data could not be deleted.
+  deleteFailed,
+
+  /// 502 auth_delete_failed: the data is gone but the sign-in account is not; a retry
+  /// with the same sign-in finishes it.
+  signInDeleteFailed,
+}
+
+class AccountDeletionException implements Exception {
+  const AccountDeletionException(this.failure);
+  final AccountDeletionFailure failure;
+  @override
+  String toString() => 'AccountDeletionException(${failure.name})';
+}
+
 abstract interface class SoloRepository {
   Future<UserProfile> me();
   Future<UserProfile> updateProfile({String? nativeLang, double? level, List<int>? topics, bool onboarded = false});
@@ -52,7 +80,11 @@ abstract interface class SoloRepository {
   /// Sends a batch of behaviour events. A retried batch keeps its [batchId].
   Future<void> sendEvents(String batchId, List<Map<String, Object?>> events);
   Future<void> mergeGuest(String guestToken);
-  Future<void> deleteAccount();
+
+  /// Deletes the account and everything in it. [appleAuthorizationCode]: a fresh Sign in
+  /// with Apple code, needed when the account uses Apple (see [AccountDeletionFailure]).
+  /// Throws [AccountDeletionException] for the failures the server names.
+  Future<void> deleteAccount({String? appleAuthorizationCode});
 
   // Wave 2: saved words, flashcards, streak --------------------------------------
   // The app keeps these on the device first (offline-first) and syncs them through

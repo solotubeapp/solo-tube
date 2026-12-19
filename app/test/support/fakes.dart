@@ -52,6 +52,21 @@ class FakeAuth implements AuthService {
   }
   @override
   Future<void> signInWithApple() async {}
+
+  /// Sign in with Apple behind the account, and the codes a fresh Apple confirmation
+  /// gives in turn (null: the learner cancels; an [AuthException]: it fails).
+  bool apple = false;
+  final appleCodes = <Object?>[];
+  int appleConfirms = 0;
+  @override
+  bool get usesApple => apple;
+  @override
+  Future<String?> appleAuthorizationCode() async {
+    appleConfirms++;
+    final next = appleCodes.isEmpty ? null : appleCodes.removeAt(0);
+    if (next is Exception) throw next;
+    return next as String?;
+  }
   @override
   Future<void> startEmail(String email) async {}
   @override
@@ -100,14 +115,18 @@ class FakeRepo extends Fake implements SoloRepository {
     if (offline) throw offlineError();
   }
 
-  /// DELETE /v1/me: how often it was called, and the error it fails with (if any).
+  /// DELETE /v1/me: how often it was called, the Apple codes sent, and the error it
+  /// fails with (if any). [deleteAccountErrors] are used first, one per call.
   int deleteAccountCalls = 0;
+  final deleteAccountCodes = <String?>[];
   Object? deleteAccountError;
+  final deleteAccountErrors = <Object?>[];
 
   @override
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({String? appleAuthorizationCode}) async {
     deleteAccountCalls++;
-    final e = deleteAccountError;
+    deleteAccountCodes.add(appleAuthorizationCode);
+    final e = deleteAccountErrors.isNotEmpty ? deleteAccountErrors.removeAt(0) : deleteAccountError;
     if (e != null) throw e;
   }
 

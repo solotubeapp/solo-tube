@@ -43,6 +43,10 @@ class LocalAuthService implements AuthService {
   @override
   Future<void> signInWithApple() async => throw const AuthException(_msg);
   @override
+  bool get usesApple => false; // guest only
+  @override
+  Future<String?> appleAuthorizationCode() async => throw const AuthException(_msg);
+  @override
   Future<void> startEmail(String email) async => throw const AuthException(_msg);
   @override
   Future<void> verifyEmail(String email, String code) async => throw const AuthException(_msg);

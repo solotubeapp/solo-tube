@@ -117,6 +117,24 @@ class FirebaseAuthService implements AuthService {
   }
 
   @override
+  bool get usesApple => _auth.currentUser?.providerData.any((p) => p.providerId == 'apple.com') ?? false;
+
+  @override
+  Future<String?> appleAuthorizationCode() async {
+    if (!supportsApple) {
+      throw const AuthException('This account uses Sign in with Apple. To delete it, open Solo Tube on your iPhone or iPad.');
+    }
+    try {
+      // No scopes: only the authorization code is needed, and Apple shares no new data.
+      final apple = await SignInWithApple.getAppleIDCredential(scopes: const []);
+      return apple.authorizationCode;
+    } on SignInWithAppleAuthorizationException catch (e) {
+      if (e.code == AuthorizationErrorCode.canceled) return null;
+      throw const AuthException('Apple sign-in failed. Please try again.');
+    }
+  }
+
+  @override
   Future<void> startEmail(String email) async {
     try {
       await _dio.post('/v1/auth/email/start', data: {'email': email});

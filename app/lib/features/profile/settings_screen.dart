@@ -16,6 +16,7 @@ import '../../theme/colors.dart';
 import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
 import '../seasonal/seasonal_home.dart' show SeasonalSettingsTiles; // wave 3
 import '../../widgets/sheets.dart';
+import 'account_deletion.dart';
 import 'appearance_tile.dart';
 import 'profile_providers.dart';
 import 'saved_videos.dart';
@@ -330,6 +331,8 @@ class SettingsScreen extends ConsumerWidget {
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final sub = ref.read(entitlementProvider).subscription;
+    // Sign in with Apple accounts confirm with Apple first (guideline 5.1.1(v)).
+    final deletion = AccountDeletion(ref.read(repositoryProvider), ref.read(authServiceProvider));
     // The account is gone only once the server says so: until then the learner
     // stays signed in, with their data, and can try again (review #3).
     final deleted = await showConfirmSheet(
@@ -341,8 +344,8 @@ class SettingsScreen extends ConsumerWidget {
       confirmLabel: 'Delete account',
       destructive: true,
       confirmKey: const ValueKey('delete-account-confirm'),
-      action: () => ref.read(repositoryProvider).deleteAccount(),
-      errorText: (_) => 'Couldn’t delete your account. Check your connection and try again.',
+      action: deletion.run,
+      errorText: AccountDeletion.errorText,
     );
     if (!deleted) return;
     await ref.read(authServiceProvider).signOut().catchError((_) {});
