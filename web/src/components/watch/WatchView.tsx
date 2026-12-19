@@ -619,58 +619,61 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     <AppShell active="" channels={library.channels} mode="watch">
       {phone ? (
         <div className={w.watch}>
-          {playerEl}
-          {learn}
-          {tab !== 'tr' && (
-            <>
-              <div className={w.mHead}>
-                <h1 className={w.mTitle}>{video.title}</h1>
-                <div className="row" style={{ gap: 8, marginTop: 6 }}>
-                  <span className="lvl">{video.cefr}</span>
-                  <span className="cap" style={{ fontSize: 13 }}>
-                    {t.common.fit[fit]} · {formatDuration(video.durationSec)} · {video.publishedAt.slice(0, 4)}
-                  </span>
+          {/* Same place as on wider screens (first in .wl): turning a phone or resizing keeps the player. */}
+          <div className={w.wl}>
+            {playerEl}
+            {learn}
+            {tab !== 'tr' && (
+              <>
+                <div className={w.mHead}>
+                  <h1 className={w.mTitle}>{video.title}</h1>
+                  <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                    <span className="lvl">{video.cefr}</span>
+                    <span className="cap" style={{ fontSize: 13 }}>
+                      {t.common.fit[fit]} · {formatDuration(video.durationSec)} · {video.publishedAt.slice(0, 4)}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              {channelRow}
-            </>
-          )}
-          {noSubsBanner}
-          <div className={w.mtabs} role="tablist">
-            {(
-              [
-                ['next', t.watch.upNext],
-                ['tr', t.watch.transcript],
-                ['words', t.watch.wordsTab],
-                ['about', t.watch.about],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                role="tab"
-                className={w.tab}
-                aria-selected={tab === k}
-                onClick={() => setTab(k)}
-                disabled={noSubs && (k === 'tr' || k === 'words')}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {tab === 'next' && <UpNextList library={library} video={video} filter={filter} onFilter={setFilter} />}
-          {tab === 'tr' && transcript}
-          {tab === 'words' && (
-            <div style={{ padding: '0 16px' }}>
-              <VocabList dict={dict} video={video} cues={cues} level={settings.level} saved={savedSet} onSave={saveVocab} />
+                {channelRow}
+              </>
+            )}
+            {noSubsBanner}
+            <div className={w.mtabs} role="tablist">
+              {(
+                [
+                  ['next', t.watch.upNext],
+                  ['tr', t.watch.transcript],
+                  ['words', t.watch.wordsTab],
+                  ['about', t.watch.about],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  className={w.tab}
+                  aria-selected={tab === k}
+                  onClick={() => setTab(k)}
+                  disabled={noSubs && (k === 'tr' || k === 'words')}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          )}
-          {tab === 'about' && (
-            <>
-              <div style={{ margin: '0 16px' }}>{levelPanel}</div>
-              {about}
-            </>
-          )}
+            {tab === 'next' && <UpNextList library={library} video={video} filter={filter} onFilter={setFilter} />}
+            {tab === 'tr' && transcript}
+            {tab === 'words' && (
+              <div style={{ padding: '0 16px' }}>
+                <VocabList dict={dict} video={video} cues={cues} level={settings.level} saved={savedSet} onSave={saveVocab} />
+              </div>
+            )}
+            {tab === 'about' && (
+              <>
+                <div style={{ margin: '0 16px' }}>{levelPanel}</div>
+                {about}
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <div className={`${w.watch} ${theater ? w.theater : ''}`}>

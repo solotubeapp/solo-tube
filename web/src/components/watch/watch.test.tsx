@@ -11,6 +11,8 @@ import { toggleFullscreen } from './Player';
 import { untilMidnight } from './watch-logic';
 import { toExplains } from '@/lib/words/explain';
 import { WatchView } from './WatchView';
+import { usePlayer } from './use-player';
+import { useState } from 'react';
 
 const EXPLAIN = {
   items: [
@@ -599,38 +601,61 @@ describe('Watch page (phone and tablet)', () => {
     rect.mockRestore();
   });
 
-  it('makes the player again when the layout swaps its element after loading (desktop to phone)', async () => {
+  it('keeps the same player, playing, when the layout swaps between phone and desktop', async () => {
     const m = mockMedia(() => false);
     const { container } = await mount();
+    await startPlaying();
     const first = yt();
     act(() => m.change((q) => q.includes('(max-width: 699px)')));
     await flush();
-    // The new layout's element holds a fresh player; the old one is gone with its element.
-    expect(yt()).not.toBe(first);
-    expect(container.querySelector('.player iframe')).not.toBeNull();
-    await startPlaying();
+    // Turning a phone or resizing past 700 px: same player, still playing (iOS would refuse
+    // to start a new one without a tap).
+    expect(yt()).toBe(first);
     expect(container.querySelector('.player')).toHaveAttribute('data-state', 'playing');
-    // Swapped back while playing at 42 s: the new player starts there and plays on.
+    act(() => m.change(() => false));
+    await flush();
+    expect(yt()).toBe(first);
+    m.restore();
+  });
+
+  it('makes the player again in a new element, carrying on from the same moment', async () => {
+    // A stand-in page whose player element is replaced (key change), as a layout swap would.
+    let swap: (k: number) => void = () => {};
+    function Page() {
+      const [k, setK] = useState(0);
+      swap = setK;
+      const p = usePlayer({ videoId: V1.id, cues: CUES, duration: 300, startAt: 0, rate: 1, autoPause: false, hooks: {} });
+      return (
+        <div key={k}>
+          <div ref={p.host} />
+          <button type="button" onClick={() => p.session?.play()}>
+            go
+          </button>
+        </div>
+      );
+    }
+    renderPage(<Page />);
+    await flush();
+    act(() => yt().ready());
+    fireEvent.click(screen.getByRole('button', { name: 'go' }));
+    act(() => yt().emit(1));
     yt().t = 42;
     await tick(200);
-    act(() => m.change(() => false));
+    act(() => swap(1));
     await flush();
     expect(yt().vars.start).toBe(42);
     // Swapped once more before that player was ready: the next one still starts at 42 and plays.
-    act(() => m.change((q) => q.includes('(max-width: 699px)')));
-    await flush();
-    act(() => m.change(() => false));
+    act(() => swap(2));
     await flush();
     expect(yt().vars.start).toBe(42);
     act(() => yt().ready());
     expect(yt().calls).toContain('play');
     // Paused: the next one stays paused at the same moment.
     act(() => yt().emit(2));
-    act(() => m.change((q) => q.includes('(max-width: 699px)')));
+    act(() => swap(3));
     await flush();
     act(() => yt().ready());
     expect(yt().calls).not.toContain('play');
-    m.restore();
   });
 
   it('plays a new video by itself once the page has been used, not on a first visit', async () => {
