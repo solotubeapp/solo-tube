@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from 'react';
-
 /** Colour theme of the page: the class on <html> ("t-dark" / "t-light"). Dark is the default. */
 export type Theme = 'dark' | 'light';
 
@@ -38,15 +36,4 @@ function safeStorage(): Storage | null {
   } catch {
     return null;
   }
-}
-
-function subscribeTheme(onChange: () => void): () => void {
-  const o = new MutationObserver(onChange);
-  o.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  return () => o.disconnect();
-}
-
-/** The live page theme; re-renders when it changes (any toggle, any tab of the page). */
-export function useTheme(): Theme {
-  return useSyncExternalStore(subscribeTheme, () => currentTheme(), () => 'dark');
 }
