@@ -11,6 +11,7 @@ import 'package:solo_tube/theme/app_theme.dart';
 
 import '../support/fakes.dart';
 import '../support/harness.dart' show loadFonts;
+import '../support/touch_area.dart';
 
 /// Review #9: the documents the learner agrees to can be opened from sign-in.
 void main() {
@@ -52,6 +53,18 @@ void main() {
         expect(node.flagsCollection.isLink, isTrue, reason: name);
         expect(node.hasAction(SemanticsAction.tap), isTrue, reason: name);
       }
+      // Full-size touch targets (QA round 6: 38x19 and 85x19), on one baseline with the words.
+      for (final name in ['Terms', 'Privacy Policy']) {
+        final target = find.ancestor(of: find.text(name), matching: find.byType(GestureDetector)).first;
+        expect(tester.getSize(target).height, greaterThanOrEqualTo(44), reason: name);
+        expect(tester.getSize(target).width, greaterThanOrEqualTo(44), reason: name);
+        expectTouchArea(tester, find.text(name), target, wide: true, reason: name);
+      }
+      final paragraph = tester.renderObject<RenderParagraph>(find.textContaining('By continuing you agree to our', findRichText: true));
+      final words = paragraph.localToGlobal(Offset(0, paragraph.computeDistanceToActualBaseline(TextBaseline.alphabetic))).dy;
+      final terms = tester.renderObject<RenderParagraph>(find.text('Terms'));
+      final linkBaseline = terms.localToGlobal(Offset(0, terms.computeDistanceToActualBaseline(TextBaseline.alphabetic))).dy;
+      expect(linkBaseline, closeTo(words, 0.5), reason: 'the link sits on the line of the words');
       tester.semantics.tap(find.semantics.byLabel('Privacy Policy'));
       await tester.pump();
       expect(opened, [Uri.parse('https://solotube-preview.web.app/privacy')]);

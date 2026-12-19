@@ -541,7 +541,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
               ),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(16, _transcriptOpen ? 4 : 10, 16, 0),
+                // The chips carry half a gap each side: they still line up at 16.
+                padding: EdgeInsets.fromLTRB(16 - _chipGap / 2, _transcriptOpen ? 4 : 10, 16 - _chipGap / 2, 0),
                 sliver: SliverToBoxAdapter(
                   child: _AdDisabled(ad: s.adShowing, child: _ControlsRow(session: s, prefs: prefs, onSpeed: _pickSpeed)),
                 ),
@@ -1058,7 +1059,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
           top: 8,
           child: Row(
             children: [
-              _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen, size: 40),
+              _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
               const Spacer(),
               _subToggles(prefs),
             ],
@@ -1195,34 +1196,27 @@ class _SubToggle extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    toggled: on,
+  Widget build(BuildContext context) => TapTarget(
     label: '$label subtitles',
-    child: GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      // 34 pt chip inside a 44 pt tap area.
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? const Color(0xD90E2416) : Colors.black.withValues(alpha: 0.55),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: on ? StColors.green : StColors.border),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: on ? StColors.green : StColors.muted,
-              decoration: on ? null : TextDecoration.lineThrough,
-            ),
-          ),
+    toggled: on,
+    onTap: onTap,
+    // A 34 pt chip inside a full-size tap area, both ways (QA round 6: 44x34, 40x34).
+    child: Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: on ? const Color(0xD90E2416) : Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: on ? StColors.green : StColors.border),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          color: on ? StColors.green : StColors.muted,
+          decoration: on ? null : TextDecoration.lineThrough,
         ),
       ),
     ),
@@ -1285,8 +1279,10 @@ class _FollowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return SizedBox(
-      height: 34,
+    // A 34 px pill that answers touches over a full-size target (QA round 6: 77x34).
+    return TapTarget(
+      onTap: onTap,
+      button: false,
       child: FilledButton.icon(
         onPressed: onTap,
         icon: following ? const Icon(Icons.check_rounded, size: 16) : const SizedBox.shrink(),
@@ -1294,6 +1290,9 @@ class _FollowButton extends StatelessWidget {
         style: FilledButton.styleFrom(
           backgroundColor: following ? p.raised : p.text,
           foregroundColor: following ? p.text : p.bg,
+          minimumSize: const Size(0, 34),
+          fixedSize: const Size.fromHeight(34),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           padding: EdgeInsets.only(left: following ? 10 : 14, right: 14),
           textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
           shape: const StadiumBorder(),
@@ -1313,13 +1312,19 @@ class _ControlsRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = session;
     final n = ref.read(playerPrefsProvider.notifier);
+    // Each chip's touch area is full width (44 pt / 48 dp) where the row has room
+    // (QA round 6: 32–36), sharing the gaps between the chips; a 320 pt phone gets
+    // as much as fits.
+    return LayoutBuilder(builder: (context, c) => _rowOf(context, s, n, controlRowTapWidth(c.maxWidth, minTapTarget(context))));
+  }
+
+  Widget _rowOf(BuildContext context, PlayerSession s, PlayerPrefsNotifier n, double hit) {
     return Row(
       children: [
-        _Chip(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, square: true),
-        const SizedBox(width: 5),
-        _Chip(text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: onSpeed),
-        const SizedBox(width: 5),
+        _Chip(hitWidth: hit, align: Alignment.centerLeft, icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, square: true),
+        _Chip(hitWidth: hit, text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: onSpeed),
         _Chip(
+          hitWidth: hit,
           text: 'EN',
           label: 'English subtitles',
           toggle: true,
@@ -1327,8 +1332,8 @@ class _ControlsRow extends ConsumerWidget {
           strikeWhenOff: true,
           onTap: () => n.update(prefs.copyWith(showEn: !prefs.showEn)),
         ),
-        const SizedBox(width: 5),
         _Chip(
+          hitWidth: hit,
           text: 'VI',
           label: 'Vietnamese subtitles',
           toggle: true,
@@ -1336,9 +1341,7 @@ class _ControlsRow extends ConsumerWidget {
           strikeWhenOff: true,
           onTap: () => n.update(prefs.copyWith(showNative: !prefs.showNative)),
         ),
-        const SizedBox(width: 5),
-        _Chip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggle: true, on: s.rules.loop, square: true, onTap: () => s.setLoop(!s.rules.loop)),
-        const SizedBox(width: 5),
+        _Chip(hitWidth: hit, icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggle: true, on: s.rules.loop, square: true, onTap: () => s.setLoop(!s.rules.loop)),
         Expanded(
           // iPhone SE: no room for the label (it used to shrink to "⏸ –"), so the
           // chip is an icon with a tooltip (QA round 4 #9).
@@ -1349,6 +1352,7 @@ class _ControlsRow extends ConsumerWidget {
                 alignment: Alignment.centerLeft,
                 child: _Chip(
                   key: const ValueKey('auto-pause'),
+                  hitWidth: hit,
                   icon: Icons.pause_circle_outline_rounded,
                   text: iconOnly ? null : 'Auto-pause',
                   square: iconOnly,
@@ -1365,12 +1369,19 @@ class _ControlsRow extends ConsumerWidget {
             },
           ),
         ),
-        const SizedBox(width: 5),
-        _Chip(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, square: true),
+        _Chip(hitWidth: hit, align: Alignment.centerRight, icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, square: true),
       ],
     );
   }
 }
+
+/// The space between two chips of the control row.
+const _chipGap = 5.0;
+
+/// How wide each chip of the player's control row is to touch, in a [row] that wide:
+/// the full [min] size where the seven chips fit, else an equal share.
+@visibleForTesting
+double controlRowTapWidth(double row, double min) => math.min(min, row / 7);
 
 /// The narrowest the "Auto-pause" chip can be with a readable label.
 const _autoPauseMinWidth = 96.0;
@@ -1393,12 +1404,22 @@ class _Chip extends StatelessWidget {
     this.square = false,
     this.strikeWhenOff = false,
     this.tooltip,
+    this.hitWidth = 0,
+    this.align = Alignment.center,
   });
   final IconData? icon;
   final String? text;
   final String label;
   final VoidCallback onTap;
   final bool toggle, on, square, strikeWhenOff;
+
+  /// The least width of the touch area; the chip is drawn centred in it, with at
+  /// least [_chipGap] / 2 on each side (the gap between two chips).
+  final double hitWidth;
+
+  /// Where the chip sits in a wider touch area: the row's first and last chips
+  /// keep to its edges, lined up with the page.
+  final Alignment align;
 
   /// Shown on long press (icon-only chips).
   final String? tooltip;
@@ -1413,52 +1434,62 @@ class _Chip extends StatelessWidget {
       onTap();
     }
 
-    // 36 px to look at, 44 / 48 tall to touch (QA round 4 #21). The row has no room
-    // to widen every chip on a 320 pt phone, so only the height grows.
+    // 36 px to look at, 44 / 48 tall to touch (QA round 4 #21) and [hitWidth] wide.
     final chip = TapTarget(
       label: label,
       toggled: toggle ? on : null,
       width: false,
       onTap: tap,
-      child: Material(
-        color: active ? p.accentSoft : p.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: active ? p.accent : p.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: tap,
-          child: SizedBox(
-            height: 36,
-            width: square ? 36 : null,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: square ? 0 : 9),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (icon != null) Icon(icon, size: 18, color: fg),
-                  if (icon != null && text != null) const SizedBox(width: 5),
-                  if (text != null)
-                    Flexible(
-                      // Narrow phones (375 pt): shrink the label a little instead of clipping it.
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          text!,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            fontSize: icon != null ? 12 : 13,
-                            fontWeight: icon != null ? FontWeight.w700 : FontWeight.w800,
-                            color: fg,
-                            decoration: toggle && strikeWhenOff && !on ? TextDecoration.lineThrough : null,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: hitWidth),
+        child: Align(
+          alignment: align,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _chipGap / 2),
+            child: Material(
+              color: active ? p.accentSoft : p.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: active ? p.accent : p.border),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: tap,
+                child: SizedBox(
+                  height: 36,
+                  width: square ? 36 : null,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: square ? 0 : 9),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (icon != null) Icon(icon, size: 18, color: fg),
+                        if (icon != null && text != null) const SizedBox(width: 5),
+                        if (text != null)
+                          Flexible(
+                            // Narrow phones (375 pt): shrink the label a little instead of clipping it.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                text!,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: icon != null ? 12 : 13,
+                                  fontWeight: icon != null ? FontWeight.w700 : FontWeight.w800,
+                                  color: fg,
+                                  decoration: toggle && strikeWhenOff && !on ? TextDecoration.lineThrough : null,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                      ],
                     ),
-                ],
+                  ),
+                ),
               ),
             ),
           ),
