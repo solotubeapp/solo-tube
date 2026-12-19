@@ -869,6 +869,7 @@
 }
 .plan {
   flex: 1;
+  min-width: 0;
   position: relative;
   border-radius: 16px;
   background: var(--s2);
@@ -1233,6 +1234,10 @@
   .navLinks {
     display: none;
   }
+  /* No section links in the bar from here down: the menu button takes over (iPad portrait too). */
+  .menuBtn {
+    display: inline-flex;
+  }
   .disp {
     font-size: 54px;
     letter-spacing: -1.8px;
@@ -1251,7 +1256,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .priceGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     max-width: 560px;
   }
   .faqRow {
@@ -1481,5 +1486,23 @@
   .fbottom span:last-child {
     margin-left: 0;
     text-align: left;
+  }
+}
+
+/* Narrow phones (iPhone SE 1st gen, small Android: 320-379 px). */
+@media (max-width: 379px) {
+  .ctas :global(.btn) {
+    white-space: normal;
+    height: auto;
+    min-height: 48px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    text-align: center;
+  }
+  .pcard {
+    padding: 24px 20px;
+  }
+  .plans {
+    flex-direction: column;
   }
 }

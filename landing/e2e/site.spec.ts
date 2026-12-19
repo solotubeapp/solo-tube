@@ -42,7 +42,7 @@ async function offscreen(page: Page) {
 
 async function shot(page: Page, info: TestInfo, name: string, fullPage = true) {
   await page.evaluate(() => document.fonts.ready);
-  const body = await page.screenshot({ fullPage });
+  const body = await page.screenshot({ fullPage, scale: 'css' });
   await info.attach(name, { body, contentType: 'image/png' });
   mkdirSync(SHOTS, { recursive: true });
   writeFileSync(`${SHOTS}/${info.project.name}--${name}.png`, body);
@@ -75,8 +75,8 @@ for (const [path, lang, h1] of [
 
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await noHorizontalScroll(page);
     expect(await offscreen(page)).toEqual([]);
+    await noHorizontalScroll(page);
     await shot(page, info, `landing${path === '/' ? '-en' : '-vi'}`);
     expect(errors).toEqual([]);
   });
