@@ -7,14 +7,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/models.dart';
+import 'install_secrets.dart';
 
 /// Small on-device state: onboarding answers, player settings, saved words and,
 /// in static (no backend) mode, progress and follows.
 class LocalStore {
-  LocalStore(this._p);
+  LocalStore(this._p, {InstallSecrets? secrets}) : _secrets = secrets ?? PrefsInstallSecrets(_p);
   final SharedPreferences _p;
 
-  static Future<LocalStore> open() async => LocalStore(await SharedPreferences.getInstance());
+  /// This install's device id/key and guest-merge token (never in backups on Android).
+  final InstallSecrets _secrets;
+
+  /// [secrets]: a store outside the main preferences (InstallSecrets.forThisDevice).
+  /// Copies of its keys in the main preferences came from a backup of another phone
+  /// (or a build before the move) and are dropped: this install gets its own.
+  static Future<LocalStore> open({InstallSecrets? secrets}) async {
+    final p = await SharedPreferences.getInstance();
+    if (secrets != null) {
+      for (final k in InstallSecrets.keys) {
+        if (p.containsKey(k)) await p.remove(k);
+      }
+    }
+    return LocalStore(p, secrets: secrets);
+  }
 
   // Onboarding / profile -----------------------------------------------------
   bool get onboarded => _p.getBool('onboarded') ?? false;
@@ -65,18 +80,18 @@ class LocalStore {
   // token is only valid for about an hour, so it is retried on the next launches
   // within that window.
   (String token, DateTime at)? get pendingMerge {
-    final t = _p.getString('pending_merge_token');
-    final at = _p.getInt('pending_merge_at');
+    final t = _secrets.get('pending_merge_token');
+    final at = int.tryParse(_secrets.get('pending_merge_at') ?? '');
     return t == null || at == null ? null : (t, DateTime.fromMillisecondsSinceEpoch(at));
   }
 
   Future<void> setPendingMerge(String? token) async {
     if (token == null) {
-      await _p.remove('pending_merge_token');
-      await _p.remove('pending_merge_at');
+      await _secrets.set('pending_merge_token', null);
+      await _secrets.set('pending_merge_at', null);
     } else {
-      await _p.setString('pending_merge_token', token);
-      await _p.setInt('pending_merge_at', DateTime.now().millisecondsSinceEpoch);
+      await _secrets.set('pending_merge_token', token);
+      await _secrets.set('pending_merge_at', '${DateTime.now().millisecondsSinceEpoch}');
     }
   }
 
@@ -172,21 +187,21 @@ class LocalStore {
   // Search & notifications (wave 2) -----------------------------------------
   /// Stable id of this app install (push tokens are stored per install).
   String get deviceId {
-    final id = _p.getString('device_id');
+    final id = _secrets.get('device_id');
     if (id != null) return id;
     final fresh = const Uuid().v4();
-    _p.setString('device_id', fresh);
+    _secrets.set('device_id', fresh);
     return fresh;
   }
 
   /// The install's secret key (wave 3): sent with [deviceId] so a copied id alone does
   /// not count as this device on the server. Never shown or sent anywhere else.
   String get deviceKey {
-    final k = _p.getString('device_key');
+    final k = _secrets.get('device_key');
     if (k != null) return k;
     final r = Random.secure();
     final fresh = base64Url.encode([for (var i = 0; i < 32; i++) r.nextInt(256)]).replaceAll('=', '');
-    _p.setString('device_key', fresh);
+    _secrets.set('device_key', fresh);
     return fresh;
   }
 
@@ -253,5 +268,10 @@ class LocalStore {
   String? get deviceLimitDismissed => _p.getString('device_limit_dismissed');
   Future<void> setDeviceLimitDismissed(String? v) => v == null ? _p.remove('device_limit_dismissed') : _p.setString('device_limit_dismissed', v);
 
-  Future<void> clearAll() => _p.clear();
+  Future<void> clearAll() async {
+    await _p.clear();
+    for (final k in InstallSecrets.keys) {
+      await _secrets.set(k, null);
+    }
+  }
 }

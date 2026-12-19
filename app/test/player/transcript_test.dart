@@ -54,6 +54,18 @@ void main() {
     expect(words.last, ('tiny', 'Line 2 says Singapore is tiny.', 2));
   });
 
+  testWidgets('130% text on a 360 dp phone: the title stays on one line (round 4 #11)', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpPanel(t);
+    t.view.physicalSize = const Size(360 * 3, 640 * 3);
+    await t.pumpAndSettle();
+    final title = find.text('Transcript');
+    // One line high: the title never breaks mid-word ("Transcri / pt").
+    expect(t.getSize(title).height, lessThan(15 * 1.3 * 1.6));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('a tap beside the words still jumps to the line', (t) async {
     await pumpPanel(t);
     await t.tap(find.text('0:08'));

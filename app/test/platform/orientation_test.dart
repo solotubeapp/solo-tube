@@ -18,6 +18,7 @@ void main() {
   });
   tearDown(() {
     AppOrientation.appControlsOverride = null;
+    AppOrientation.videoFullscreen.value = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
@@ -26,11 +27,19 @@ void main() {
       if (c.method == 'SystemChrome.setPreferredOrientations') c.arguments,
   ];
 
-  test('the app is locked to portrait', () async {
+  test('the app is locked to portrait and drawn edge to edge', () async {
     await AppOrientation.lockPortrait();
     expect(orientations(), [
       ['DeviceOrientation.portraitUp'],
     ]);
+    expect(calls.any((c) => c.method == 'SystemChrome.setEnabledSystemUIMode' && c.arguments == 'SystemUiMode.edgeToEdge'), isTrue);
+  });
+
+  test('videoFullscreen follows the player fullscreen (wide layouts use the whole window then)', () async {
+    await AppOrientation.enterVideoFullscreen();
+    expect(AppOrientation.videoFullscreen.value, isTrue);
+    await AppOrientation.exitVideoFullscreen();
+    expect(AppOrientation.videoFullscreen.value, isFalse);
   });
 
   test('the player fullscreen turns sideways and hides the bars; leaving it restores portrait and the bars', () async {
@@ -43,8 +52,8 @@ void main() {
     expect(orientations(), [
       ['DeviceOrientation.portraitUp'],
     ]);
-    final bars = calls.firstWhere((c) => c.method == 'SystemChrome.setEnabledSystemUIOverlays');
-    expect(bars.arguments, ['SystemUiOverlay.top', 'SystemUiOverlay.bottom'], reason: 'status and navigation bars back');
+    final bars = calls.firstWhere((c) => c.method == 'SystemChrome.setEnabledSystemUIMode');
+    expect(bars.arguments, 'SystemUiMode.edgeToEdge', reason: 'status and navigation bars back, edge to edge (SDK 35+)');
   });
 
   test('the web leaves orientation to the browser', () async {

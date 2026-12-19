@@ -11,6 +11,8 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/channels/channel_screen.dart';
 import 'package:solo_tube/features/channels/following_screen.dart';
 import 'package:solo_tube/features/notifications/notif_permission_screen.dart';
+import 'package:solo_tube/features/notifications/notification_settings_sheet.dart';
+import 'package:solo_tube/features/notifications/notifications_controller.dart';
 import 'package:solo_tube/features/notifications/notifications_screen.dart';
 import 'package:solo_tube/features/notifications/push_messaging.dart';
 import 'package:solo_tube/features/search/search_screen.dart';
@@ -83,6 +85,10 @@ Future<(ProviderContainer, GoRouter)> pump(
         builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
       ),
       GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
+      GoRoute(
+        path: '/tiles',
+        builder: (_, _) => const Scaffold(body: NotificationSettingsTiles(showChannels: false)),
+      ),
       GoRoute(
         path: '/channel/:id',
         builder: (_, s) => ChannelScreen(channelId: s.pathParameters['id']!),
@@ -280,6 +286,28 @@ void main() {
     expect(push.requests, 1);
     expect(repo.pushTokens, hasLength(1));
     expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('pre-permission: declined, then the snackbar opens the phone settings (round 4 #15)', (t) async {
+    final push = FakePush(grant: false);
+    await pump(t, '/notifications/permission', ScreensRepo(), push: push);
+    await t.tap(find.text('Turn on notifications'));
+    await t.pumpAndSettle();
+    expect(find.text('Notifications are off. You can turn them on in your phone settings.'), findsOneWidget);
+    await t.tap(find.text('Settings'));
+    await t.pumpAndSettle();
+    expect(push.settingsOpened, 1);
+  });
+
+  testWidgets('settings: alerts on but blocked by the phone offer its settings (round 4 #15)', (t) async {
+    final push = FakePush(grant: false);
+    final (c, _) = await pump(t, '/tiles', ScreensRepo(), push: push);
+    expect(find.text('Allow notifications in phone settings'), findsNothing);
+    await c.read(pushControllerProvider.notifier).requestAndRegister();
+    await t.pumpAndSettle();
+    expect(find.text('Turned off in your phone settings'), findsOneWidget);
+    await t.tap(find.text('Allow notifications in phone settings'));
+    expect(push.settingsOpened, 1);
   });
 
   testWidgets('pre-permission: maybe later never prompts', (t) async {

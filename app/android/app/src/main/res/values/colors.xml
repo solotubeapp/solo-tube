@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand background (#212121): splash screen and the window behind Flutter. -->
+    <color name="brand_bg">#FF212121</color>
+    <!-- Behind the adaptive icon's foreground (the icon's own dark gradient). -->
+    <color name="ic_launcher_background">#FF1D211E</color>
+    <!-- Brand green: notification accent (small icon tint, FCM default colour). -->
+    <color name="notification_accent">#FF21CA59</color>
+</resources>

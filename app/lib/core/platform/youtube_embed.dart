@@ -283,7 +283,9 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
   }
 
   @override
-  Widget view() => YoutubePlayer(controller: controller, aspectRatio: 16 / 9, backgroundColor: StColors.black, enableFullScreenOnVerticalDrag: false);
+  // autoFullScreen off: a landscape window (tablet, foldable) must not turn clips fullscreen.
+  Widget view() =>
+      YoutubePlayer(controller: controller, aspectRatio: 16 / 9, backgroundColor: StColors.black, enableFullScreenOnVerticalDrag: false, autoFullScreen: false);
 
   @override
   Future<void> close() async {

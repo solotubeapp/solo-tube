@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ backup and device-to-device transfer (review: Auto Backup copied the
+     device identity). Only the learner's app preferences move to a new phone
+     (FlutterSharedPreferences.xml: onboarding, settings, saved words, streak). Not
+     copied: this install's device id and key and the guest-merge token
+     (solotube_install.xml, LocalStore's InstallSecrets), Firebase Auth's signed-in
+     session, the FCM registration, caches and databases. A restored install therefore
+     registers as a new device and signs in again. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="FlutterSharedPreferences.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="FlutterSharedPreferences.xml" />
+    </device-transfer>
+</data-extraction-rules>

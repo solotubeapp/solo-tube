@@ -333,6 +333,37 @@ void main() {
       expect(find.byKey(const ValueKey('dictation-result')), findsOneWidget);
     });
 
+    testWidgets('Back with a typed, unchecked answer asks first (round 4 #13)', (tester) async {
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true);
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains here');
+      await tester.pump();
+
+      // System Back: the sheet asks; Cancel keeps the answer.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('Leave dictation?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('route:words'), findsNothing);
+      expect(find.text('trains here'), findsOneWidget);
+
+      // The close button asks too; Leave leaves.
+      await tester.tap(find.byTooltip('End dictation'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dictation-leave')));
+      await tester.pumpAndSettle();
+      expect(find.text('route:words'), findsOneWidget);
+    });
+
+    testWidgets('nothing typed, or already checked: leaves without asking', (tester) async {
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true);
+      await answer(tester, 'trains here leave on time');
+      await tester.tap(find.byTooltip('End dictation'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leave dictation?'), findsNothing);
+      expect(find.text('route:words'), findsOneWidget);
+    });
+
     testWidgets('opening with nothing left shows the limit sheet', (tester) async {
       await pumpScreen(tester, serverUsed: 5);
       expect(find.text('That’s 5 dictation sentences today. Nice work!'), findsOneWidget);

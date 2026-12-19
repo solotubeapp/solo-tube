@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup on Android 11 and older: same rule as data_extraction_rules.xml. Only
+     the learner's app preferences are backed up; the device id/key file, Firebase Auth's
+     session and FCM data are not, so a restored install is a new device. -->
+<full-backup-content>
+    <include domain="sharedpref" path="FlutterSharedPreferences.xml" />
+</full-backup-content>

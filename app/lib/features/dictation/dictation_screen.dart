@@ -142,6 +142,25 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
 
   void _close() => popOrGo(context, '/words');
 
+  /// A typed answer that hasn't been checked yet would be lost by leaving.
+  bool get _unchecked => _hasText && _result == null;
+
+  /// Back or the close button: asks first when an answer is typed but not checked.
+  Future<void> _leave() async {
+    if (_unchecked) {
+      _focus.unfocus();
+      final ok = await showConfirmSheet(
+        context: context,
+        title: 'Leave dictation?',
+        body: 'Your answer for this sentence hasn’t been checked yet and will be lost.',
+        confirmLabel: 'Leave',
+        confirmKey: const ValueKey('dictation-leave'),
+      );
+      if (!ok || !mounted) return;
+    }
+    _close();
+  }
+
   Future<void> _limitThenMaybeLeave() async {
     _focus.unfocus();
     final choice = await showDictationLimit(context, ref);
@@ -259,7 +278,15 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !_unchecked,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) unawaited(_leave());
+    },
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final p = context.pal;
     final quota = ref.watch(dictationQuotaProvider);
     final items = ref.watch(dictationItemsProvider(widget.videoId));
@@ -274,7 +301,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: _close,
+                    onPressed: _leave,
                     icon: Icon(Icons.close_rounded, color: p.text, size: 24),
                     tooltip: 'End dictation',
                   ),

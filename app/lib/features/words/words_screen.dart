@@ -296,12 +296,9 @@ class _SummaryCard extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                // "Flashcards" on a 320 pt phone, where "Review flashcards" was cut (#25).
-                child: _PillButton(
-                  label: MediaQuery.sizeOf(context).width < 360 ? 'Flashcards' : 'Review flashcards',
-                  primary: true,
-                  onTap: () => context.push('/flashcards'),
-                ),
+                // "Flashcards" where "Review flashcards" doesn't fit: a 320 pt phone (#25)
+                // or large text (round 4 #11).
+                child: _PillButton(label: 'Review flashcards', shortLabel: 'Flashcards', primary: true, onTap: () => context.push('/flashcards')),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -316,8 +313,11 @@ class _SummaryCard extends ConsumerWidget {
 }
 
 class _PillButton extends StatelessWidget {
-  const _PillButton({required this.label, required this.onTap, this.primary = false, this.icon});
+  const _PillButton({required this.label, required this.onTap, this.primary = false, this.icon, this.shortLabel});
   final String label;
+
+  /// Shown instead of [label] when that would be cut off.
+  final String? shortLabel;
   final VoidCallback onTap;
   final bool primary;
   final IconData? icon;
@@ -339,12 +339,29 @@ class _PillButton extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
-            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          ],
+        child: LayoutBuilder(
+          builder: (context, box) {
+            var text = label;
+            final short = shortLabel;
+            if (short != null) {
+              final room = box.maxWidth - (icon != null ? 26 : 0);
+              final painter = TextPainter(
+                text: TextSpan(text: label, style: DefaultTextStyle.of(context).style),
+                textScaler: MediaQuery.textScalerOf(context),
+                textDirection: Directionality.of(context),
+                maxLines: 1,
+              )..layout();
+              if (painter.width > room) text = short;
+              painter.dispose();
+            }
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
+                Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+            );
+          },
         ),
       ),
     );

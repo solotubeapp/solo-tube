@@ -153,6 +153,12 @@ class FakePush implements PushMessaging {
   Stream<Map<String, String>> get opened => opens.stream;
   @override
   Future<Map<String, String>?> initialMessage() async => initial;
+  int settingsOpened = 0;
+  @override
+  Future<bool> openSettings() async {
+    settingsOpened++;
+    return true;
+  }
 }
 
 Future<LocalStore> memoryStore([Map<String, Object> values = const {}]) async {

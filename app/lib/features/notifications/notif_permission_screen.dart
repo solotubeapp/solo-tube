@@ -36,8 +36,13 @@ class _NotifPermissionScreenState extends ConsumerState<NotifPermissionScreen> {
     if (ok) {
       HapticFeedback.mediumImpact();
     } else {
+      // The system stops asking after a refusal (twice on Android): offer its settings.
+      final push = ref.read(pushMessagingProvider);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Notifications are off. You can turn them on in your phone settings.')),
+        SnackBar(
+          content: const Text('Notifications are off. You can turn them on in your phone settings.'),
+          action: push.supported ? SnackBarAction(label: 'Settings', onPressed: push.openSettings) : null,
+        ),
       );
     }
     _close();

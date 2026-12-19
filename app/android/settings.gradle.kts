@@ -21,6 +21,9 @@ plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "9.3.1" apply false
     id("org.jetbrains.kotlin.android") version "2.4.20" apply false
+    // Firebase config from app/google-services.json; applied in app/build.gradle.kts only
+    // when that file exists (builds without it use --dart-define values).
+    id("com.google.gms.google-services") version "4.4.4" apply false
 }
 
 include(":app")

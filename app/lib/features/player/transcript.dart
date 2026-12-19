@@ -113,10 +113,19 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text('Transcript', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                // The title never breaks mid-word; the hint gives way at large text sizes
+                // (round 4 #11: "Transcri / pt" at 130% on 360 dp).
+                const Text('Transcript', maxLines: 1, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Tap a word or a line',
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, height: 1.25, color: p.muted),
+                  ),
                 ),
-                Text('Tap a word or a line', style: TextStyle(fontSize: 12, color: p.muted)),
                 const SizedBox(width: 12),
                 OutlinedButton.icon(
                   onPressed: widget.onClose,

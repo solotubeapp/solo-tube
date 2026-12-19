@@ -536,6 +536,9 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
       aspectRatio: 16 / 9,
       backgroundColor: StColors.black,
       enableFullScreenOnVerticalDrag: false,
+      // Fullscreen only from the button: tablets and foldables can run in landscape
+      // (Android 16 ignores the portrait lock there), and must not open videos fullscreen.
+      autoFullScreen: false,
       controlsBuilder: (ctx, isFullscreen) => _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
     );
     return builder(context, player);
@@ -1154,10 +1157,18 @@ class _TranscriptBar extends StatelessWidget {
               children: [
                 const Icon(Icons.subject_rounded, size: 20),
                 const SizedBox(width: 10),
-                const Expanded(
-                  child: Text('Transcript', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                // The title never breaks; the detail gives way at large text sizes (round 4 #11).
+                const Text('Transcript', maxLines: 1, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'EN + ${nativeLang.toUpperCase()} · $count lines',
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
                 ),
-                Text('EN + ${nativeLang.toUpperCase()} · $count lines', style: TextStyle(fontSize: 12, color: p.muted)),
                 const SizedBox(width: 6),
                 Icon(Icons.expand_more_rounded, color: p.muted),
               ],
