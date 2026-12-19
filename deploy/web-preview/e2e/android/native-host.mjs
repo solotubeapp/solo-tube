@@ -224,13 +224,22 @@ async function shot(name, q) {
   return r;
 }
 
+// Failures other than what YouTube's bot check on the runner explains. The app reports
+// "BLOCKED: <id>" when YouTube refused a video; after that it shows the thumbnail
+// instead of the player, so nothing is left to inspect for that id.
+function realFailures() {
+  const refusedIds = new Set(failures.map((f) => /BLOCKED: (.{11}):/.exec(f)?.[1]).filter(Boolean));
+  const followsRefusal = (f) => /could not inspect the YouTube player/.test(f) && refusedIds.has(f.slice(0, 11));
+  return failures.filter((f) => !/BLOCKED/.test(f) && !followsRefusal(f));
+}
+
 function report() {
   const lines = ['', 'CHECKPOINTS (state: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued):'];
   for (const s of summary) lines.push(`  ${s.name.padEnd(44)} ${s.plain ? 'screenshot' : `state ${String(s.st).padEnd(4)} t=${String(s.t).padEnd(7)} ad=${String(s.ad).padEnd(5)} shown=${String(s.n).padEnd(3)} visible=${s.leaks}${s.frame ? '' : '  (no frame check)'}`}`);
   if (botWall.size) lines.push('', `YOUTUBE BOT CHECK: YouTube refused playback on this runner ("Sign in to confirm you're not a bot") at ${botWall.size} checkpoints, e.g. ${[...botWall].slice(0, 3).join(', ')}. Not an app bug, but nothing that needs playback was verified.`);
   if (failures.length) {
     lines.push('', `FAILED (${failures.length}):`); for (const f of failures) lines.push(` - ${f}`);
-    const real = failures.filter((f) => !/BLOCKED/.test(f));
+    const real = realFailures();
     lines.push('', real.length ? `VERDICT: FAILED, ${real.length} failure(s) besides YouTube's bot check${botWall.size ? ' (some may follow from it: no playback, no subtitles)' : ''}` : 'VERDICT: BLOCKED: everything that could run passed, but YouTube refused playback on this runner');
   }
   else lines.push('', `PASSED: ${summary.filter((s) => !s.plain).length} player checkpoints, no YouTube UI visible over the player; every step passed.`);
@@ -250,7 +259,7 @@ const server = http.createServer((req, res) => {
       else if (u.pathname === '/check') body = JSON.stringify(await within(check(name, q), 120000, 'check'));
       else if (u.pathname === '/fail') { failures.push(`app test: ${q.msg}`); log(`TEST FAILURE: ${q.msg}`); body = 'ok'; }
       else if (u.pathname === '/log') { log(`test: ${q.msg}`); body = 'ok'; }
-      else if (u.pathname === '/summary') { body = report(); code = failures.some((f) => !/BLOCKED/.test(f)) ? 500 : 200; /* bot check alone = skipped (owner, 2026-12-19) */ console.log(body); }
+      else if (u.pathname === '/summary') { body = report(); code = realFailures().length ? 500 : 200; /* bot check alone = skipped (owner, 2026-12-19) */ console.log(body); }
       else if (u.pathname === '/ping') body = 'pong';
       else { code = 404; body = 'unknown'; }
     } catch (e) {

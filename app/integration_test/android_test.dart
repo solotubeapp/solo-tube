@@ -320,6 +320,8 @@ void main() {
 
     final summary = await _hostGet('log', {'msg': 'player states done, ${failures.length} failures'});
     debugPrint('host: $summary');
-    expect(failures, isEmpty, reason: failures.join('\n'));
+    // Owner's rule: what YouTube's bot check on the runner prevents is skipped, not failed.
+    final real = failures.where((f) => !f.contains('BLOCKED')).toList();
+    expect(real, isEmpty, reason: real.join('\n'));
   }, timeout: const Timeout(Duration(minutes: 25)));
 }
