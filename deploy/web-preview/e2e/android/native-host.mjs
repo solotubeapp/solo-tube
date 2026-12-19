@@ -155,11 +155,12 @@ async function check(name, q, { quiet = false } = {}) {
     const png = await screencap();
     fs.writeFileSync(`${OUT}/${name}.png`, png);
     if (quiet) return { name, player: false };
-    // After YouTube refused this video the app swaps the player for its thumbnail,
-    // so there is no webview left to inspect: that follows from the bot check.
+    // After YouTube refused this video the app replaces the player with its "video
+    // unavailable" page, so there is no webview left to inspect: that follows from
+    // the bot check.
     const vid = name.slice(0, 11); // YouTube ids are 11 characters (and may contain '-')
     const refused = [...botWall].some((b) => b.slice(0, 11) === vid);
-    const msg = `${refused ? 'BLOCKED (YouTube refused this video, the app replaced the player with its thumbnail): ' : ''}${name}: could not inspect the YouTube player (no debuggable WebView with a player)`;
+    const msg = `${refused ? 'BLOCKED (YouTube refused this video, the app replaced the player with its "video unavailable" page): ' : ''}${name}: could not inspect the YouTube player (no debuggable WebView with a player)`;
     failures.push(msg);
     log(msg);
     printShot(`${name}-NOPLAYER`, png);
@@ -203,7 +204,10 @@ async function check(name, q, { quiet = false } = {}) {
     if (ui && /not a bot|Sign in to confirm|content isn.t available|Video unavailable/i.test(ui.err || '')) botWall.add(name);
     summary.push({ name, st: info.st, t: info.t, n: els.length, leaks: leaks.length, frame: !!ui, ad: ui ? ui.ad : null });
     const bottom = wv.y + wv.h + 200;
-    if (!ui && !quiet) failures.push(`${name}: the YouTube frame could not be inspected`);
+    if (!ui && !quiet) {
+      const refused = [...botWall].some((b) => b.slice(0, 11) === name.slice(0, 11));
+      failures.push(`${refused ? 'BLOCKED (YouTube refused this video): ' : ''}${name}: the YouTube frame could not be inspected`);
+    }
     if (leaks.length) {
       failures.push(`${name}: YouTube UI visible over the player: ${leaks.slice(0, 8).join('; ')}`);
       fs.writeFileSync(`${OUT}/${name}-LEAK.png`, aPng);
@@ -225,11 +229,11 @@ async function shot(name, q) {
 }
 
 // Failures other than what YouTube's bot check on the runner explains. The app reports
-// "BLOCKED: <id>" when YouTube refused a video; after that it shows the thumbnail
-// instead of the player, so nothing is left to inspect for that id.
+// "BLOCKED: <id>" when YouTube refused a video; after that it shows its "video
+// unavailable" page instead of the player, so nothing is left to inspect for that id.
 function realFailures() {
   const refusedIds = new Set(failures.map((f) => /BLOCKED: (.{11}):/.exec(f)?.[1]).filter(Boolean));
-  const followsRefusal = (f) => /could not inspect the YouTube player/.test(f) && refusedIds.has(f.slice(0, 11));
+  const followsRefusal = (f) => /could not inspect the YouTube player|the YouTube frame could not be inspected/.test(f) && refusedIds.has(f.slice(0, 11));
   return failures.filter((f) => !/BLOCKED/.test(f) && !followsRefusal(f));
 }
 

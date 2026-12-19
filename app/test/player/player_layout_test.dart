@@ -425,12 +425,13 @@ void main() {
   });
 
   group('tablet (QA round 5 iPad H2, H3)', () {
-    testWidgets('landscape: the video leaves room for the subtitles, the controls and a sheet', (t) async {
+    testWidgets('landscape: the video takes the column\'s full width, no black bars beside it (Quoc 2026-12-19)', (t) async {
       final h = await pumpPlayer(t, view: const Size(1180, 820), screen: 820);
       await t.pump();
       await h.at(5);
       final video = _video(t);
-      expect(video.height, closeTo(820 - belowVideoRoom, 0.01), reason: 'as big as the room under it allows');
+      expect(video.width, AppFrame.tabletMaxWidth);
+      expect(video.height, closeTo(AppFrame.tabletMaxWidth * 9 / 16, 0.01));
       expect(video.center.dx, 590);
       expect(_band, findsOneWidget);
       expect(find.text('Transcript'), findsOneWidget);
@@ -450,26 +451,38 @@ void main() {
       expect(t.element(find.byType(YoutubePlayer)), same(player), reason: 'the same player, not reloaded');
       await t.tap(find.text('Hide'));
       await t.pumpAndSettle();
-      expect(_video(t).height, closeTo(820 - belowVideoRoom, 0.01));
+      expect(_video(t).height, closeTo(AppFrame.tabletMaxWidth * 9 / 16, 0.01));
       await closePlayer(t);
     });
 
-    testWidgets('a word sheet keeps the tapped line in view', (t) async {
+    testWidgets('sideways, the word sheet is a panel at the right and the tapped line moves clear of it (Quoc 2026-12-19)', (t) async {
       final h = await pumpPlayer(t, view: const Size(1024, 768), screen: 768);
       await t.pump();
       await h.at(5);
       await h.state(2);
-      final band = t.getRect(_band);
       await t.tapAt(_wordAt(t, _band, 'monumental'));
       await t.pumpAndSettle();
       expect(find.byType(WordSheet), findsOneWidget);
-      expect(t.widget<SheetRoom>(find.byType(SheetRoom)).maxHeight, isNotNull);
-      // The band's container reaches a little below the text; the sheet starts under it.
-      expect(t.getRect(find.byType(WordSheet)).top, greaterThanOrEqualTo(band.bottom));
+      final panel = t.getRect(find.byKey(const ValueKey('side-panel')));
+      expect(panel.right, (1024 + AppFrame.tabletMaxWidth) / 2, reason: 'at the right of the app column');
+      expect(panel.width, wordPanelWidth(AppFrame.tabletMaxWidth));
+      expect(t.getRect(_band).right, lessThanOrEqualTo(panel.left), reason: 'the tapped line is not covered');
       await closePlayer(t);
     });
 
-    testWidgets('a word sheet follows a rotation: under the line again, with the meaning in view (QA round 6 iPad M1, M2)', (t) async {
+    testWidgets('a wide computer window (taller column than wide) still opens the panel, and a short one keeps the full width', (t) async {
+      final h = await pumpPlayer(t, view: const Size(1440, 900), screen: 900);
+      await t.pump();
+      await h.at(5);
+      await h.state(2);
+      await t.tapAt(_wordAt(t, _band, 'monumental'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('side-panel')), findsOneWidget, reason: 'the window is landscape even if the 840 px column is not');
+      expect(t.getRect(_band).right, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('side-panel'))).left));
+      await closePlayer(t);
+    });
+
+    testWidgets('a word sheet follows a rotation: under the line upright, the side panel sideways (QA round 6 iPad M1, M2)', (t) async {
       final h = await pumpPlayer(t, view: const Size(820, 1180), screen: 820);
       await t.pump();
       await h.at(5);
@@ -477,24 +490,23 @@ void main() {
       await t.tapAt(_wordAt(t, _band, 'monumental'));
       await t.pumpAndSettle();
       final sheet = t.state(find.byType(WordSheet));
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
       expect(t.getRect(find.byType(WordSheet)).top, greaterThanOrEqualTo(t.getRect(_band).bottom));
       // Tall portrait sheet: the designed order (voice chips before the meaning).
       expect(t.getRect(find.byKey(const ValueKey('word-meaning'))).top, greaterThan(t.getRect(find.text('Slow')).top));
 
       t.view.physicalSize = const Size(1180, 820);
       await t.pumpAndSettle();
-      expect(t.state(find.byType(WordSheet)), same(sheet), reason: 'the same sheet, resized');
-      final band = t.getRect(_band);
-      final top = t.getRect(find.byType(WordSheet)).top;
-      expect(top, greaterThanOrEqualTo(band.bottom), reason: 'the tapped line is not covered after the rotation');
-      // Short landscape sheet: the meaning right under the word, in view.
-      final meaning = t.getRect(find.byKey(const ValueKey('word-meaning')));
-      expect(meaning.top, lessThan(t.getRect(find.text('Slow')).top));
-      expect(meaning.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('save-word-button'))).top));
+      expect(t.state(find.byType(WordSheet)), same(sheet), reason: 'the same sheet, now the panel');
+      final panel = t.getRect(find.byKey(const ValueKey('side-panel')));
+      expect(panel.right, (1180 + AppFrame.tabletMaxWidth) / 2);
+      expect(t.getRect(_band).right, lessThanOrEqualTo(panel.left), reason: 'the tapped line is not covered after the rotation');
+      expect(_video(t).width, AppFrame.tabletMaxWidth, reason: 'the video keeps the full width');
 
       t.view.physicalSize = const Size(820, 1180);
       await t.pumpAndSettle();
       expect(t.state(find.byType(WordSheet)), same(sheet));
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
       expect(t.getRect(find.byType(WordSheet)).top, greaterThanOrEqualTo(t.getRect(_band).bottom));
       await closePlayer(t);
     });
@@ -515,6 +527,8 @@ void main() {
     expect(videoHeightFor(840, 800, immersive: false), 800 - belowVideoRoom, reason: 'a wide window: as big as the room under it allows');
     expect(videoHeightFor(837, 840, immersive: false), 837 * 9 / 16, reason: 'a laptop window: full width, no side bars (Quoc 2026-12-19)');
     expect(videoHeightFor(840, 600, immersive: false), 600 * maxVideoShare, reason: 'a short window keeps the floor share');
+    expect(videoHeightFor(840, 700, immersive: false, below: belowVideoRoomBeside), 840 * 9 / 16, reason: 'word panel beside: full width');
+    expect(videoHeightFor(840, 600, immersive: false, below: belowVideoRoomBeside), 840 * 9 / 16, reason: 'a 1280x600 window: full width too');
     expect(videoHeightFor(1180, 820, immersive: false, share: transcriptVideoShare), 820 * transcriptVideoShare);
     expect(videoHeightFor(844, 390, immersive: true), 390);
     expect(videoHeightFor(390, 844, immersive: true), 390 * 9 / 16);

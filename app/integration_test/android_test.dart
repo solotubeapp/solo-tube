@@ -17,6 +17,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
@@ -25,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+import 'package:solo_tube/features/player/video_unavailable.dart';
 import 'package:solo_tube/main.dart' as app;
 
 import 'screens_test.dart' as walkthrough;
@@ -104,10 +106,22 @@ void main() {
       _hostGet('fail', {'msg': msg});
     }
 
-    // A video YouTube refused is shown as its thumbnail instead of the player.
+    // YouTube refusing playback (its bot check on CI runners): the frame says so at
+    // some checkpoint (the app may replace the player a moment later), or the app
+    // shows its "video unavailable" page instead of the player, or its "can't play"
+    // line under the video.
+    final botCheck = RegExp(r"not a bot|Sign in to confirm|content isn.t available|Video unavailable");
+    var sawBotCheck = false;
+    bool appShowsRefusal() =>
+        find.byType(VideoUnavailableView).evaluate().isNotEmpty ||
+        find.textContaining("can't play this video right now").evaluate().isNotEmpty;
+
+    // With the player gone (the app's "video unavailable" page) the black box where it was.
     Rect playerRect() {
       final f = find.byType(YoutubePlayer);
-      return t.getRect(f.evaluate().isNotEmpty ? f.first : find.byType(AspectRatio).first);
+      if (f.evaluate().isNotEmpty) return t.getRect(f.first);
+      final w = t.view.physicalSize.width / t.view.devicePixelRatio;
+      return Rect.fromLTWH(0, t.view.padding.top / t.view.devicePixelRatio, w, w * 9 / 16);
     }
 
     // One YouTube-UI checkpoint. Returns the host's answer (state, time, leaks).
@@ -129,6 +143,7 @@ void main() {
         return const {};
       }
       final m = jsonDecode(body) as Map<String, dynamic>;
+      if (botCheck.hasMatch('${m['err'] ?? ''}')) sawBotCheck = true;
       final leaks = (m['leaks'] as List?) ?? const [];
       if (leaks.isNotEmpty) failures.add('$name: YouTube UI visible: ${leaks.join('; ')}');
       return m;
@@ -151,8 +166,13 @@ void main() {
       return (m['t'] as num?)?.toDouble();
     }
 
+    // A button by its label, or by its tooltip (an IconButton's 'Back'); one that a
+    // tap reaches first (a covered copy may also be in the tree).
     Future<void> tapLabel(String label) async {
-      final f = find.bySemanticsLabel(label);
+      var f = find.bySemanticsLabel(label).hitTestable();
+      if (f.evaluate().isEmpty) f = find.byTooltip(label).hitTestable();
+      if (f.evaluate().isEmpty) f = find.bySemanticsLabel(label);
+      if (f.evaluate().isEmpty) f = find.byTooltip(label);
       if (f.evaluate().isEmpty) throw StateError('no "$label" on screen');
       await t.tap(f.first, warnIfMissed: false);
     }
@@ -162,7 +182,8 @@ void main() {
     Future<void> showControls(String button) async {
       final r = playerRect();
       for (var i = 0; i < 3; i++) {
-        final f = find.bySemanticsLabel(button);
+        // Hidden controls may also sit under the layer that takes taps on the video.
+        final f = find.bySemanticsLabel(button).hitTestable();
         if (f.evaluate().isNotEmpty) {
           final op = t.widgetList<AnimatedOpacity>(find.ancestor(of: f.first, matching: find.byType(AnimatedOpacity)));
           if (op.isEmpty || op.first.opacity > 0.5) return;
@@ -188,9 +209,8 @@ void main() {
       try {
         await body();
       } catch (e) {
-        final cantPlay = find.textContaining("can't play this video right now").evaluate().isNotEmpty;
         fail(
-          blocked && cantPlay
+          blocked && appShowsRefusal()
               ? 'BLOCKED (follows from YouTube\'s bot check: the app shows "YouTube can\'t play this video right now" instead of subtitles and controls): $name: $e'
               : '$name: $e',
         );
@@ -208,6 +228,7 @@ void main() {
     for (final id in _videos.split(',')) {
       videoId = id;
       var blocked = false; // YouTube's bot check on this machine: nothing can play
+      sawBotCheck = false;
       await step('$id open', () async {
         final ctx = t.element(find.byType(Scaffold).last);
         GoRouter.of(ctx).push('/watch/$id');
@@ -224,12 +245,10 @@ void main() {
           m = await check('$id-02-start-wait${i + 1}');
         }
         if (m['state'] != 1) {
-          // The app swaps a refused video for its thumbnail, so YouTube's own message
-          // may be gone by now: the app's can't-play line says the same.
-          blocked =
-              RegExp(r"not a bot|Sign in to confirm|content isn.t available|Video unavailable")
-                  .hasMatch('${m['err'] ?? ''}') ||
-              find.textContaining("can't play this video right now").evaluate().isNotEmpty;
+          // The app replaces a refused video with its "video unavailable" page, so
+          // YouTube's own message may be gone by the last checkpoint: any checkpoint
+          // that saw it counts, and so does the app's own page or line.
+          blocked = sawBotCheck || appShowsRefusal();
           fail(
             blocked
                 ? 'BLOCKED: $id: YouTube refused playback on this runner ("Sign in to confirm you\'re not a bot"); play, pause, seek, next/previous sentence and loop could not be tested'
@@ -302,6 +321,10 @@ void main() {
         });
       }
       await step('$id fullscreen${blocked ? ' (while YouTube refused playback)' : ''}', () async {
+        if (blocked && find.byType(VideoUnavailableView).evaluate().isNotEmpty) {
+          fail('BLOCKED: $id: fullscreen skipped, the app shows its "video unavailable" page (YouTube refused playback)');
+          return;
+        }
         await showControls('Fullscreen');
         await tapLabel('Fullscreen');
         await at('$id-14-fullscreen', [1500, 4000, 8000]);
@@ -314,8 +337,24 @@ void main() {
         await check('$id-16-after-fullscreen');
       }, blocked: blocked);
       await step('$id back', () async {
-        await tapLabel('Back');
+        final f = find.byType(YoutubePlayer);
+        final st = f.evaluate().isEmpty ? null : t.widget<YoutubePlayer>(f.first).controller.value.playerState;
+        if (st == PlayerState.unknown || st == PlayerState.unStarted) {
+          // YouTube's loading cover (the plugin's, drawn above the screen) hides the
+          // player's controls and their Back while the video isn't cued: the way back
+          // is the system Back.
+          await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'flutter/navigation',
+            const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute')),
+            (_) {},
+          );
+        } else {
+          await tapLabel('Back');
+        }
         await wait(2500);
+        if (find.byType(YoutubePlayer).evaluate().isNotEmpty || find.byType(VideoUnavailableView).evaluate().isNotEmpty) {
+          throw StateError('Back did not leave the player');
+        }
       });
     }
 

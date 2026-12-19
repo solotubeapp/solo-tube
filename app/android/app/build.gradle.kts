@@ -33,6 +33,15 @@ fun keystoreProperty(name: String): String =
 
 android {
     namespace = "com.solotube.solo_tube"
+
+    // The lint that runs inside every release build (lintVitalAnalyzeRelease) crashes
+    // in this AGP/Kotlin toolchain ("bug in lint": the K2 analysis of Gradle Kotlin
+    // scripts and plugin sources), which fails every release build. It is turned off
+    // for release builds only; the code itself is checked by flutter analyze and the
+    // tests, and full lint can still be run by hand (./gradlew :app:lintDebug).
+    lint {
+        checkReleaseBuilds = false
+    }
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

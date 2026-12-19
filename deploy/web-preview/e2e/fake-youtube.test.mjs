@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-import { AD_VIDEO_ID, catalogDurations, fakeApi, installFakeYoutube, parseAd } from './fake-youtube.mjs';
+import { AD_VIDEO_ID, catalogDurations, fakeApi, installFakeYoutube, parseAd, parseRefuse } from './fake-youtube.mjs';
 
 /// Runs the API in a fresh page: returns the page and a clock to move forward.
 function page(options, { readyDelay } = {}) {
@@ -53,6 +53,7 @@ function player(p) {
       onReady: () => events.push('ready'),
       onStateChange: (e) => events.push(e.data),
       onPlaybackRateChange: (e) => events.push(`rate ${e.data}`),
+      onError: (e) => events.push(`error ${e.data}`),
     },
   });
   return { yt, events };
@@ -120,6 +121,30 @@ test('an unknown length never ends the video', () => {
   yt.seekTo(4000);
   p.tick(200);
   assert.equal(yt.getCurrentTime() >= 4000, true);
+});
+
+test('refuse: the video cues, but playing it fires the error and nothing plays', () => {
+  const p = page({ durations, refuse: 150 });
+  const { yt, events } = player(p);
+  p.tick(40);
+  yt.cueVideoById('FbSNfj2S6Pw');
+  assert.equal(yt.getPlayerState(), 5);
+  yt.playVideo();
+  p.tick(1000);
+  assert.equal(yt.getPlayerState(), 5);
+  assert.equal(yt.getCurrentTime(), 0);
+  yt.loadVideoById('XBk9KywTIgk');
+  p.tick(1000);
+  assert.equal(yt.getCurrentTime(), 0);
+  assert.deepEqual(events, ['ready', 5, 'error 150', -1, 'error 150']);
+});
+
+test('parseRefuse', () => {
+  assert.equal(parseRefuse(undefined), null);
+  assert.equal(parseRefuse(''), null);
+  assert.equal(parseRefuse('0'), null);
+  assert.equal(parseRefuse('150'), 150);
+  assert.throws(() => parseRefuse('bot'), /E2E_FAKE_REFUSE/);
 });
 
 test('no ad unless asked for', () => {

@@ -1,0 +1,56 @@
+# Desktop Firefox, WebKit (Safari's engine) and Chromium against a deployed web
+# preview: the watch page and Clips at laptop and desktop window sizes. Screenshots go to a
+# prerelease (ui-desktop-<run>) so they can be reviewed from anywhere; the measurements are
+# the DESKTOP_FRAME lines of each job's log. macOS runners: Flutter needs a GPU in WebKit.
+name: desktop-browsers
+on:
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: Only these pages (watch,watch2x1,clips); empty = all
+        default: ''
+      url:
+        description: Deployed preview to check
+        default: https://solotube-preview--hideui-108cu5xv.web.app
+  push:
+    branches: [claude/project-thread-phh41g]
+    paths: [".github/workflows/desktop-browsers.yml", "deploy/web-preview/e2e/desktop-frame.mjs", "deploy/web-preview/e2e/fake-youtube.mjs"]
+permissions:
+  contents: write
+concurrency: {group: "desktop-browsers-${{ github.ref_name }}", cancel-in-progress: true}
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [safari]
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Tools
+        working-directory: deploy/web-preview/e2e
+        timeout-minutes: 10
+        run: |
+          if [ "${{ matrix.engine }}" = safari ]; then
+            sudo safaridriver --enable
+            npm i --no-save --no-audit --no-fund selenium-webdriver@4
+          else
+            npm install --no-audit --no-fund
+            npx playwright install ${{ matrix.engine }}
+          fi
+      - name: Check
+        working-directory: deploy/web-preview/e2e
+        timeout-minutes: 35
+        env: {E2E_PAGES: "${{ inputs.pages }}"}
+        run: node desktop-frame.mjs "${{ inputs.url || 'https://solotube-preview--hideui-108cu5xv.web.app' }}" "${{ github.workspace }}/shots" ${{ matrix.engine }}
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots/*.png >/dev/null 2>&1 || exit 0
+          tag="ui-desktop-${{ github.run_id }}-${{ matrix.engine }}"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Desktop ${{ matrix.engine }} screenshots ${{ github.run_id }}" --notes "Branch ${{ github.ref_name }}"
