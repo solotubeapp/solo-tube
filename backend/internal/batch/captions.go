@@ -91,6 +91,7 @@ var (
 // cleanCaption drops sound tags ([Music], (laughs), ♪), speaker marks (>>, "- ") and
 // line breaks from one caption event.
 func cleanCaption(s string) string {
+	s = strings.ReplaceAll(s, "\ufeff", "") // some files start with a byte order mark
 	s = reCapTag.ReplaceAllString(s, " ")
 	s = reCapSpeaker.ReplaceAllString(s, "$1")
 	s = strings.ReplaceAll(s, "\n", " ")
