@@ -227,7 +227,7 @@ describe('Words (desktop)', () => {
 
 describe('Words (phone)', () => {
   it('lists words in rows, with an icon to add', async () => {
-    const m = mockMedia((q) => q === '(max-width: 699px)');
+    const m = mockMedia((q) => q.includes('(max-width: 699px)'));
     seed([w('tiny'), w('drive', { videoId: '' })]);
     const { container } = await mount();
     expect(screen.getByText('2 words due')).toBeInTheDocument();

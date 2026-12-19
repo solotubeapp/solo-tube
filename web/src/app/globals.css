@@ -318,6 +318,23 @@
       display: none !important;
     }
   }
+  /* Touch screens: every small control gets a 44 × 44 px hit area (a centred ::before),
+     without changing how it looks. Controls positioned by their CSS module keep their own
+     position (the modules win over this layer). */
+  @media (pointer: coarse) {
+    :where(.ibtn, .aud, .lb, .hit, [role='tab']) {
+      position: relative;
+    }
+    :where(.ibtn, .aud, .lb, .hit, [role='tab'])::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
   /* "Click" with a mouse, "Tap" on touch screens. */
   .pt-touch {
     display: none !important;
@@ -346,10 +363,9 @@
     flex: none;
   }
   .menuList {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
+    position: fixed;
     z-index: 40;
+    max-width: calc(100vw - 16px);
     min-width: 200px;
     padding: 6px;
     border-radius: 14px;

@@ -44,6 +44,7 @@ export function Words({
   saved,
   active,
   onWord,
+  focusable = false,
 }: {
   line: string;
   cue: number;
@@ -51,6 +52,8 @@ export function Words({
   saved: ReadonlySet<string>;
   active: WordHit | null;
   onWord?: (hit: WordHit, el: HTMLElement) => void;
+  /** Words in the captions on the video are Tab stops (Enter or Space looks one up). */
+  focusable?: boolean;
 }) {
   const tokens = tokenize(curly(line));
   return (
@@ -66,9 +69,15 @@ export function Words({
             <span
               className={cls}
               role="button"
-              tabIndex={-1}
+              tabIndex={focusable ? 0 : -1}
               data-word={tk.word}
               onClick={(e) => {
+                e.stopPropagation();
+                onWord({ cue, token: i }, e.currentTarget);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
                 e.stopPropagation();
                 onWord({ cue, token: i }, e.currentTarget);
               }}
@@ -376,7 +385,7 @@ export function Player({
           {showEn && (
             <div className={w.en}>
               <span className={w.ln}>
-                <Words line={cue.en} cue={index} dict={dict} saved={saved} active={hit} onWord={onWord} />
+                <Words line={cue.en} cue={index} dict={dict} saved={saved} active={hit} onWord={onWord} focusable />
               </span>
             </div>
           )}

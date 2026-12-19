@@ -130,6 +130,19 @@ describe('Watch page (desktop)', () => {
     expect(yt().calls.at(-1)).toBe('pause');
   });
 
+  it('looks up a caption word from the keyboard (Tab, then Enter or Space)', async () => {
+    const { container } = await mount();
+    await startPlaying();
+    const tiny = within(container.querySelector('.caps')!).getByText('tiny');
+    expect(tiny).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(tiny, { key: 'a' });
+    expect(screen.queryByRole('dialog', { name: 'Word: tiny' })).not.toBeInTheDocument();
+    fireEvent.keyDown(tiny, { key: 'Enter' });
+    expect(screen.getByRole('dialog', { name: 'Word: tiny' })).toBeInTheDocument();
+    fireEvent.keyDown(within(container.querySelector('.caps')!).getByText('tiny'), { key: ' ' });
+    expect(screen.getByRole('dialog', { name: 'Word: tiny' })).toBeInTheDocument();
+  });
+
   it('looks up a word: pauses, shows the card, saves, explains, and resumes on close', async () => {
     const { container } = await mount();
     await startPlaying();
@@ -218,9 +231,9 @@ describe('Watch page (desktop)', () => {
     expect(card).toHaveTextContent(`New lookups at midnight · in ${left.h} h ${left.m} min`);
     expect(card).not.toHaveTextContent('nghĩa tiny');
     expect(within(card).getByRole('link', { name: /Notify me/ })).toHaveAttribute('href', 'https://solotube-landing.web.app/#pricing');
-    // Saving is still allowed, but the list is full.
-    fireEvent.click(within(card).getByRole('button', { name: 'Save word' }));
-    expect(learnerStore().get().words).toHaveLength(FREE.savedWords);
+    // The list is full too: Manage words instead of a Save that can't work.
+    expect(within(card).queryByRole('button', { name: 'Save word' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Manage words' })).toHaveAttribute('href', '/words');
     await press('Escape');
     // A word looked up earlier today opens normally ("again"), but the list is full.
     learnerStore().update((s) => ({ ...s, lookups: { day, lemmas: [...lemmas.slice(1), 'drive'] } }));
@@ -335,6 +348,22 @@ describe('Watch page (desktop)', () => {
     expect(list.querySelectorAll('.tline')).toHaveLength(4);
     expect(list.querySelector('.cur')).toHaveTextContent('so tiny');
     expect(scrollTo).toHaveBeenCalled();
+    // One Tab stop (the current line); ↑ ↓ move between lines, leaving resets it.
+    const stamps = () => [...list.querySelectorAll<HTMLElement>('.ts')];
+    expect(stamps().map((b) => b.tabIndex)).toEqual([-1, 0, -1, -1]);
+    fireEvent.keyDown(stamps()[1]!, { key: 'ArrowDown' });
+    expect(stamps()[2]).toHaveFocus();
+    expect(stamps().map((b) => b.tabIndex)).toEqual([-1, -1, 0, -1]);
+    fireEvent.keyDown(stamps()[2]!, { key: 'ArrowUp' });
+    fireEvent.keyDown(stamps()[1]!, { key: 'ArrowUp' });
+    fireEvent.keyDown(stamps()[0]!, { key: 'ArrowUp' });
+    expect(stamps()[0]).toHaveFocus();
+    fireEvent.keyDown(stamps()[0]!, { key: 'x' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.blur(stamps()[0]!, { relatedTarget: stamps()[2] });
+    expect(stamps()[0]!.tabIndex).toBe(0);
+    fireEvent.blur(stamps()[0]!, { relatedTarget: document.body });
+    expect(stamps().map((b) => b.tabIndex)).toEqual([-1, 0, -1, -1]);
     fireEvent.click(screen.getByText('0:05'));
     expect(yt().calls.at(-1)).toBe('seek:5');
     fireEvent.click(list.querySelectorAll('.tline')[3]!);
@@ -515,7 +544,7 @@ describe('Watch page (desktop)', () => {
 
 describe('Watch page (phone and tablet)', () => {
   it('uses tabs, a bottom-sheet word card and touch controls on phones', async () => {
-    const m = mockMedia((q) => q === '(max-width: 699px)' || q.includes('hover: none'));
+    const m = mockMedia((q) => q.includes('(max-width: 699px)') || q.includes('hover: none'));
     const { container } = await mount();
     await startPlaying();
     // Touch: a tap shows the controls first, the next tap pauses.
@@ -525,6 +554,11 @@ describe('Watch page (phone and tablet)', () => {
     expect(yt().calls.at(-1)).not.toBe('pause');
     fireEvent.pointerUp(container.querySelector('.tap')!, { pointerType: 'touch' });
     expect(yt().calls.at(-1)).toBe('pause');
+    // Save and Share the video from the channel row.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: 'Saved' })).toHaveAttribute('aria-pressed', 'true');
+    expect(learnerStore().get().savedVideos).toContain(V1.id);
+    expect(screen.getByRole('button', { name: 'Share' })).toBeInTheDocument();
     // Tabs.
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual(['Up next', 'Transcript', 'Words', 'About']);
@@ -598,7 +632,7 @@ describe('Watch page edge cases', () => {
   });
 
   it('works before the dictionary arrives, and with an empty or odd vocabulary', async () => {
-    const m = mockMedia((q) => q === '(max-width: 699px)');
+    const m = mockMedia((q) => q.includes('(max-width: 699px)'));
     vi.stubGlobal(
       'fetch',
       vi.fn(() => new Promise(() => {})),
@@ -812,7 +846,7 @@ describe('Watch page edge cases', () => {
   });
 
   it('disables the transcript and words tabs on phones when there are no subtitles', async () => {
-    const m = mockMedia((q) => q === '(max-width: 699px)');
+    const m = mockMedia((q) => q.includes('(max-width: 699px)'));
     await mount({ cues: [] });
     expect(screen.getByRole('tab', { name: 'Transcript' })).toBeDisabled();
     expect(screen.getByRole('tab', { name: 'Words' })).toBeDisabled();
@@ -820,7 +854,7 @@ describe('Watch page edge cases', () => {
   });
 
   it('keeps the current line in view under the sticky player on phones', async () => {
-    const m = mockMedia((q) => q === '(max-width: 699px)');
+    const m = mockMedia((q) => q.includes('(max-width: 699px)'));
     const scrollBy = vi.fn();
     vi.stubGlobal('scrollBy', scrollBy);
     const lines = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(0, 300, 390, 40));

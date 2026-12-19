@@ -23,7 +23,7 @@ import { LearnControls } from '@/components/watch/LearnControls';
 import { fullscreenOk, Player, toggleFullscreen, Words } from '@/components/watch/Player';
 import { ShortcutsDialog } from '@/components/watch/ShortcutsDialog';
 import { usePlayer } from '@/components/watch/use-player';
-import { useWordLookup } from '@/components/watch/use-word-lookup';
+import { SHEET_MEDIA, useWordLookup } from '@/components/watch/use-word-lookup';
 import { keyAction, shortGloss } from '@/components/watch/watch-logic';
 import w from '@/components/watch/Watch.module.css';
 import { chipFrom, clipChipKey, clipChips, clipCues, clipKey, clipQueue, clipWords, cueWith, neighbours, videoOf, type ClipChip } from './clips-logic';
@@ -91,10 +91,16 @@ export function ClipsView({ library, initial }: { library: Library; initial: { c
       if (ch.kind === 'channel') q.set('channel', ch.id);
       else if (ch.kind !== 'forYou') q.set('chip', clipChipKey(ch));
       const qs = q.toString();
-      window.history.replaceState(window.history.state, '', `${href(`/clips/${c.id}`)}${qs ? `?${qs}` : ''}`);
+      // A new history entry per clip, so Back returns to the clip before.
+      window.history.pushState(window.history.state, '', `${href(`/clips/${c.id}`)}${qs ? `?${qs}` : ''}`);
     },
     [chip, href],
   );
+  useEffect(() => {
+    const onPop = () => setCurrentId(/\/clips\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const pickChip = (c: ClipChip) => {
     setPicked(c);
     const first = clipQueue(library, c, { level, follows })[0];
@@ -265,7 +271,8 @@ function ClipPane({
     session?.setAutoPause(settings.autoPause);
   }, [session, settings.autoPause]);
 
-  const word = useWordLookup({ videoId: clip.videoId, cues, dict, session, box, phone });
+  const sheet = useMedia(SHEET_MEDIA);
+  const word = useWordLookup({ videoId: clip.videoId, cues, dict, session, box, phone: sheet });
   const noSubs = cues.length === 0;
   const off = snap.unavailable || player.failed;
 
@@ -490,7 +497,7 @@ function ClipPane({
       {allCues === null && <div className="sk" style={{ height: 120, margin: 16 }} />}
       {cues.map((c, i) => (
         <div key={c.i} className={`${k.line} ${i === snap.index ? k.cur : i < snap.index ? k.past : ''}`} data-cue={i}>
-          <button type="button" className={k.ts} onClick={() => session?.playSentence(i)} aria-label={t.clips.playLine(clock(c.s - clip.start))}>
+          <button type="button" className={`hit ${k.ts}`} onClick={() => session?.playSentence(i)} aria-label={t.clips.playLine(clock(c.s - clip.start))}>
             {clock(c.s - clip.start)}
           </button>
           <div className="grow">

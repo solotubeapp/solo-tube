@@ -144,6 +144,7 @@ export function useWordLookup({
           captionsTop: caps ? caps.top : pl.bottom - 76,
           viewport: document.documentElement.clientWidth,
           card: { width: c.offsetWidth, height: c.offsetHeight },
+          band: { top: headerBottom() + 8, bottom: window.innerHeight - 12 },
         }),
       );
     };
@@ -214,6 +215,9 @@ export function useWordLookup({
   };
 }
 
+/** Where the word card is a bottom sheet: phones, and phones turned sideways (short touch screens). */
+export const SHEET_MEDIA = '(max-width: 699px), (max-height: 500px) and (pointer: coarse)';
+
 /** The word card's frame: a bottom sheet on phones, a positioned popover elsewhere. */
 function CardHost({
   phone,
@@ -258,4 +262,9 @@ function CardHost({
       <WordCard variant="pop" {...props} />
     </div>
   );
+}
+
+/** Bottom of the sticky top bar (the word card never goes under it). */
+function headerBottom(): number {
+  return Math.max(0, document.querySelector('header')!.getBoundingClientRect().bottom);
 }

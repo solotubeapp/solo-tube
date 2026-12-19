@@ -1,7 +1,7 @@
 'use client';
 
 import { Icon } from '@solotube/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/i18n';
 import type { Cue } from '@/lib/catalog/types';
 import { stamp } from '@/lib/player/rules';
@@ -54,6 +54,18 @@ export function Transcript({
   const t = useT();
   const list = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
+  // One Tab stop for the whole list (the current line); ↑ ↓ move between lines.
+  const [focusI, setFocusI] = useState<number | null>(null);
+  const tabbable = focusI ?? index;
+  const onListKey = (e: KeyboardEvent) => {
+    const at = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
+    if (!at || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const n = Math.max(0, Math.min(cues.length - 1, Number(at.dataset.i) + (e.key === 'ArrowDown' ? 1 : -1)));
+    setFocusI(n);
+    list.current!.querySelector<HTMLElement>(`[data-i="${n}"] button`)!.focus();
+  };
   const auto = useRef(0);
 
   useEffect(() => {
@@ -107,12 +119,26 @@ export function Transcript({
           = {t.watch.savedLegend}
         </span>
       </div>
-      <div ref={list} className={w.trList} onScroll={phone ? undefined : onScroll} onWheel={() => setAway(true)} onTouchMove={() => setAway(true)}>
+      <div
+        ref={list}
+        className={w.trList}
+        onScroll={phone ? undefined : onScroll}
+        onWheel={() => setAway(true)}
+        onTouchMove={() => setAway(true)}
+        onKeyDown={onListKey}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocusI(null)}
+      >
         {cues.map((c, i) => {
           const cls = i < index ? w.past : i === index ? w.cur : '';
           return (
             <div key={c.i} data-i={i} className={`${w.tline} ${cls}`} aria-current={i === index || undefined} onClick={() => onLine(i)}>
-              <button type="button" className={w.ts} aria-label={t.watch.playFrom(stamp(c.s))} onClick={(e) => (e.stopPropagation(), onLine(i))}>
+              <button
+                type="button"
+                className={w.ts}
+                tabIndex={i === tabbable ? 0 : -1}
+                aria-label={t.watch.playFrom(stamp(c.s))}
+                onClick={(e) => (e.stopPropagation(), onLine(i))}
+              >
                 {stamp(c.s)}
               </button>
               <div className="grow">

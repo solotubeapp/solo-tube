@@ -28,7 +28,7 @@ import { Transcript as TranscriptPanel } from './Transcript';
 import { usePlayer } from './use-player';
 import { keyAction, levelBars, newWordsFor, nextVideo, shortGloss, upNext, type UpNextFilter } from './watch-logic';
 import { fetchJson } from '@/lib/data/client';
-import { useWordLookup } from './use-word-lookup';
+import { SHEET_MEDIA, useWordLookup } from './use-word-lookup';
 import w from './Watch.module.css';
 
 const Transcript = memo(TranscriptPanel);
@@ -219,7 +219,8 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
 
   // ---------- words ----------
 
-  const word = useWordLookup({ videoId: video.id, cues, dict, session, box, phone });
+  const sheet = useMedia(SHEET_MEDIA);
+  const word = useWordLookup({ videoId: video.id, cues, dict, session, box, phone: sheet });
 
   const saveVocab = useCallback(
     (lemma: string) => {
@@ -403,6 +404,14 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     </button>
   );
 
+  const toggleSaved = () => {
+    update((s) => toggleIn(s, 'savedVideos', video.id));
+    toast({
+      text: videoSaved ? t.watch.videoRemoved : t.watch.videoSaved,
+      icon: 'bookmark',
+    });
+  };
+
   const channelRow = (
     <div className={w.chrow} style={phone ? { padding: '12px 16px', marginTop: 0 } : undefined}>
       <Link href={href(`/channel/${video.channel.id}`)} aria-label={video.channel.title}>
@@ -415,6 +424,23 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
         <div className="cap">{t.watch.channelStats(channel?.videoIds.length ?? 1, channel?.clipCount ?? 0)}</div>
       </div>
       {followBtn}
+      {phone && (
+        <>
+          <button
+            type="button"
+            className="ibtn"
+            aria-pressed={videoSaved}
+            aria-label={videoSaved ? t.watch.savedVideo : t.watch.saveVideo}
+            title={videoSaved ? t.watch.savedVideo : t.watch.saveVideo}
+            onClick={toggleSaved}
+          >
+            <Icon name={videoSaved ? 'bookmarkFill' : 'bookmark'} size={22} />
+          </button>
+          <button type="button" className="ibtn" aria-label={t.common.share} title={t.common.share} onClick={share} style={{ marginLeft: -8 }}>
+            <Icon name="share" size={22} />
+          </button>
+        </>
+      )}
       {!phone && (
         <div className={w.actions}>
           {!noSubs && (
@@ -429,13 +455,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
             className="btn tonal"
             aria-pressed={videoSaved}
             aria-label={videoSaved ? t.watch.savedVideo : t.watch.saveVideo}
-            onClick={() => {
-              update((s) => toggleIn(s, 'savedVideos', video.id));
-              toast({
-                text: videoSaved ? t.watch.videoRemoved : t.watch.videoSaved,
-                icon: 'bookmark',
-              });
-            }}
+            onClick={toggleSaved}
           >
             <Icon name={videoSaved ? 'bookmarkFill' : 'bookmark'} size={17} />
             <span className={w.actLbl}>{videoSaved ? t.watch.savedVideo : t.watch.saveVideo}</span>

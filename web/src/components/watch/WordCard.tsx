@@ -223,10 +223,16 @@ export function WordCard(p: WordCardProps) {
           {t.word.limitBody}
         </div>
         <div className="row" style={{ gap: 8, marginTop: 16 }}>
-          {saveBtn}
+          {p.full && !p.saved ? (
+            <Link href={href('/words')} className="btn primary grow">
+              {t.word.manage}
+            </Link>
+          ) : (
+            saveBtn
+          )}
           <a href={notify} className={`btn tonal grow ${w.popTonal}`} target="_blank" rel="noopener">
             <Icon name="mail" size={17} />
-            {t.common.notifyMe}
+            {t.common.notifyAtLaunch}
           </a>
         </div>
       </div>
@@ -301,7 +307,7 @@ export function WordCard(p: WordCardProps) {
             </Link>
             <a href={notify} className={`btn tonal grow ${w.popTonal}`} target="_blank" rel="noopener">
               <Icon name="mail" size={16} />
-              {t.common.notifyMe}
+              {t.common.notifyAtLaunch}
             </a>
           </div>
         </>
@@ -322,7 +328,7 @@ export function WordCard(p: WordCardProps) {
       )}
       <div className={w.foot}>
         {p.also ? (
-          <button type="button" className={w.linkBtn} onClick={() => p.onAlso(p.also!.index)}>
+          <button type="button" className={`hit ${w.linkBtn}`} onClick={() => p.onAlso(p.also!.index)}>
             {t.word.alsoAt(stamp(p.also.at))}
           </button>
         ) : (

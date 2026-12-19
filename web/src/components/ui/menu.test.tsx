@@ -59,4 +59,27 @@ describe('MenuChip', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pick b' }));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('sits under the chip inside the screen, and closes on scroll or resize', () => {
+    render(<Probe />);
+    const chip = screen.getByRole('button', { name: 'Pick a' });
+    vi.spyOn(chip, 'getBoundingClientRect').mockReturnValue({ left: 380, bottom: 100 } as DOMRect);
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+    const vw = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(412);
+    fireEvent.click(chip);
+    expect(screen.getByRole('menu')).toHaveStyle({ top: '106px', left: '204px' });
+    // Scrolling inside the list keeps it; any other scroll closes it.
+    fireEvent.scroll(screen.getByRole('menu'));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    fireEvent.scroll(window);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    fireEvent.click(chip);
+    fireEvent(window, new Event('resize'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    width.mockReturnValue(500);
+    fireEvent.click(chip);
+    expect(screen.getByRole('menu')).toHaveStyle({ left: '8px' });
+    width.mockRestore();
+    vw.mockRestore();
+  });
 });

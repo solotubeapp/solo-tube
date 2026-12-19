@@ -1128,3 +1128,23 @@
   min-height: 52px;
   border-bottom: 1px solid var(--line);
 }
+
+/* Phones turned sideways: the whole video fits under the top bar (YouTube letterboxes it). */
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .player {
+    max-height: calc(100dvh - 72px);
+  }
+  /* The word card is a side sheet on the right, so the video and its captions stay in view. */
+  .wsheet {
+    top: 0;
+    left: auto;
+    width: min(400px, 48vw);
+    max-height: none;
+    border-radius: 20px 0 0 20px;
+    padding-top: 12px;
+  }
+  .wsheet :global(.grab),
+  .sheetScrim {
+    display: none;
+  }
+}

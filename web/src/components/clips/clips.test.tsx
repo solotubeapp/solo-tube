@@ -122,6 +122,15 @@ describe('Clips (desktop)', () => {
     fireEvent.click(screen.getByText('Hard clip').closest('a')!);
     await flush();
     expect(window.location.pathname).toBe('/clips/k3');
+    // Back returns to the clip before (each clip is a history entry).
+    window.history.pushState(null, '', '/clips/k2');
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await flush();
+    expect(screen.getByRole('heading', { level: 1, name: 'Second clip' })).toBeInTheDocument();
+    window.history.pushState(null, '', '/clips');
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await flush();
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
   it('switches chips and keeps the chip in the address', async () => {
@@ -276,7 +285,7 @@ describe('Clips (desktop)', () => {
 
 describe('Clips (phone)', () => {
   it('stacks the clip with Words / Save / Share buttons and the next clip', async () => {
-    const m = mockMedia((q) => q === '(max-width: 699px)' || q.includes('hover: none'));
+    const m = mockMedia((q) => q.includes('(max-width: 699px)') || q.includes('hover: none'));
     const shareFn = vi.fn(() => Promise.reject(new Error('cancelled')));
     Object.assign(navigator, { share: shareFn });
     await mount();

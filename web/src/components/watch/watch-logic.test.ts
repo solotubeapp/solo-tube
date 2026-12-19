@@ -121,6 +121,34 @@ describe('word card placement', () => {
       card,
     });
     expect(p).toEqual({ left: 24 + 966 - 16 - 328, top: 490 - 14 - 300, arrow: 'down', arrowX: 850 - 646 });
+    // Scrolled down: the card stays below the top bar and above the bottom edge.
+    const scrolled = placeWordCard({
+      player: { left: 24, top: -200, width: 966, height: 543 },
+      word: { left: 820, top: 220, width: 60, height: 30 },
+      captionsTop: 210,
+      viewport: 1440,
+      card,
+      band: { top: 64, bottom: 888 },
+    });
+    expect(scrolled).toMatchObject({ top: 64, arrow: null });
+    const low = placeWordCard({
+      player: { left: 0, top: 500, width: 700, height: 394 },
+      word: { left: 300, top: 850, width: 60, height: 30 },
+      captionsTop: 840,
+      viewport: 800,
+      card,
+      band: { top: 64, bottom: 1000 },
+    });
+    expect(low).toMatchObject({ top: 700, arrow: null });
+    const fits = placeWordCard({
+      player: { left: 24, top: 80, width: 966, height: 543 },
+      word: { left: 820, top: 500, width: 60, height: 30 },
+      captionsTop: 490,
+      viewport: 1440,
+      card,
+      band: { top: 64, bottom: 888 },
+    });
+    expect(fits).toEqual(p);
     const far = placeWordCard({
       player: { left: 24, top: 80, width: 966, height: 543 },
       word: { left: 100, top: 500, width: 60, height: 30 },

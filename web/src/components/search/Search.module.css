@@ -17,10 +17,6 @@
 .chips::-webkit-scrollbar {
   display: none;
 }
-/* A menu list needs to escape the scrolling row. */
-.chips:has([aria-expanded='true']) {
-  overflow: visible;
-}
 .vsep {
   width: 1px;
   height: 32px;

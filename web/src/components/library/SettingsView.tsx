@@ -59,7 +59,7 @@ function Segmented<T extends string>({
       <span className={`grow ${x.label}`}>{label}</span>
       <div className={x.seg} role="radiogroup" aria-label={label}>
         {options.map(([v, text]) => (
-          <button key={v} type="button" role="radio" aria-checked={v === value} onClick={() => onChange(v)}>
+          <button key={v} type="button" role="radio" className="hit" aria-checked={v === value} onClick={() => onChange(v)}>
             {text}
           </button>
         ))}
@@ -138,10 +138,10 @@ function Body() {
         <div className={x.row}>
           <span className={`grow ${x.label}`}>{t.settings.language}</span>
           <div className={x.seg} role="group" aria-label={t.settings.language}>
-            <Link href="/settings" hrefLang="en" aria-current={locale === 'en' ? 'true' : undefined}>
+            <Link href="/settings" className="hit" hrefLang="en" aria-current={locale === 'en' ? 'true' : undefined}>
               English
             </Link>
-            <Link href="/vi/settings" hrefLang="vi" aria-current={locale === 'vi' ? 'true' : undefined}>
+            <Link href="/vi/settings" className="hit" hrefLang="vi" aria-current={locale === 'vi' ? 'true' : undefined}>
               Tiếng Việt
             </Link>
           </div>

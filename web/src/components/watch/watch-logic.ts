@@ -172,7 +172,23 @@ export interface Placement {
  * - narrower: under the video, its arrow pointing at the word.
  * Phones (< 700 px) use a bottom sheet instead and don't call this.
  */
-export function placeWordCard(o: { player: Box; word: Box; captionsTop: number; viewport: number; card: { width: number; height: number } }): Placement {
+export function placeWordCard(o: {
+  player: Box;
+  word: Box;
+  captionsTop: number;
+  viewport: number;
+  card: { width: number; height: number };
+  /** The visible band (below the sticky header, above the bottom): the card stays inside it. */
+  band?: { top: number; bottom: number };
+}): Placement {
+  const p = placeInPlayer(o);
+  if (!o.band) return p;
+  const top = Math.max(o.band.top, Math.min(p.top, o.band.bottom - o.card.height));
+  // Moved to stay on screen: the arrow would no longer point at the word.
+  return top === p.top ? p : { ...p, top, arrow: null };
+}
+
+function placeInPlayer(o: { player: Box; word: Box; captionsTop: number; viewport: number; card: { width: number; height: number } }): Placement {
   const { player, word, card } = o;
   const wx = word.left + word.width / 2;
   if (player.width >= 880) {
