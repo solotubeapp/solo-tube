@@ -31,6 +31,7 @@ class _HomeRepo extends FakeRepo {
   Object Function(FeedTab tab) answer;
   final feedCalls = <FeedTab>[];
   int continueCalls = 0;
+  VideoCard? resume;
 
   @override
   Future<FeedPage> feed(FeedTab tab, {String? cursor}) async {
@@ -43,7 +44,7 @@ class _HomeRepo extends FakeRepo {
   @override
   Future<VideoCard?> continueWatching() async {
     continueCalls++;
-    return null;
+    return resume;
   }
 }
 
@@ -77,6 +78,7 @@ Future<ProviderContainer> _pump(WidgetTester t, _HomeRepo repo, {
       GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
       GoRoute(path: '/words', builder: (_, _) => const Text('WORDS')),
       GoRoute(path: '/season/:id', builder: (_, s) => Text('SEASON ${s.pathParameters['id']}')),
+      GoRoute(path: '/watch/:id', builder: (_, s) => Text('WATCH ${s.pathParameters['id']}')),
     ],
   );
   addTearDown(router.dispose);
@@ -240,6 +242,21 @@ void main() {
     expect(s.items.map((v) => v.id), ['vid00000000']);
     expect(s.error, isNotNull);
     expect(s.hasMore, isTrue);
+  });
+
+  testWidgets('a card opens its video', (t) async {
+    await _pump(t, _HomeRepo((_) => _page()));
+    await t.tap(find.text('Video 1'));
+    await t.pumpAndSettle();
+    expect(find.text('WATCH vid00000001'), findsOneWidget);
+  });
+
+  testWidgets('the Continue watching bar opens the video where it was left', (t) async {
+    await _pump(t, _HomeRepo((_) => _page())..resume = card('vidresume00', title: 'Half watched'));
+    expect(find.text('Half watched'), findsOneWidget);
+    await t.tap(find.text('Half watched'));
+    await t.pumpAndSettle();
+    expect(find.text('WATCH vidresume00'), findsOneWidget);
   });
 }
 

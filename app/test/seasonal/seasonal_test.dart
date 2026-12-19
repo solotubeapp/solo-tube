@@ -502,6 +502,15 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.binding.hasScheduledFrame, isFalse, reason: 'the ticker stops after its run');
+      // Back in the app: another run.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse, reason: 'not on leaving');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump(const Duration(milliseconds: 16));
     });
 
     testWidgets('Effects off: art only', (tester) async {

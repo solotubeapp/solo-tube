@@ -9,9 +9,8 @@ import '../../widgets/common.dart';
 import '../profile/video_menu.dart';
 
 class VideoCardTile extends ConsumerWidget {
-  const VideoCardTile({super.key, required this.video, this.onOpen, this.titleLines = 2});
+  const VideoCardTile({super.key, required this.video, this.titleLines = 2});
   final VideoCard video;
-  final VoidCallback? onOpen;
 
   /// Lines the title may take before "…": the narrower cards of the tablet grid
   /// allow three (QA round 7 iPad L1).
@@ -26,10 +25,7 @@ class VideoCardTile extends ConsumerWidget {
       label: '${video.title}, ${video.channel.title}, ${formatDuration(video.durationSec)}',
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          onOpen?.call();
-          context.push('/watch/${video.id}');
-        },
+        onTap: () => context.push('/watch/${video.id}'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
