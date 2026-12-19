@@ -59,6 +59,9 @@ type Video struct {
 	MadeForKids     bool
 	Embeddable      bool
 	PrivacyStatus   string
+	// Captions: the creator uploaded a caption track (any language; YouTube's own
+	// auto-generated captions do not count).
+	Captions bool
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
@@ -240,6 +243,7 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 				} `json:"snippet"`
 				ContentDetails struct {
 					Duration string `json:"duration"`
+					Caption  string `json:"caption"`
 				} `json:"contentDetails"`
 				Statistics struct {
 					ViewCount string `json:"viewCount"`
@@ -265,6 +269,7 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 				WasLive: it.LiveStreamingDetails != nil, DefaultLanguage: it.Snippet.DefaultLanguage,
 				AudioLanguage: it.Snippet.DefaultAudioLanguage, MadeForKids: it.Status.MadeForKids,
 				Embeddable: it.Status.Embeddable, PrivacyStatus: it.Status.PrivacyStatus,
+				Captions: it.ContentDetails.Caption == "true",
 			})
 		}
 	}

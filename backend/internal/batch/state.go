@@ -47,6 +47,8 @@ type VideoState struct {
 	ProcessAttempts int       `json:"process_attempts,omitempty"` // translation attempts
 	LastError       string    `json:"last_error,omitempty"`
 	AudioSec        float64   `json:"audio_sec,omitempty"`
+	Source          string    `json:"source,omitempty"`      // captions | whisper
+	NoCaptions      bool      `json:"no_captions,omitempty"` // creator captions tried, none in English
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 

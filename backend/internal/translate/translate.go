@@ -42,6 +42,7 @@ type Translator struct {
 type Meta struct {
 	Title   string
 	Channel string
+	Style   segment.Style // cut the cues come from; "" is the short cut
 }
 
 // Line is one translated cue.
@@ -109,6 +110,9 @@ type item struct {
 // Translate runs the full translate + fill + review pipeline for one target language.
 func (t *Translator) Translate(ctx context.Context, meta Meta, cues []segment.Cue, lang string) (Result, error) {
 	res := Result{PromptVersion: PromptVersion}
+	if meta.Style == segment.Long {
+		res.PromptVersion = PromptVersionLong
+	}
 	if len(cues) == 0 {
 		return res, nil
 	}
@@ -200,7 +204,9 @@ func (t *Translator) Translate(ctx context.Context, meta Meta, cues []segment.Cu
 func (t *Translator) translateChunk(ctx context.Context, meta Meta, lang, transcript string, ch []segment.Cue, extra string,
 	minEcho float64, onResp func(llm.Response)) (map[int]string, int, error) {
 	name := LangName(lang)
-	system := render(translateSystem, map[string]string{"LANG": name, "LANG_RULES": langRules[lang]})
+	layout, length := styleText(meta.Style)
+	system := render(render(translateSystem, map[string]string{"LAYOUT": layout, "LENGTH": length}),
+		map[string]string{"LANG": name, "LANG_RULES": langRules[lang]})
 	user := render(translateUser, map[string]string{
 		"TITLE": meta.Title, "CHANNEL": meta.Channel, "TRANSCRIPT": transcript, "LANG": name,
 		"FIRST": fmt.Sprint(ch[0].ID), "LAST": fmt.Sprint(ch[len(ch)-1].ID), "COUNT": fmt.Sprint(len(ch)),

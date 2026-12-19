@@ -33,20 +33,35 @@ type Result struct {
 		Duration float64 `json:"duration"`
 		Words    int     `json:"words"`
 	} `json:"transcript"`
-	EN struct {
-		ModelVersion string            `json:"model_version"`
-		Cues         []segment.Cue     `json:"cues"`
-		QA           pipeline.QAReport `json:"qa"`
-	} `json:"en"`
-	VI struct {
-		ModelVersion string            `json:"model_version"`
-		Lines        []translate.Line  `json:"lines"`
-		QA           pipeline.QAReport `json:"qa"`
-		Fixes        int               `json:"fixes"`
-		Missing      []int             `json:"missing,omitempty"`
-		Usage        llm.Usage         `json:"usage"`
-	} `json:"vi"`
+	EN TrackEN `json:"en"` // short cut (one line per language)
+	VI TrackVI `json:"vi"`
+	// Long is the two-line cut with its own translation (Quoc, 2026-12-19). Absent in
+	// results made before both cuts existed.
+	Long     *LongCut `json:"long,omitempty"`
 	Analysis Analysis `json:"analysis"`
+}
+
+// TrackEN is the English cue list of one cut.
+type TrackEN struct {
+	ModelVersion string            `json:"model_version"`
+	Cues         []segment.Cue     `json:"cues"`
+	QA           pipeline.QAReport `json:"qa"`
+}
+
+// TrackVI is the translation of one cut.
+type TrackVI struct {
+	ModelVersion string            `json:"model_version"`
+	Lines        []translate.Line  `json:"lines"`
+	QA           pipeline.QAReport `json:"qa"`
+	Fixes        int               `json:"fixes"`
+	Missing      []int             `json:"missing,omitempty"`
+	Usage        llm.Usage         `json:"usage"`
+}
+
+// LongCut is the long (up to two lines) cut and its translation.
+type LongCut struct {
+	EN TrackEN `json:"en"`
+	VI TrackVI `json:"vi"`
 }
 
 // Analysis mirrors store.VideoAnalysis with JSON names.
@@ -68,9 +83,12 @@ type Runner struct {
 	Queue Queue
 	Media Media
 	STT   STT
-	Pipe  *pipeline.Pipeline // LLM, Cfg and Translator are used; Store is not
-	Gate  *GeminiGate
-	Log   *slog.Logger
+	// Captions, when set, takes transcripts from creator captions for queued videos
+	// marked Captions, before any Whisper work (no Groq quota).
+	Captions Captions
+	Pipe     *pipeline.Pipeline // LLM, Cfg and Translator are used; Store is not
+	Gate     *GeminiGate
+	Log      *slog.Logger
 
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -81,6 +99,9 @@ type Runner struct {
 	ChunkMax                float64
 	NoTranscribe, NoProcess bool
 	MaxVideos               int // 0 = no limit (new transcriptions per run)
+	// MaxBacklog stops caption fetching while this many transcripts wait for
+	// translation (Gemini is the slower quota; captions keep for later).
+	MaxBacklog int
 
 	triedProcess    map[string]bool
 	triedTranscribe map[string]bool
@@ -150,6 +171,9 @@ func (r *Runner) defaults() {
 	}
 	if r.MaxWait <= 0 {
 		r.MaxWait = 40 * time.Minute
+	}
+	if r.MaxBacklog <= 0 {
+		r.MaxBacklog = 30
 	}
 	if r.ChunkTarget <= 0 {
 		r.ChunkTarget = 600
@@ -225,7 +249,35 @@ func (r *Runner) Run(ctx context.Context) (Summary, error) {
 			sum.StopReason = "video limit for this run"
 			return sum, nil
 		}
-		// 2. Transcribe the next video in queue order, when the daily audio quota has room.
+		// 2. Creator captions: no Groq quota, so they go first while translation keeps up.
+		if it, ok := r.nextCaptioned(); ok {
+			r.triedTranscribe[it.ID] = true
+			err := r.fromCaptions(ctx, it)
+			var perm PermanentError
+			switch {
+			case err == nil:
+				sum.Transcribed++
+			case ctx.Err() != nil:
+				return sum, ctx.Err()
+			case stopsRun(ctx, err):
+				sum.StopReason = err.Error()
+				return sum, nil
+			case errors.As(err, &perm):
+				sum.Skipped++
+			case errors.Is(err, ErrNoCaptions):
+				// Back to the Whisper queue, in its place, this run included.
+				delete(r.triedTranscribe, it.ID)
+			default:
+				r.Log.Warn("captions failed", "video", it.ID, "err", err)
+				var failed bool
+				r.Store.View(func(st *State) { failed = st.Videos[it.ID] != nil && st.Videos[it.ID].Stage == StageFailed })
+				if failed {
+					sum.Failed++
+				}
+			}
+			continue
+		}
+		// 3. Transcribe the next video in queue order, when the daily audio quota has room.
 		it, ok := r.nextQueued()
 		if !ok {
 			sum.StopReason = "queue empty"
@@ -304,14 +356,49 @@ func (r *Runner) nextTranscribed() string {
 	return id
 }
 
-// nextQueued is the first video in queue order with no stage yet, not tried this run.
+// captionPath: the video waits for the caption step, not for Whisper.
+func (r *Runner) captionPath(it Item, v *VideoState) bool {
+	return r.Captions != nil && it.Captions && (v == nil || !v.NoCaptions)
+}
+
+// nextCaptioned is the first queued video with creator captions not fetched yet, while
+// fewer than MaxBacklog transcripts wait for translation.
+func (r *Runner) nextCaptioned() (Item, bool) {
+	if r.Captions == nil {
+		return Item{}, false
+	}
+	var out Item
+	found := false
+	r.Store.View(func(st *State) {
+		waiting := 0
+		for _, v := range st.Videos {
+			if v.Stage == StageTranscribed {
+				waiting++
+			}
+		}
+		if waiting >= r.MaxBacklog {
+			return
+		}
+		for _, it := range r.Queue.Items {
+			v := st.Videos[it.ID]
+			if (v == nil || v.Stage == "") && r.captionPath(it, v) && !r.triedTranscribe[it.ID] {
+				out, found = it, true
+				return
+			}
+		}
+	})
+	return out, found
+}
+
+// nextQueued is the first video in queue order with no stage yet, not tried this run,
+// leaving videos with creator captions to the caption step.
 func (r *Runner) nextQueued() (Item, bool) {
 	var out Item
 	found := false
 	r.Store.View(func(st *State) {
 		for _, it := range r.Queue.Items {
 			v := st.Videos[it.ID]
-			if (v == nil || v.Stage == "") && !r.triedTranscribe[it.ID] {
+			if (v == nil || v.Stage == "") && !r.captionPath(it, v) && !r.triedTranscribe[it.ID] {
 				out, found = it, true
 				return
 			}
@@ -333,7 +420,7 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 	// A transcript already on disk (state write lost in a crash) is not paid for twice.
 	var existing stt.Transcript
 	if readJSON(r.Paths.Transcript(it.ID), &existing) == nil && len(existing.Words) > 0 {
-		r.markTranscribed(it.ID, existing.Duration)
+		r.markTranscribed(it.ID, existing.Duration, existing.Model)
 		return nil
 	}
 	defer func() {
@@ -452,20 +539,83 @@ func (r *Runner) transcribe(ctx context.Context, it Item) (err error) {
 	if err := writeJSON(r.Paths.Transcript(it.ID), full); err != nil {
 		return err
 	}
-	r.markTranscribed(it.ID, dur)
+	r.markTranscribed(it.ID, dur, full.Model)
 	_ = os.RemoveAll(partsDir)
 	log.Info("transcribed", "audio_sec", math.Round(dur), "chunks", len(plan.Spans), "words", len(full.Words))
 	return nil
 }
 
-func (r *Runner) markTranscribed(id string, dur float64) {
+// fromCaptions makes the transcript from the creator's English captions. A video
+// without them is marked NoCaptions and goes back to the Whisper queue.
+func (r *Runner) fromCaptions(ctx context.Context, it Item) (err error) {
+	var existing stt.Transcript
+	if readJSON(r.Paths.Transcript(it.ID), &existing) == nil && len(existing.Words) > 0 {
+		r.markTranscribed(it.ID, existing.Duration, existing.Model)
+		return nil
+	}
+	defer func() {
+		if err == nil || stopsRun(ctx, err) {
+			return
+		}
+		var perm PermanentError
+		_ = r.Store.Do(func(st *State) {
+			v := st.Video(it.ID)
+			v.LastError, v.UpdatedAt = trimTo(err.Error(), 400), r.now()
+			switch {
+			case errors.Is(err, ErrNoCaptions):
+				v.NoCaptions = true
+			case errors.As(err, &perm):
+				v.Stage = StageSkipped
+				st.Day(r.now()).Skipped++
+			default:
+				// Captions that fail to load are not worth retrying forever: Whisper next.
+				v.Attempts++
+				if v.Attempts >= MaxAttempts-1 {
+					v.NoCaptions = true
+				}
+			}
+		})
+	}()
+	if short, err := r.Media.IsShort(ctx, it.ID); err != nil {
+		return errOffline{err}
+	} else if short {
+		return PermanentError{"served as a YouTube Short"}
+	}
+	dir, err := os.MkdirTemp("", "solotube-"+it.ID+"-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	tr, err := r.Captions.Captions(ctx, it.ID, dir)
+	if err != nil {
+		if networkError(err) {
+			return errOffline{err}
+		}
+		return err
+	}
+	if it.DurationSec > 0 {
+		tr.Duration = math.Max(tr.Duration, float64(it.DurationSec))
+	}
+	if err := writeJSON(r.Paths.Transcript(it.ID), tr); err != nil {
+		return err
+	}
+	r.markTranscribed(it.ID, tr.Duration, tr.Model)
+	r.Log.Info("captions", "video", it.ID, "words", len(tr.Words), "segments", len(tr.Segments))
+	return nil
+}
+
+func (r *Runner) markTranscribed(id string, dur float64, model string) {
 	done := r.now()
+	src := "whisper"
+	if model == CaptionModel {
+		src = "captions"
+	}
 	_ = r.Store.Do(func(st *State) {
 		v := st.Video(id)
 		if v.Stage == StageTranscribed {
 			return
 		}
-		v.Stage, v.AudioSec, v.LastError, v.UpdatedAt = StageTranscribed, dur, "", done
+		v.Stage, v.AudioSec, v.LastError, v.UpdatedAt, v.Source = StageTranscribed, dur, "", done, src
 		st.Day(done).Transcribed++
 	})
 }
@@ -602,80 +752,123 @@ func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) 
 			log.Info("punctuation restored", "groups", pst.Restored, "rejected", pst.Rejected)
 		}
 	}
-	cues := segment.Cut(segs, tr.Words)
-	if len(cues) == 0 {
-		return false, r.processFailed(ctx, id, PermanentError{"no speech found"}, true)
+	// Both cuts come from the same words; each gets its own translation.
+	type cut struct {
+		style segment.Style
+		cues  []segment.Cue
+		enQA  pipeline.QAReport
+		res   translate.Result
+		trQA  pipeline.QAReport
 	}
-	enQA := pipeline.QAOriginal(cues, segs)
-	// Translation is the expensive part: cached on disk so a later failure (analysis,
-	// quota) does not pay for it again. The cache is tied to the cue cut.
-	cachePath := filepath.Join(r.Paths.VideoDir(id), "translation.json")
-	var cache struct {
+	cuts := make([]cut, 0, len(segment.Styles))
+	est := 3 // classify, plus room for retries
+	for _, style := range segment.Styles {
+		cues := segment.CutStyle(segs, tr.Words, style)
+		if len(cues) == 0 {
+			return false, r.processFailed(ctx, id, PermanentError{"no speech found"}, true)
+		}
+		cuts = append(cuts, cut{style: style, cues: cues, enQA: pipeline.QAOriginal(cues, segs)})
+	}
+	cachePath := func(style segment.Style) string {
+		return filepath.Join(r.Paths.VideoDir(id), "translation-"+string(style)+".json")
+	}
+	type cacheFile struct {
 		Cues   int              `json:"cues"`
 		Result translate.Result `json:"result"`
 	}
-	var res translate.Result
-	if readJSON(cachePath, &cache) == nil && cache.Cues == len(cues) && len(cache.Result.Lines) == len(cues) {
-		res = cache.Result
-	} else {
-		// Rough request count: translate chunks + review chunks + classify, plus room for retries.
-		est := (len(cues)+49)/50 + (len(cues)+119)/120 + 1 + 3
-		if left := r.Gate.Remaining(); left < est {
-			return false, fmt.Errorf("%w: need ~%d requests, %d left today", llm.ErrQuotaExhausted, est, left)
+	cached := make([]bool, len(cuts))
+	for i, c := range cuts {
+		var cf cacheFile
+		if readJSON(cachePath(c.style), &cf) == nil && cf.Cues == len(c.cues) && len(cf.Result.Lines) == len(c.cues) {
+			cuts[i].res, cached[i] = cf.Result, true
+			continue
 		}
-		meta := translate.Meta{Title: it.Title, Channel: it.Channel}
-		var err error
-		denied := r.Gate.Denied()
-		res, err = r.Pipe.Translator.Translate(ctx, meta, cues, pipeline.NativeLangs)
-		if err == nil && r.Gate.Denied() > denied {
-			// The cap was hit inside Translate: a fill or review call may have been skipped.
-			err = fmt.Errorf("%w: quota ran out during translation", llm.ErrQuotaExhausted)
-		}
-		if err != nil {
-			return false, r.processFailed(ctx, id, err, false)
-		}
-		cache.Cues, cache.Result = len(cues), res
-		if err := writeJSON(cachePath, cache); err != nil {
-			return false, err
-		}
+		// Rough request count: translate chunks + review chunks.
+		est += (len(c.cues)+49)/50 + (len(c.cues)+119)/120
 	}
-	trQA := pipeline.QATranslation(cues, res)
+	// Translation is the expensive part: each cut is cached on disk so a later failure
+	// (analysis, quota) does not pay for it again. Start only when both fit today.
+	if left := r.Gate.Remaining(); left < est {
+		return false, fmt.Errorf("%w: need ~%d requests, %d left today", llm.ErrQuotaExhausted, est, left)
+	}
+	for i, c := range cuts {
+		if !cached[i] {
+			meta := translate.Meta{Title: it.Title, Channel: it.Channel, Style: c.style}
+			denied := r.Gate.Denied()
+			res, err := r.Pipe.Translator.Translate(ctx, meta, c.cues, pipeline.NativeLangs)
+			if err == nil && r.Gate.Denied() > denied {
+				// The cap was hit inside Translate: a fill or review call may have been skipped.
+				err = fmt.Errorf("%w: quota ran out during translation", llm.ErrQuotaExhausted)
+			}
+			if err != nil {
+				return false, r.processFailed(ctx, id, fmt.Errorf("%s cut: %w", c.style, err), false)
+			}
+			if err := writeJSON(cachePath(c.style), cacheFile{Cues: len(c.cues), Result: res}); err != nil {
+				return false, err
+			}
+			cuts[i].res = res
+		}
+		cuts[i].trQA = pipeline.QATranslation(c.cues, cuts[i].res)
+	}
+	short := cuts[0]
 	v := store.VideoForPipeline{ID: id, Title: it.Title, Description: it.Description, ChannelID: it.ChannelID,
 		ChannelTitle: it.Channel, DurationSec: it.DurationSec}
 	if it.TopicID > 0 {
 		t := it.TopicID
 		v.DefaultTopicID = &t
 	}
-	an, usage, err := r.Pipe.Analyze(ctx, v, cues)
+	an, usage, err := r.Pipe.Analyze(ctx, v, short.cues)
 	if err != nil {
 		return false, r.processFailed(ctx, id, fmt.Errorf("analyze: %w", err), false)
 	}
-	an.Features["translate_usage"] = res.Usage
+	var trUsage llm.Usage
+	for _, c := range cuts {
+		trUsage.Add(c.res.Usage)
+	}
+	an.Features["translate_usage"] = trUsage
 	an.Features["classify_usage"] = usage
-	an.Features["editor_fixes"] = len(res.Fixes)
-	an.Features["qa_en"] = enQA.Score
-	an.Features["qa_tr"] = trQA.Score
+	an.Features["editor_fixes"] = len(short.res.Fixes)
+	an.Features["qa_en"] = short.enQA.Score
+	an.Features["qa_tr"] = short.trQA.Score
 
 	out := Result{Video: it, Status: StageReady, ProcessedAt: r.now().UTC()}
-	if !enQA.Publish || !trQA.Publish {
-		out.Status = StageReview
-		out.Reason = fmt.Sprintf("QA en=%.2f %s=%.2f", enQA.Score, pipeline.NativeLangs, trQA.Score)
+	var reasons []string
+	for _, c := range cuts {
+		if !c.enQA.Publish || !c.trQA.Publish {
+			reasons = append(reasons, fmt.Sprintf("%s: QA en=%.2f %s=%.2f", c.style, c.enQA.Score, pipeline.NativeLangs, c.trQA.Score))
+		}
+	}
+	if len(reasons) > 0 {
+		out.Status, out.Reason = StageReview, strings.Join(reasons, "; ")
+	}
+	track := func(c cut) (TrackEN, TrackVI) {
+		en := TrackEN{ModelVersion: tr.Model + "+seg1-" + string(c.style), Cues: c.cues, QA: c.enQA}
+		vi := TrackVI{ModelVersion: c.res.Model + "/" + c.res.PromptVersion, Lines: c.res.Lines, QA: c.trQA,
+			Fixes: len(c.res.Fixes), Missing: c.res.Missing, Usage: c.res.Usage}
+		return en, vi
 	}
 	out.Transcript.Model, out.Transcript.Duration, out.Transcript.Words = tr.Model, tr.Duration, len(tr.Words)
-	out.EN.ModelVersion, out.EN.Cues, out.EN.QA = tr.Model+"+seg1", cues, enQA
-	out.VI.ModelVersion, out.VI.Lines, out.VI.QA = res.Model+"/"+res.PromptVersion, res.Lines, trQA
-	out.VI.Fixes, out.VI.Missing, out.VI.Usage = len(res.Fixes), res.Missing, res.Usage
+	out.EN, out.VI = track(short)
+	if len(cuts) > 1 {
+		long := &LongCut{}
+		long.EN, long.VI = track(cuts[1])
+		out.Long = long
+	}
 	out.Analysis = Analysis{Level: an.Level, CEFR: an.CEFR, WPM: an.WPM, Topics: an.Topics, Tags: an.Tags,
 		Features: an.Features, Embedding: an.Embedding}
 	if err := writeJSON(r.Paths.Result(id), out); err != nil {
 		return false, err
 	}
-	tokens := res.Usage.Prompt + res.Usage.Output + res.Usage.Thoughts + usage.Prompt + usage.Output + usage.Thoughts
+	tokens := trUsage.Prompt + trUsage.Output + trUsage.Thoughts + usage.Prompt + usage.Output + usage.Thoughts
 	r.markProcessed(id, out.Status, out.Reason, tokens)
-	_ = os.Remove(cachePath)
+	for _, c := range cuts {
+		_ = os.Remove(cachePath(c.style))
+	}
+	_ = os.Remove(filepath.Join(r.Paths.VideoDir(id), "translation.json")) // cache of older builds
 	_ = os.Remove(filepath.Join(r.Paths.VideoDir(id), "punct.json"))
-	log.Info("processed", "status", out.Status, "cues", len(cues), "level", an.Level, "qa_en", enQA.Score,
-		"qa_vi", trQA.Score, "fixes", len(res.Fixes), "missing", len(res.Missing))
+	log.Info("processed", "status", out.Status, "cues", len(short.cues), "long_cues", len(cuts[len(cuts)-1].cues),
+		"level", an.Level, "qa_en", short.enQA.Score, "qa_vi", short.trQA.Score, "fixes", len(short.res.Fixes),
+		"missing", len(short.res.Missing))
 	return true, nil
 }
 

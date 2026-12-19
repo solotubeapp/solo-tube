@@ -38,6 +38,32 @@ const (
 	MaxCPS          = 17.0 // reading speed checked by QA, not enforced while cutting
 )
 
+// Style picks one of the two cuts every video gets (Quoc, 2026-12-19): Short is one
+// line per language, for bilingual display; Long is up to two lines, for one language.
+type Style string
+
+const (
+	Short Style = "short"
+	Long  Style = "long"
+)
+
+// Styles lists every cut, in the order tracks are produced.
+var Styles = []Style{Short, Long}
+
+type params struct {
+	target, oneLine, minPart, shortPart int
+	minPartDur                          float64
+}
+
+func (st Style) params() params {
+	if st == Long {
+		// Two lines of about 42 characters: split only what does not fit, at a natural point.
+		return params{target: 70, oneLine: MaxChars, minPart: 20, shortPart: 30, minPartDur: 1.2}
+	}
+	return params{target: TargetChars, oneLine: oneLineChars, minPart: minPartChars, shortPart: shortPartChars,
+		minPartDur: minPartDuration}
+}
+
 // Word is one transcribed word with timestamps in seconds.
 type Word struct {
 	W string  `json:"w"`
@@ -312,14 +338,14 @@ func breakCost(ts []token, i int) float64 {
 
 // cueCost scores one candidate cue. whole is true when the cue is the entire
 // sentence, which may be as short as it likes.
-func cueCost(n, chars int, dur float64, whole bool) float64 {
+func cueCost(p params, n, chars int, dur float64, whole bool) float64 {
 	c := 0.0
 	switch {
 	case chars > MaxChars:
 		c += 1000 + float64(chars)
-	case chars > TargetChars:
-		c += float64(chars-TargetChars) * 0.6
-		if chars > oneLineChars {
+	case chars > p.target:
+		c += float64(chars-p.target) * 0.6
+		if chars > p.oneLine {
 			c += 6 // wraps to a second line on a phone
 		}
 	}
@@ -329,15 +355,15 @@ func cueCost(n, chars int, dur float64, whole bool) float64 {
 		if n < 3 {
 			c += 12
 		}
-		if chars < minPartChars {
+		if chars < p.minPart {
 			c += 12
 		}
-		if chars < shortPartChars {
+		if chars < p.shortPart {
 			// A run of short pieces reads as stutter ("channel is underpinned"): prefer
 			// fewer, fuller lines when a sentence has to be split anyway.
-			c += float64(shortPartChars-chars) * 0.5
+			c += float64(p.shortPart-chars) * 0.5
 		}
-		if dur < minPartDuration {
+		if dur < p.minPartDur {
 			c += 15
 		}
 	}
@@ -350,7 +376,7 @@ func cueCost(n, chars int, dur float64, whole bool) float64 {
 // split cuts one sentence into cues by dynamic programming over all break points:
 // the cheapest mix of short (one-line) cues and natural breaks wins. A sentence that
 // already fits one line and the time limit is left whole.
-func split(ts []token) [][]token {
+func split(p params, ts []token) [][]token {
 	n := len(ts)
 	if n < 2 {
 		return [][]token{ts}
@@ -362,7 +388,7 @@ func split(ts []token) [][]token {
 	}
 	chars := func(a, b int) int { return pre[b] - pre[a] + (b - a - 1) }
 	dur := func(a, b int) float64 { return ts[b-1].end - ts[a].start }
-	if chars(0, n) <= TargetChars && dur(0, n) <= MaxDuration {
+	if chars(0, n) <= p.target && dur(0, n) <= MaxDuration {
 		return [][]token{ts}
 	}
 	best := make([]float64, n+1)
@@ -373,7 +399,7 @@ func split(ts []token) [][]token {
 			if chars(i, j) > 2*MaxChars && i < j-1 {
 				break // far past any acceptable cue; longer spans only cost more
 			}
-			c := best[i] + cueCost(j-i, chars(i, j), dur(i, j), i == 0 && j == n)
+			c := best[i] + cueCost(p, j-i, chars(i, j), dur(i, j), i == 0 && j == n)
 			if i > 0 {
 				c += breakCost(ts, i)
 			}
@@ -396,13 +422,13 @@ func fits(ts []token) bool {
 	return len(text(ts)) <= MaxChars && ts[len(ts)-1].end-ts[0].start <= MaxDuration
 }
 
-func mergeShort(cues [][]token) [][]token {
+func mergeShort(pr params, cues [][]token) [][]token {
 	var out [][]token
 	for _, c := range cues {
 		if n := len(out); n > 0 {
 			p := out[n-1]
 			dur := p[len(p)-1].end - p[0].start
-			short := dur < minPartDuration || len(text(p)) < minPartChars
+			short := dur < pr.minPartDur || len(text(p)) < pr.minPart
 			// After a full stop we normally keep sentences apart, unless the previous cue is
 			// too short to read at all ("Yes." "No."): then two sentences share one cue.
 			tooShort := dur < MinDuration && c[0].start-p[len(p)-1].end < 1.0
@@ -419,17 +445,21 @@ func mergeShort(cues [][]token) [][]token {
 
 func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
-// Cut turns segments + word timings into cues.
-func Cut(segs []Segment, words []Word) []Cue {
+// Cut turns segments + word timings into short (one-line) cues.
+func Cut(segs []Segment, words []Word) []Cue { return CutStyle(segs, words, Short) }
+
+// CutStyle turns segments + word timings into cues of the given style.
+func CutStyle(segs []Segment, words []Word, style Style) []Cue {
+	p := style.params()
 	toks := tokens(segs, words)
 	if len(toks) == 0 {
 		return nil
 	}
 	var parts [][]token
 	for _, s := range sentences(toks) {
-		parts = append(parts, split(s)...)
+		parts = append(parts, split(p, s)...)
 	}
-	parts = mergeShort(parts)
+	parts = mergeShort(p, parts)
 	res := make([]Cue, len(parts))
 	for i, c := range parts {
 		res[i] = Cue{ID: i + 1, Start: round2(c[0].start), End: round2(c[len(c)-1].end), Text: text(c)}

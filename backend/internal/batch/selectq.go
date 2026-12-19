@@ -34,6 +34,9 @@ type Item struct {
 	Views        int64     `json:"views"`
 	Likes        int64     `json:"likes"`
 	PublishedAt  time.Time `json:"published_at"`
+	// Captions: the creator uploaded captions, so the transcript can come from YouTube
+	// instead of Whisper (no Groq quota).
+	Captions bool `json:"captions,omitempty"`
 }
 
 // Queue is the ordered work list.
@@ -198,7 +201,41 @@ func Select(ctx context.Context, yt YouTube, rows []ChannelRow, o SelectOptions)
 			}
 		}
 	}
+	CaptionsFirst(&q)
 	return q, errs
+}
+
+// CaptionsFirst moves videos with creator captions to the front, keeping the topic
+// rotation inside each group (Quoc, 2026-12-19: get a first batch of videos fast;
+// Groq's daily audio goes to the videos that have no captions).
+func CaptionsFirst(q *Queue) {
+	sort.SliceStable(q.Items, func(i, j int) bool { return q.Items[i].Captions && !q.Items[j].Captions })
+}
+
+// AnnotateCaptions looks up which queued videos have creator captions (one YouTube
+// call per 50 videos) and puts those first. It returns how many have captions.
+func AnnotateCaptions(ctx context.Context, yt YouTube, q *Queue) (int, error) {
+	ids := make([]string, len(q.Items))
+	for i, it := range q.Items {
+		ids[i] = it.ID
+	}
+	vids, err := yt.Videos(ctx, ids)
+	if err != nil {
+		return 0, err
+	}
+	has := make(map[string]bool, len(vids))
+	for _, v := range vids {
+		has[v.ID] = v.Captions
+	}
+	n := 0
+	for i := range q.Items {
+		q.Items[i].Captions = has[q.Items[i].ID]
+		if q.Items[i].Captions {
+			n++
+		}
+	}
+	CaptionsFirst(q)
+	return n, nil
 }
 
 func rankOf(items []Item) int {
@@ -249,6 +286,7 @@ func selectChannel(ctx context.Context, yt YouTube, row ChannelRow, o SelectOpti
 			Topic: row.Topic, TopicID: row.TopicID, ChannelRank: row.Rank, VideoRank: i + 1,
 			Title: v.Title, Description: clip(v.Description, 1000), Thumbnail: v.ThumbnailURL,
 			DurationSec: int(v.Duration.Seconds()), Views: v.Views, Likes: v.Likes, PublishedAt: v.PublishedAt,
+			Captions: v.Captions,
 		})
 	}
 	return items, nil

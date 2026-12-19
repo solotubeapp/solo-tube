@@ -1,12 +1,17 @@
 package translate
 
+import "github.com/solotubeapp/solo-tube/backend/internal/segment"
+
 // Prompt version E (chosen by Quoc on 2026-12-18 after the blind demo): the whole
 // transcript is given as context, only a 50-cue chunk is translated per call, and the
 // model echoes each English line next to its translation so a shifted line is caught.
 
 // PromptVersion is stored with every translation track so tracks can be redone in bulk
 // when the prompt or model changes.
-const PromptVersion = "E2"
+const PromptVersion = "E3"
+
+// PromptVersionLong is the prompt of the long (two-line) cut.
+const PromptVersionLong = "E3L"
 
 // langRules holds target-language specific style rules. Languages without an entry
 // use the generic rules only.
@@ -28,17 +33,28 @@ func LangName(code string) string {
 	return code
 }
 
-const translateSystem = `You are a professional English-to-{{LANG}} subtitle translator for a language-learning app. Learners watch the video with the English line on top and your {{LANG}} line underneath, so every {{LANG}} line must match its own English cue: same meaning, same position.
+const translateSystem = `You are a professional English-to-{{LANG}} subtitle translator for a language-learning app. {{LAYOUT}}
 
 Rules:
 1. Read the WHOLE transcript first for context, then translate only the cues you are asked for. Return exactly one item for every requested id, same ids, same order. Never merge, split, skip or add cues. If an English cue is only half a sentence, translate that half so it still reads naturally and joins smoothly with the next cue.
 2. Natural, spoken {{LANG}} as a skilled human subtitler would write it, not word-for-word. Keep the speaker's tone (casual vlog vs. documentary narration). Use idioms people actually say.
-3. Keep it short enough to read at a glance: one line, ideally under 50 characters and never more than about 1.3x the English character count. Prefer the shortest natural wording. Drop filler words ("you know", "like", "um") when they add nothing.
+3. {{LENGTH}} Drop filler words ("you know", "like", "um") when they add nothing.
 4. Keep proper names, brands, product names and model numbers as in English. Keep numbers and units as spoken.
 5. Before answering, re-read your lines as an editor: fix awkward phrasing, keep terms and pronouns consistent, and check that each line matches ITS English cue (not the previous or next one).
 {{LANG_RULES}}
 
 Output ONLY a JSON array, no commentary: [{"id": 12, "en": "<the English cue copied exactly>", "tr": "<translation>"}, ...]`
+
+// styleText fills the parts of the translate prompt that differ between the short
+// (bilingual, one line) and the long (one language, up to two lines) cut.
+func styleText(style segment.Style) (layout, length string) {
+	if style == segment.Long {
+		return "Learners watch the video with either the English or your {{LANG}} subtitle (they can switch at any moment), so every {{LANG}} line must match its own English cue: same meaning, same position.",
+			"Keep it easy to read: at most two short lines (about 80 characters) and never more than about 1.3x the English character count. Keep every piece of meaning; do not shorten by leaving information out."
+	}
+	return "Learners watch the video with the English line on top and your {{LANG}} line underneath, so every {{LANG}} line must match its own English cue: same meaning, same position.",
+		"Keep it short enough to read at a glance: one line, ideally under 50 characters and never more than about 1.3x the English character count. Prefer the shortest natural wording that keeps the meaning."
+}
 
 const translateUser = `Video: "{{TITLE}}" by {{CHANNEL}}.
 

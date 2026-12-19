@@ -53,6 +53,8 @@ func main() {
 		err = cmdStatus(os.Args[2:])
 	case "retry":
 		err = cmdRetry(os.Args[2:])
+	case "captions":
+		err = cmdCaptions(ctx, os.Args[2:])
 	default:
 		usage()
 	}
@@ -63,7 +65,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: batch select -csv FILE [-top 20] [-per 18] | run [-max-run 55m] | status | retry ID...|failed   (all take -data DIR)")
+	fmt.Fprintln(os.Stderr, "usage: batch select -csv FILE [-top 20] [-per 18] | run [-max-run 55m] | captions | status | retry ID...|failed   (all take -data DIR)")
 	os.Exit(2)
 }
 
@@ -158,6 +160,8 @@ func cmdRun(ctx context.Context, args []string) error {
 	maxVideos := fs.Int("max-videos", 0, "new transcriptions per run (0 = no limit)")
 	noSTT := fs.Bool("no-transcribe", false, "only translate what is already transcribed")
 	noProc := fs.Bool("no-process", false, "only transcribe")
+	noCaps := fs.Bool("no-captions", false, "send every video to Whisper, even with creator captions")
+	backlog := fs.Int("max-backlog", 30, "stop fetching captions while this many transcripts wait for translation")
 	ytdlp := fs.String("yt-dlp", envOr("YTDLP", "yt-dlp"), "yt-dlp binary")
 	ffmpeg := fs.String("ffmpeg", envOr("FFMPEG", "ffmpeg"), "ffmpeg binary")
 	asd := fs.Float64("groq-audio-per-day", batch.DefaultLimits.GroqAudioPerDay, "Groq audio seconds per day")
@@ -204,11 +208,15 @@ func cmdRun(ctx context.Context, args []string) error {
 	gem.HTTP.Transport = gate
 	pipe := &pipeline.Pipeline{Cfg: cfg, LLM: gem, Log: log,
 		Translator: translate.New(gem, translate.Options{Model: cfg.TranslateModel, ReviewModel: cfg.ReviewModel})}
+	media := batch.ExecMedia{YtDlp: *ytdlp, FFmpeg: *ffmpeg, HTTP: &http.Client{Timeout: 20 * time.Second}}
 	r := &batch.Runner{
 		Paths: p, Store: st, Queue: q, Pipe: pipe, Gate: gate, Log: log,
-		Media:  batch.ExecMedia{YtDlp: *ytdlp, FFmpeg: *ffmpeg, HTTP: &http.Client{Timeout: 20 * time.Second}},
-		STT:    stt.NewGroq(cfg.GroqAPIKey),
+		Media: media, STT: stt.NewGroq(cfg.GroqAPIKey),
 		MaxRun: *maxRun, MaxWait: *maxWait, MaxVideos: *maxVideos, NoTranscribe: *noSTT, NoProcess: *noProc,
+		MaxBacklog: *backlog,
+	}
+	if !*noCaps {
+		r.Captions = media
 	}
 	cleanTemp(log)
 	updateYtDlp(ctx, p, *ytdlp, log)
@@ -288,22 +296,36 @@ func cmdStatus(args []string) error {
 	now := time.Now()
 	st.View(func(s *batch.State) {
 		counts := map[string]int{}
-		var audio float64
+		var audio, capAudio float64
+		capDone := 0
 		for _, v := range s.Videos {
 			counts[v.Stage]++
 			if v.AudioSec > 0 && v.Stage != batch.StageSkipped {
-				audio += v.AudioSec
+				if v.Source == "captions" {
+					capAudio += v.AudioSec
+					capDone++
+				} else {
+					audio += v.AudioSec
+				}
 			}
 		}
 		if qerr == nil {
-			fmt.Printf("queue: %d videos (selected %s)\n", len(q.Items), q.GeneratedAt.Local().Format("2006-01-02 15:04"))
+			withCaps := 0
+			for _, it := range q.Items {
+				if it.Captions {
+					withCaps++
+				}
+			}
+			fmt.Printf("queue: %d videos, %d with creator captions (selected %s)\n", len(q.Items), withCaps,
+				q.GeneratedAt.Local().Format("2006-01-02 15:04"))
 		} else {
 			fmt.Println("queue:", qerr)
 		}
 		fmt.Printf("videos: ready %d, needs_review %d, transcribed %d, skipped %d, failed %d, in progress %d\n",
 			counts[batch.StageReady], counts[batch.StageReview], counts[batch.StageTranscribed],
 			counts[batch.StageSkipped], counts[batch.StageFailed], counts[""])
-		fmt.Printf("audio transcribed so far: %.1f h\n", audio/3600)
+		fmt.Printf("audio transcribed so far: %.1f h by Whisper, %.1f h from creator captions (%d videos)\n",
+			audio/3600, capAudio/3600, capDone)
 		fmt.Printf("groq now: hour %.0f/%.0f s, day %.0f/%.0f s, requests %.0f/%.0f",
 			s.GroqHour.Now(now), s.GroqHour.Cap, s.GroqDay.Now(now), s.GroqDay.Cap, s.GroqReq.Now(now), s.GroqReq.Cap)
 		if s.GroqBlockedUntil.After(now) {
@@ -326,6 +348,40 @@ func cmdStatus(args []string) error {
 				x.Transcribed, x.Ready, x.NeedsReview, x.Skipped, x.Failed, x.GeminiCalls, x.RateLimited)
 		}
 	})
+	return nil
+}
+
+// cmdCaptions marks which queued videos have creator captions (YouTube Data API, one
+// call per 50 videos) and moves them to the front of the queue.
+func cmdCaptions(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("captions", flag.ExitOnError)
+	data := fs.String("data", defaultData(), "data folder")
+	_ = fs.Parse(args)
+	p := batch.Paths{Root: *data}
+	if err := loadEnv(p.Env()); err != nil {
+		return err
+	}
+	key := os.Getenv("YOUTUBE_API_KEY")
+	if key == "" {
+		return errors.New("need YOUTUBE_API_KEY")
+	}
+	release, err := batch.Lock(p) // the queue file must not change under a run
+	if err != nil {
+		return err
+	}
+	defer release()
+	q, err := batch.ReadQueue(p)
+	if err != nil {
+		return err
+	}
+	n, err := batch.AnnotateCaptions(ctx, youtube.New(key), &q)
+	if err != nil {
+		return err
+	}
+	if err := batch.WriteQueue(p, q); err != nil {
+		return err
+	}
+	fmt.Printf("%d of %d queued videos have creator captions; moved to the front\n", n, len(q.Items))
 	return nil
 }
 

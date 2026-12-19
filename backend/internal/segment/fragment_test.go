@@ -64,3 +64,30 @@ func TestNoFragmentedPhrases(t *testing.T) {
 		}
 	}
 }
+
+func TestLongCutKeepsTwoLinesAndFewerCues(t *testing.T) {
+	text := "Anthropic, the AI company whose CEO has just asked his industry to slow the pace of AI development and ask the government to regulate everyone to make sure that they do, is expected to go public in the next few months, hoping to raise more money more quickly than any other company in history."
+	for _, cps := range []float64{14, 18} {
+		segs, ws := fakeTimed(text, cps)
+		short, long := CutStyle(segs, ws, Short), CutStyle(segs, ws, Long)
+		if len(long) >= len(short) {
+			t.Errorf("cps %.0f: long cut has %d cues, short %d", cps, len(long), len(short))
+		}
+		var joined []string
+		for _, c := range long {
+			if n := len([]rune(c.Text)); n > MaxChars || n < 20 {
+				t.Errorf("cps %.0f: long cue of %d chars: %q", cps, n, c.Text)
+			}
+			if c.End-c.Start > MaxDuration+0.05 {
+				t.Errorf("cps %.0f: long cue of %.1f s", cps, c.End-c.Start)
+			}
+			joined = append(joined, c.Text)
+		}
+		if strings.Join(joined, " ") != text {
+			t.Errorf("long cut lost words: %q", strings.Join(joined, " "))
+		}
+	}
+	if Cut(nil, nil) != nil || CutStyle(nil, nil, Long) != nil {
+		t.Error("empty input")
+	}
+}

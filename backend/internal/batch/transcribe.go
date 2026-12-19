@@ -77,6 +77,10 @@ func (m ExecMedia) IsShort(ctx context.Context, id string) (bool, error) {
 	return resp.StatusCode == http.StatusOK, nil
 }
 
+// permanentYtDlp: yt-dlp messages that mean the video will never be fetchable.
+var permanentYtDlp = []string{"Private video", "Video unavailable", "members-only", "This live event",
+	"age-restricted", "Sign in to confirm your age", "has been removed", "not available in your country"}
+
 // Fetch downloads audio only; Opus/WebM first (small), anything else as fallback.
 func (m ExecMedia) Fetch(ctx context.Context, id, dir string) (string, error) {
 	src := filepath.Join(dir, "src")
@@ -89,8 +93,7 @@ func (m ExecMedia) Fetch(ctx context.Context, id, dir string) (string, error) {
 	out, err := exec.CommandContext(ctx, m.YtDlp, args...).CombinedOutput()
 	if err != nil {
 		msg := string(out)
-		for _, p := range []string{"Private video", "Video unavailable", "members-only", "This live event",
-			"age-restricted", "Sign in to confirm your age", "has been removed", "not available in your country"} {
+		for _, p := range permanentYtDlp {
 			if strings.Contains(msg, p) {
 				return "", PermanentError{"yt-dlp: " + trimTo(msg, 200)}
 			}
