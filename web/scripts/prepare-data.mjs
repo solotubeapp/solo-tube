@@ -4,7 +4,9 @@
 // public/data/explain/<id>.json the AI explanations, public/data/audio/... the
 // pronunciation files those entries point to, and public/data/search.json the subtitle
 // lines Search looks through (the API build searches on the server instead), and
-// public/data/subs/<id>.json the subtitles Clips plays (a clip's lines are cut from them).
+// public/data/subs/<id>.json the subtitles Clips plays (a clip's lines are cut from them),
+// and public/data/dict-all.json the whole dictionary for the Words page (saved words of
+// any video, and words added by hand).
 // Run by `npm run build` (prebuild).
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -166,6 +168,9 @@ export async function prepare({ src, out, tiersFile, log = () => {} }) {
     }
   }
   await writeFile(path.join(out, 'search.json'), JSON.stringify(searchIndex(perVideo)));
+  const all = { entries: dict.entries ?? {}, forms: dict.forms ?? {} };
+  await writeFile(path.join(out, 'dict-all.json'), JSON.stringify(all));
+  for (const a of audioOf(all.entries)) audio.add(a);
   const videos = perVideo.length;
   for (const a of audio) {
     const to = path.join(out, a.slice('data/'.length));

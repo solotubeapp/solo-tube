@@ -126,13 +126,17 @@ describe('prepare', () => {
       tr: 'tài nguyên',
     });
     expect(JSON.parse(await readFile(path.join(out, 'subs/bbbbbbbbbbb.json'), 'utf8'))).toEqual({ cues: [] });
+    expect(Object.keys(JSON.parse(await readFile(path.join(out, 'dict-all.json'), 'utf8')).entries)).toEqual(Object.keys(dict.entries));
     expect((await stat(path.join(out, 'audio/v1/r/us.mp3'))).size).toBe(3);
     expect(log).toHaveBeenCalledWith('missing audio data/audio/v1/h/us.mp3');
     expect(log).toHaveBeenLastCalledWith('prepared 2 videos, 2 dictionaries, 2 audio files');
     // No subtitles file at all, and the default logger.
     await writeFile(path.join(src, 'catalog.json'), JSON.stringify({ videos: [{ id: 'ccccccccccc' }] }));
-    expect(await prepare({ src, out, tiersFile })).toEqual({ videos: 1, audio: 0 });
+    // The whole dictionary's audio is kept for the Words page.
+    expect(await prepare({ src, out, tiersFile })).toEqual({ videos: 1, audio: 2 });
     await writeFile(path.join(src, 'catalog.json'), '{}');
+    await writeFile(path.join(src, 'dict.vi.json'), '{}');
     expect(await prepare({ src, out, tiersFile })).toEqual({ videos: 0, audio: 0 });
+    expect(JSON.parse(await readFile(path.join(out, 'dict-all.json'), 'utf8'))).toEqual({ entries: {}, forms: {} });
   });
 });

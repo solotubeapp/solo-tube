@@ -8,7 +8,6 @@ export const TOPICS: readonly Topic[] = [
   { id: 4, slug: 'daily', name: 'Daily Life & Vlog' },
   { id: 5, slug: 'travel', name: 'Travel' },
   { id: 6, slug: 'food', name: 'Food & Cooking' },
-  { id: 7, slug: 'tv', name: 'TV Shows' },
   { id: 8, slug: 'movies', name: 'Movie Reviews' },
   { id: 9, slug: 'history', name: 'History' },
   { id: 10, slug: 'fun', name: 'Entertainment' },

@@ -17,7 +17,12 @@ import {
   streak,
   toggleIn,
   toggleWord,
+  dueCount,
+  isDue,
+  parseCard,
+  rateWord,
 } from './learner';
+import { AGAIN, GOOD } from '@/lib/words/fsrs';
 
 const NOW = new Date(2026, 11, 19, 10, 0, 0).getTime();
 const DAY = 86_400_000;
@@ -89,6 +94,41 @@ describe('saved words', () => {
     s = { ...s, words: Array.from({ length: FREE.savedWords }, (_, i) => ({ ...word(`w${i}`), savedAt: 0 })) };
     expect(toggleWord(s, word('new'), NOW)).toEqual({ state: s, result: 'full' });
     expect(removeWord(s, 'w0').words).toHaveLength(FREE.savedWords - 1);
+  });
+});
+
+describe('flashcards', () => {
+  it('reads stored schedules, dropping damaged ones', () => {
+    const card = { state: 2, step: null, stability: 3, difficulty: 5, due: NOW, lastReview: NOW - DAY, reps: 2, lapses: 0 };
+    const s = parseState(
+      JSON.stringify({
+        words: [
+          { lemma: 'a', card },
+          { lemma: 'b', card: { state: 9, due: 1 } },
+          { lemma: 'c', card: { state: 1, due: 'x' } },
+          { lemma: 'd', card: { state: 1, due: 5, step: 'x', reps: 'y' } },
+        ],
+      }),
+    );
+    expect(s.words[0]!.card).toEqual(card);
+    expect(s.words[1]!.card).toBeUndefined();
+    expect(s.words[2]!.card).toBeUndefined();
+    expect(s.words[3]!.card).toEqual({ state: 1, step: null, stability: null, difficulty: null, due: 5, lastReview: null, reps: 0, lapses: 0 });
+    expect(parseCard(null)).toBeUndefined();
+  });
+
+  it('counts due words and schedules answers', () => {
+    let s = toggleWord(toggleWord(emptyState(), word('a'), NOW).state, word('b'), NOW).state;
+    expect(dueCount(s, NOW)).toBe(2);
+    s = rateWord(s, 'a', GOOD, NOW, 0);
+    expect(s.words.find((w) => w.lemma === 'a')!.card).toMatchObject({ state: 2, due: NOW + 2 * DAY });
+    expect(isDue(s.words.find((w) => w.lemma === 'a')!, NOW)).toBe(false);
+    expect(dueCount(s, NOW + 2 * DAY)).toBe(2);
+    s = rateWord(s, 'b', AGAIN, NOW);
+    expect(s.words.find((w) => w.lemma === 'b')!.card).toMatchObject({ state: 1, due: NOW + 600_000 });
+    // Reviewing an already scheduled card continues its schedule.
+    s = rateWord(s, 'b', GOOD, NOW + 600_000);
+    expect(s.words.find((w) => w.lemma === 'b')!.card!.reps).toBe(2);
   });
 });
 

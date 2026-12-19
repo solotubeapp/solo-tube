@@ -1,4 +1,5 @@
 import { DEFAULT_LEVEL, parseLevel, type Level } from '@/lib/level';
+import { freshCard, scheduler, type CardState, type FsrsCard, type Rating } from '@/lib/words/fsrs';
 
 /**
  * Everything a learner builds up on the web without an account: settings, saved words,
@@ -31,6 +32,8 @@ export interface SavedWord {
   en: string;
   vi: string;
   savedAt: number;
+  /** Flashcard schedule; none until the first review (a new word is due at once). */
+  card?: FsrsCard;
 }
 
 export interface Progress {
@@ -82,6 +85,24 @@ const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) 
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
+const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** A stored flashcard schedule, or undefined when it is missing or damaged. */
+export function parseCard(v: unknown): FsrsCard | undefined {
+  const c = obj(v);
+  if (typeof c.due !== 'number' || !Number.isFinite(c.due) || ![1, 2, 3].includes(c.state as number)) return undefined;
+  return {
+    state: c.state as CardState,
+    step: numOrNull(c.step),
+    stability: numOrNull(c.stability),
+    difficulty: numOrNull(c.difficulty),
+    due: c.due,
+    lastReview: numOrNull(c.lastReview),
+    reps: num(c.reps),
+    lapses: num(c.lapses),
+  };
+}
+
 /** Reads a stored document, keeping what is valid and defaulting the rest. */
 export function parseState(text: string | null): LearnerState {
   let raw: unknown = null;
@@ -96,15 +117,19 @@ export function parseState(text: string | null): LearnerState {
   const words = (Array.isArray(r.words) ? r.words : [])
     .map(obj)
     .filter((w) => typeof w.lemma === 'string' && w.lemma !== '')
-    .map((w) => ({
-      lemma: str(w.lemma),
-      word: str(w.word) || str(w.lemma),
-      videoId: str(w.videoId),
-      t: num(w.t),
-      en: str(w.en),
-      vi: str(w.vi),
-      savedAt: num(w.savedAt),
-    }));
+    .map((w): SavedWord => {
+      const card = parseCard(w.card);
+      return {
+        lemma: str(w.lemma),
+        word: str(w.word) || str(w.lemma),
+        videoId: str(w.videoId),
+        t: num(w.t),
+        en: str(w.en),
+        vi: str(w.vi),
+        savedAt: num(w.savedAt),
+        ...(card ? { card } : {}),
+      };
+    });
   const progress: Record<string, Progress> = {};
   for (const [k, v] of Object.entries(obj(r.progress))) {
     const p = obj(v);
@@ -166,6 +191,16 @@ export function toggleWord(s: LearnerState, w: Omit<SavedWord, 'savedAt'>, now: 
   if (isSaved(s, w.lemma)) return { state: { ...s, words: s.words.filter((x) => x.lemma !== w.lemma) }, result: 'removed' };
   if (s.words.length >= FREE.savedWords) return { state: s, result: 'full' };
   return { state: { ...s, words: [{ ...w, savedAt: now }, ...s.words] }, result: 'saved' };
+}
+
+/** Due for review: never reviewed yet, or its next review time has come. */
+export const isDue = (w: SavedWord, now: number) => !w.card || w.card.due <= now;
+
+export const dueCount = (s: Pick<LearnerState, 'words'>, now: number) => s.words.filter((w) => isDue(w, now)).length;
+
+/** Records a flashcard answer for `lemma` ("Study again" = again, "Got it" = good). */
+export function rateWord(s: LearnerState, lemma: string, rating: Rating, now: number, fuzz?: number): LearnerState {
+  return { ...s, words: s.words.map((w) => (w.lemma === lemma ? { ...w, card: scheduler.review(w.card ?? freshCard(now), rating, now, fuzz) } : w)) };
 }
 
 export const removeWord = (s: LearnerState, lemma: string): LearnerState => ({ ...s, words: s.words.filter((w) => w.lemma !== lemma) });

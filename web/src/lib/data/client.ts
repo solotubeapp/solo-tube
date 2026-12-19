@@ -32,6 +32,9 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
 export const loadDict = (videoId: string): Promise<Dict> =>
   once(`dict:${videoId}`, async () => toDict(await fetchJson(`/data/dict/${videoId}.json`))).catch(() => toDict({}));
 
+/** The whole dictionary (Words: saved words of any video, words added by hand). */
+export const loadFullDict = (): Promise<Dict> => once('dict:all', async () => toDict(await fetchJson('/data/dict-all.json')));
+
 /** AI explanations of a video's sentences, by cue `i`. */
 export const loadExplains = (videoId: string): Promise<Map<number, Explain>> =>
   once(`explain:${videoId}`, async () => toExplains(await fetchJson(`/data/explain/${videoId}.json`)));

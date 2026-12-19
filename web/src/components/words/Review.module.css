@@ -1,0 +1,154 @@
+/* Flashcard review: one card at a time, centred. */
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--s2);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  transition: width 0.2s;
+}
+.card {
+  margin-top: 24px;
+  padding: 40px 32px 32px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 320px;
+}
+.word {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.speak {
+  color: var(--gt) !important;
+}
+.show {
+  margin-top: auto;
+  min-width: 220px;
+}
+.back {
+  width: 100%;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.meaning {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--gold);
+  margin-top: 2px;
+}
+.heard {
+  width: 100%;
+  margin-top: 20px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--s2);
+  text-align: left;
+}
+.en {
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.mark {
+  background: rgba(33, 202, 89, 0.28);
+  color: inherit;
+  border-radius: 3px;
+  font-weight: 700;
+}
+.watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gt);
+}
+.watch:hover {
+  text-decoration: underline;
+}
+.answers {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+.answers :global(.btn) {
+  flex: 1;
+}
+.answers kbd {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  opacity: 0.6;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.keys {
+  margin-top: 16px;
+  text-align: center;
+}
+.done {
+  margin-top: 48px;
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.doneIc {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gsoft);
+  color: var(--gt);
+  margin-bottom: 8px;
+}
+.doneT {
+  font-size: 24px;
+  font-weight: 700;
+}
+@media (max-width: 699px) {
+  .page {
+    padding: 12px 16px 96px;
+  }
+  .card {
+    padding: 32px 20px 20px;
+    min-height: 280px;
+  }
+  .word {
+    font-size: 32px;
+  }
+  .keys,
+  .answers kbd {
+    display: none;
+  }
+}

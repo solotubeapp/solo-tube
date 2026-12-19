@@ -12,5 +12,15 @@ export default defineConfig([
       '@next/next/no-img-element': 'off',
     },
   },
-  globalIgnores(['coverage/**', '.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'test-results/**', 'playwright-report/**', 'screenshots/**', 'e2e/fake-youtube.js']),
+  globalIgnores([
+    'coverage/**',
+    '.next/**',
+    'out/**',
+    'build/**',
+    'next-env.d.ts',
+    'test-results/**',
+    'playwright-report/**',
+    'screenshots/**',
+    'e2e/fake-youtube.js',
+  ]),
 ]);

@@ -82,7 +82,7 @@ describe('static source (deploy/web-preview/data)', () => {
     const sm = await src.sitemap();
     expect(sm.videos).toHaveLength(6);
     expect(sm.channels).toHaveLength(5);
-    expect(sm.topics).toHaveLength(10);
+    expect(sm.topics).toHaveLength(9);
     const featured = await src.featured(4);
     expect(featured).toHaveLength(4);
     expect(new Set(featured.map((v) => v.channel.id)).size).toBe(4);
@@ -158,7 +158,7 @@ describe('static source edge cases', () => {
     expect((await src.channel('UCaaaaaaaaaaaaaaaaaaaaaa'))?.channel.topicId).toBe(1);
     expect(await src.channel('bad')).toBeNull();
     expect(await src.topic('../x')).toBeNull();
-    expect(await src.topics()).toHaveLength(10);
+    expect(await src.topics()).toHaveLength(9);
     const sm = await src.sitemap();
     expect(sm.channels).toEqual([
       { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', updatedAt: new Date(0).toISOString() },

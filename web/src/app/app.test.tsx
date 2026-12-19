@@ -17,6 +17,10 @@ import Clips, { generateMetadata as clipsMeta } from './(en)/clips/page';
 import ClipsVi, { generateMetadata as clipsMetaVi } from './(vi)/vi/clips/page';
 import ClipPage, { generateMetadata as clipMeta, generateStaticParams as clipParams } from './(en)/clips/[id]/page';
 import ClipPageVi, { generateMetadata as clipMetaVi } from './(vi)/vi/clips/[id]/page';
+import Words, { metadata as wordsMeta } from './(en)/words/page';
+import WordsVi, { metadata as wordsMetaVi } from './(vi)/vi/words/page';
+import Review, { metadata as reviewMeta } from './(en)/words/review/page';
+import ReviewVi, { metadata as reviewMetaVi } from './(vi)/vi/words/review/page';
 
 /** Pages return async server components; resolve them the way React would. */
 async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
@@ -114,6 +118,17 @@ describe('app routes', () => {
     render(await resolve(ClipPageVi(params(id))));
     await expect(resolve(ClipPage(params('nope')))).rejects.toThrow();
     uninstall();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders Words and the review session, never indexed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    for (const m of [wordsMeta, wordsMetaVi, reviewMeta, reviewMetaVi]) expect(m.robots).toMatchObject({ index: false });
+    expect(wordsMeta.title).toBe('Words');
+    for (const P of [Words, WordsVi, Review, ReviewVi]) render(await resolve(P())).unmount();
     vi.unstubAllGlobals();
   });
 

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useHref, useT } from '@/i18n';
 import type { ChannelSummary } from '@/lib/data/library';
-import { streak } from '@/lib/store/learner';
+import { dueCount, streak } from '@/lib/store/learner';
 import { useLearner } from '@/lib/store/store';
 import { useClock } from '@/lib/hooks/use-clock';
 import { Avatar } from '@/components/cards/Avatar';
@@ -52,7 +52,7 @@ function SideNav({ active, channels, onNavigate }: { active: NavKey; channels: r
   const t = useT();
   const href = useHref();
   const follows = useLearner((x) => x.follows);
-  const due = useLearner((x) => x.words.length);
+  const due = useLearner((x) => dueCount(x, Date.now()));
   const followed = channels.filter((c) => follows.includes(c.id));
   const link = ({ key, icon, path, rail }: Item, badge?: string) => (
     <Link key={key} href={href(path)} className={`${s.nav} ${rail ? s.r : ''}`} aria-current={active === key ? 'page' : undefined} onClick={onNavigate}>

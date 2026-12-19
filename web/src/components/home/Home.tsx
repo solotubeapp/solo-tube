@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useHref, useT } from '@/i18n';
 import type { Library } from '@/lib/data/library';
-import { continueWatching, FREE, minutesToday, streak, type LearnerState } from '@/lib/store/learner';
+import { continueWatching, dueCount, FREE, minutesToday, streak, type LearnerState } from '@/lib/store/learner';
 import { useLearner } from '@/lib/store/store';
 import { useClock } from '@/lib/hooks/use-clock';
 import { ClipCard, VideoCard } from '@/components/cards/Cards';
@@ -49,7 +49,7 @@ function LearnBar({ onPickLevel }: { onPickLevel: () => void }) {
   const now = useClock();
   const min = minutesToday(s, now);
   const days = streak(s, now);
-  const due = s.words.length;
+  const due = dueCount(s, now);
   return (
     <div className={h.learnbar}>
       <GoalRing minutes={min} goal={FREE.dailyGoalMin} />
