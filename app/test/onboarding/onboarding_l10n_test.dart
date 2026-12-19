@@ -198,9 +198,10 @@ void main() {
 
   /// Every word of [text] sits on one line, and nothing is cut.
   void expectWordsWhole(WidgetTester tester, Finder text) {
-    final paragraph = tester.renderObject<RenderParagraph>(text);
+    final paragraph = tester.renderObject<RenderParagraph>(find.descendant(of: text, matching: find.byType(RichText)));
     final s = paragraph.text.toPlainText();
-    for (final m in RegExp(r'\S+').allMatches(s)) {
+    // Split at plain spaces only: words joined by no-break spaces stay together.
+    for (final m in RegExp(r'[^ \n]+').allMatches(s)) {
       final boxes = paragraph.getBoxesForSelection(TextSelection(baseOffset: m.start, extentOffset: m.end));
       expect(boxes.map((b) => b.top.round()).toSet(), hasLength(1), reason: '"${m.group(0)}" in "$s" is broken across lines');
     }
@@ -311,7 +312,7 @@ void main() {
       expect(find.text('Bước 2/2'), findsOneWidget);
       expect(find.text('Chọn ít nhất 3 chủ đề'), findsOneWidget);
       expect(find.text('Đã chọn 0 · đổi lúc nào cũng được trong Profile'), findsOneWidget);
-      for (final name in ['Du lịch', 'Lịch sử', 'Giải trí']) {
+      for (final name in [for (final id in [5, 9, 10]) vi.topicTileName(Topic.all.firstWhere((t) => t.id == id))]) {
         await t.ensureVisible(find.text(name));
         await t.tap(find.text(name));
         await t.pump();
@@ -344,7 +345,7 @@ void main() {
         await pump(t, const TopicsScreen(), size: size, scale: scale);
         final scrollable = find.byType(Scrollable).first;
         for (final topic in Topic.all) {
-          final name = find.text(vi.topicName(topic));
+          final name = find.text(vi.topicTileName(topic));
           await t.scrollUntilVisible(name, 120, scrollable: scrollable);
           await t.pump();
           expectWordsWhole(t, name);
@@ -354,6 +355,21 @@ void main() {
         expect(t.takeException(), isNull);
       });
     }
+
+    testWidgets('screen readers hear the plain name', (t) async {
+      final handle = t.ensureSemantics();
+      await pump(t, const TopicsScreen());
+      expect(find.bySemanticsLabel('Kinh doanh & Khởi nghiệp'), findsOneWidget);
+      expect(find.text('Kinh\u00A0doanh & Khởi\u00A0nghiệp'), findsOneWidget);
+      handle.dispose();
+    });
+
+    test('tile names are the names, with words joined by no-break spaces', () {
+      for (final topic in Topic.all) {
+        expect(vi.topicTileName(topic).replaceAll('\u00A0', ' '), vi.topicName(topic));
+        expect(en.topicTileName(topic), topic.name);
+      }
+    });
 
     test('TopicGridLayout: one column when a name would not fit a half-width tile', () {
       // A name of one very long word can never fit a narrow tile.

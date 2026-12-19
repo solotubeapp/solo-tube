@@ -129,7 +129,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
   Widget _page(BuildContext context, StPalette p, bool ready) {
     // Onboarding speaks the learner's language; Settings is the app's English.
     final s = widget.editing ? const EnOnboardingStrings() : ref.watch(onboardingStringsProvider);
-    final names = {for (final t in Topic.all) t.id: s.topicName(t)};
+    final names = {for (final t in Topic.all) t.id: (s.topicName(t), s.topicTileName(t))};
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -163,7 +163,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                     // between words and are never cut (QA round 6 Android N4).
                     SliverLayoutBuilder(
                       builder: (context, c) {
-                        final layout = TopicGridLayout.of(c.crossAxisExtent, MediaQuery.textScalerOf(context), names: names.values);
+                        final layout = TopicGridLayout.of(c.crossAxisExtent, MediaQuery.textScalerOf(context), names: names.values.map((n) => n.$2));
                         return SliverGrid(
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: layout.columns,
@@ -197,7 +197,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
     );
   }
 
-  Widget _topicTile(Topic t, String name, StPalette p) {
+  Widget _topicTile(Topic t, (String, String) name, StPalette p) {
     final on = _picked.contains(t.id);
     return ChoiceSemantics(
       selected: on,
@@ -222,7 +222,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                 Icon(topicIcons[t.id], size: 22, color: on ? p.accent : p.muted),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(name, style: TopicGridLayout.nameStyle),
+                  child: Text(name.$2, semanticsLabel: name.$2 == name.$1 ? null : name.$1, style: TopicGridLayout.nameStyle),
                 ),
               ],
             ),

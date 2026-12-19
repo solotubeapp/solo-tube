@@ -83,6 +83,11 @@ abstract interface class OnboardingStrings {
   String pickAtLeast(int n);
   String topicName(Topic t);
 
+  /// [topicName] as laid out in a topic tile: words that belong together are joined
+  /// by no-break spaces, so a wrapped name never splits them ("Khoa học / dễ hiểu",
+  /// not "Khoa học dễ / hiểu"). Screen readers get [topicName].
+  String topicTileName(Topic t);
+
   // Sign-in (from Welcome, before onboarding is finished) ---------------------
   String get signInTitle;
   String get signInSubtitle;
@@ -181,6 +186,8 @@ final class EnOnboardingStrings implements OnboardingStrings {
   String pickAtLeast(int n) => 'Pick at least $n';
   @override
   String topicName(Topic t) => t.name;
+  @override
+  String topicTileName(Topic t) => t.name;
 
   @override
   String get signInTitle => 'Save your progress';
@@ -319,6 +326,22 @@ final class ViOnboardingStrings implements OnboardingStrings {
   String pickAtLeast(int n) => 'Chọn ít nhất $n chủ đề';
   @override
   String topicName(Topic t) => _topics[t.id] ?? t.name;
+  @override
+  String topicTileName(Topic t) => _tiles[t.id] ?? topicName(t);
+
+  /// Vietnamese words are written as separate syllables; each word's syllables stay
+  /// on one line.
+  static const _tiles = <int, String>{
+    1: 'Kinh\u00A0doanh & Khởi\u00A0nghiệp',
+    2: 'Công\u00A0nghệ & AI',
+    3: 'Khoa\u00A0học dễ\u00A0hiểu',
+    4: 'Đời\u00A0sống & Vlog',
+    5: 'Du\u00A0lịch',
+    6: 'Ẩm\u00A0thực & Nấu\u00A0ăn',
+    8: 'Review\u00A0phim',
+    9: 'Lịch\u00A0sử',
+    10: 'Giải\u00A0trí',
+  };
 
   static const _topics = <int, String>{
     1: 'Kinh doanh & Khởi nghiệp',

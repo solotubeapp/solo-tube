@@ -208,7 +208,8 @@ void main() {
     await step('topics', () async {
       await tapText('Tiếp tục');
       await shot('04-topics-empty');
-      for (final topic in ['Kinh doanh & Khởi nghiệp', 'Công nghệ & AI', 'Khoa học dễ hiểu', 'Lịch sử']) {
+      // Tile names join a word's syllables with no-break spaces.
+      for (final topic in ['Kinh\u00A0doanh & Khởi\u00A0nghiệp', 'Công\u00A0nghệ & AI', 'Khoa\u00A0học dễ\u00A0hiểu', 'Lịch\u00A0sử']) {
         await tapText(topic);
       }
       await shot('05-topics-picked');

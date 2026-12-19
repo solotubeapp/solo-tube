@@ -175,8 +175,8 @@ void main() {
     expect(find.byType(TopicsScreen), findsOneWidget);
     expect(find.text('Bước 2/2'), findsOneWidget);
     // The answers kept from an earlier run (1, 2, 3): one more, and one less.
-    await tester.tap(find.text('Du lịch'));
-    await tester.tap(find.text('Khoa học dễ hiểu'));
+    await tester.tap(find.text('Du\u00A0lịch'));
+    await tester.tap(find.text('Khoa\u00A0học dễ\u00A0hiểu'));
     await _settle(tester);
     await tester.tap(find.text('Tiếp tục'));
     await _settle(tester);
