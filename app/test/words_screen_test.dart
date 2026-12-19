@@ -163,6 +163,50 @@ void main() {
     expect(exported.single.length, sample().length);
   });
 
+  group('export corners', () {
+    final premium = {
+      'settings': jsonEncode({'dev_premium': true}),
+    };
+
+    testWidgets('nothing saved: no export button', (tester) async {
+      await pumpApp(tester, now: now, prefs: premium);
+      expect(find.byKey(const ValueKey('words-export')), findsNothing);
+    });
+
+    testWidgets('a failed PDF says so, and export works again after', (tester) async {
+      var fail = true, made = 0;
+      await pumpApp(
+        tester,
+        now: now,
+        words: sample(),
+        prefs: premium,
+        overrides: [
+          wordsPdfExporterProvider.overrideWithValue((w) async {
+            if (fail) throw StateError('no fonts');
+            made++;
+          }),
+        ],
+      );
+      await tester.tap(find.byTooltip('Export to PDF'));
+      await tester.pump();
+      expect(find.text('Couldn’t create the PDF. Try again.'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.byTooltip('Export to PDF'));
+      await tester.pumpAndSettle();
+      expect(made, 1);
+    });
+  });
+
+  testWidgets('an empty filter says what would be there', (tester) async {
+    await pumpApp(tester, now: now, words: [word('commute', card: reviewCard(now, inDays: 3))]);
+    await tester.tap(find.text('Review 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing to review right now. Nice work!'), findsOneWidget);
+    await tester.tap(find.text('Mastered 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Words you know well for weeks show up here.'), findsOneWidget);
+  });
+
   testWidgets('sheets from the Words tab cover the tab bar and are opaque', (tester) async {
     await pumpApp(tester, now: now, words: sample());
     final screen = tester.getSize(find.byType(MaterialApp));

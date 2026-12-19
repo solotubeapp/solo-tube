@@ -181,11 +181,8 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
   Future<void> _export(BuildContext context) async {
     if (!ref.read(entitlementProvider).isPremium) return showPremium(context, feature: 'Export to PDF');
     final messenger = ScaffoldMessenger.of(context);
+    // The button shows only with words saved.
     final words = ref.read(savedWordsProvider);
-    if (words.isEmpty) {
-      messenger.showSnackBar(const SnackBar(content: Text('Save some words first, then export them.')));
-      return;
-    }
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
