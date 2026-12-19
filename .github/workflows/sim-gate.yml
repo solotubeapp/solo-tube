@@ -1,0 +1,89 @@
+# Deploy gate (Quoc, 2026-12-18): a tap on the app's play button starts the video,
+# and YouTube's own UI (title, "More videos", logo, ...) is never visible over the
+# player in real Mobile Safari on an iPhone (iOS Simulator). See
+# deploy/web-preview/e2e/sim-gate.mjs for what is checked and how.
+#
+# No safaridriver: it hung on these runners run after run. The page is opened
+# with `simctl openurl`, JavaScript runs through the simulator's Web Inspector
+# socket, taps are real touches from AXe, screenshots come from simctl. Every
+# step has a short time limit, and each video runs in its own job, in parallel.
+#
+# Called by web-preview.yml after the build (artifact "site" of the same run).
+# A push to the gate's own branch runs it against the site built by run
+# SITE_RUN_ID, to work on the gate without rebuilding or deploying anything.
+name: sim-gate
+on:
+  workflow_call:
+  push:
+    branches: ["claude/project-thread-yedtbn"]
+    paths: ["deploy/web-preview/e2e/**", ".github/workflows/sim-gate.yml"]
+permissions:
+  contents: read
+  actions: read
+env:
+  SITE_RUN_ID: "50421142530"
+jobs:
+  iphone:
+    name: iPhone Safari ${{ matrix.video }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+        video: [m4sSThxGQL4, FbSNfj2S6Pw]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the built site (this run)
+        if: github.workflow != 'sim-gate'
+        uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - name: Get the built site (run ${{ env.SITE_RUN_ID }})
+        if: github.workflow == 'sim-gate'
+        uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public, run-id: "${{ env.SITE_RUN_ID }}", github-token: "${{ github.token }}"}
+      - name: Boot an iPhone simulator
+        id: sim
+        timeout-minutes: 10
+        run: |
+          T0=$SECONDS
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              if not m: continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for dev in devs:
+                  if not re.fullmatch(r"iPhone \d+ Pro", dev["name"]): continue
+                  key = (ver, int(re.search(r"\d+", dev["name"]).group()))
+                  if best is None or key > best[0]: best = (key, dev["udid"], dev["name"], rt)
+          print(best[1]); print("simulator:", best[2], best[3], file=sys.stderr)
+          ')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b >/dev/null
+          echo "booted in $((SECONDS - T0)) s"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Install AXe (simulator touches) and the gate
+        timeout-minutes: 8
+        working-directory: deploy/web-preview/e2e
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1", HOMEBREW_NO_ENV_HINTS: "1"}
+        run: |
+          brew install cameroncooke/axe/axe
+          axe --version || true
+          npm install --no-audit --no-fund --omit=optional
+      - name: Tap starts the video, no YouTube UI over the player
+        timeout-minutes: 15
+        working-directory: deploy/web-preview/e2e
+        env: {SIM_UDID: "${{ steps.sim.outputs.udid }}"}
+        run: |
+          cp e2e-setup.html ../public/e2e-setup.html
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          # perl alarm = a hard time limit (macOS has no `timeout`)
+          perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "${{ matrix.video }}"
+      - name: Keep gate screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "sim-gate-${{ matrix.video }}-${{ matrix.runner }}", path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
