@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/events.dart';
@@ -237,6 +239,15 @@ class PlayerSession extends ChangeNotifier {
   bool started = false;
 
   void _onValue(YoutubePlayerValue v) {
+    // Fullscreen left another way (system back, the plugin): undo the turn. Only
+    // after fullscreen was seen on, since values queued before it still say off.
+    if (!kIsWeb && _forcedLandscape) {
+      if (v.fullScreenOption.enabled) {
+        _sawFullscreen = true;
+      } else if (_sawFullscreen) {
+        _restoreOrientation();
+      }
+    }
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
       _probeAd(); // an ad starts and ends with a state change: read the player now
@@ -501,7 +512,41 @@ class PlayerSession extends ChangeNotifier {
       notifyListeners();
     } else {
       controller.enterFullScreen();
+      // The plugin's fullscreen does not turn the screen; on a phone the button
+      // turns it sideways (like rotating the phone), on a tablet it stays as held.
+      if (_isPhone) {
+        _forcedLandscape = true;
+        unawaited(
+          SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]),
+        );
+      }
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     }
+  }
+
+  bool _forcedLandscape = false;
+  bool _sawFullscreen = false;
+  Timer? _orientationTimer;
+
+  static bool get _isPhone {
+    final v = WidgetsBinding.instance.platformDispatcher.views.first;
+    return (v.physicalSize / v.devicePixelRatio).shortestSide < 600;
+  }
+
+  // Back to portrait after a fullscreen the button turned sideways; a moment
+  // later every orientation is allowed again, so rotating still works.
+  void _restoreOrientation({bool now = false}) {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    if (!_forcedLandscape) return;
+    _forcedLandscape = false;
+    _sawFullscreen = false;
+    _orientationTimer?.cancel();
+    if (now) {
+      unawaited(SystemChrome.setPreferredOrientations(const []));
+      return;
+    }
+    unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
+    _orientationTimer = Timer(const Duration(seconds: 2), () => SystemChrome.setPreferredOrientations(const []));
   }
 
   void exitFullscreen() {
@@ -512,6 +557,7 @@ class PlayerSession extends ChangeNotifier {
       notifyListeners();
     } else {
       controller.exitFullScreen();
+      _restoreOrientation();
     }
   }
 
@@ -599,6 +645,13 @@ class PlayerSession extends ChangeNotifier {
     _seekMaskTimer?.cancel();
     _firstStartTimer?.cancel();
     if (pseudoFullscreen) exitBrowserFullscreen();
+    if (!kIsWeb && (_forcedLandscape || (_orientationTimer?.isActive ?? false))) {
+      _forcedLandscape = true;
+      _restoreOrientation(now: true);
+    } else if (!kIsWeb && controller.value.fullScreenOption.enabled) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
+    _orientationTimer?.cancel();
     _saveTimer?.cancel();
     unawaited(saveProgress());
     _sub?.cancel();
