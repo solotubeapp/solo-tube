@@ -2,7 +2,7 @@
   "hosting": [
     {
       "target": "landing",
-      "public": "../../landing/out",
+      "public": "landing",
       "cleanUrls": true,
       "trailingSlash": false,
       "ignore": ["firebase.json", "**/.*", "**/*.txt", "!robots.txt"],

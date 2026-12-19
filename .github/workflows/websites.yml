@@ -57,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {name: landing, path: landing/out}
+        with: {name: landing, path: deploy/websites/landing}
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo

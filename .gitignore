@@ -25,3 +25,5 @@ coverage/
 .next/
 out/
 *.tsbuildinfo
+/deploy/websites/landing/
+/deploy/websites/web/
