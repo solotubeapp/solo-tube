@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,5 +163,94 @@ func TestAsynqLogger(t *testing.T) {
 	l.Error("d")
 	if strings.Join(r.lines, ",") != "debug asynq,info asynq,warn asynq,error asynq" {
 		t.Fatalf("lines: %v", r.lines)
+	}
+}
+
+type fakeSched struct {
+	regErr, runErr error
+	registered     []string
+}
+
+func (f *fakeSched) Register(spec string, task *asynq.Task, _ ...asynq.Option) (string, error) {
+	f.registered = append(f.registered, task.Type())
+	return "id", f.regErr
+}
+func (f *fakeSched) Run() error { return f.runErr }
+func (f *fakeSched) Shutdown()  {}
+
+type fakeServer struct {
+	runErr error
+	stop   chan struct{}
+}
+
+func (f *fakeServer) Run(asynq.Handler) error {
+	if f.runErr != nil {
+		return f.runErr
+	}
+	<-f.stop
+	return nil
+}
+func (f *fakeServer) Shutdown() { close(f.stop) }
+
+func withAsynq(t *testing.T, s *fakeSched, srv *fakeServer) {
+	os, on := newScheduler, newServer
+	t.Cleanup(func() { newScheduler, newServer = os, on })
+	newScheduler = func(asynq.RedisConnOpt, *asynq.SchedulerOpts) scheduler { return s }
+	newServer = func(asynq.RedisConnOpt, asynq.Config) taskServer { return srv }
+}
+
+func TestRunAsynqFailures(t *testing.T) {
+	baseEnv(t)
+	boom := errors.New("boom")
+	for _, c := range []struct {
+		name  string
+		sched *fakeSched
+		srv   *fakeServer
+		want  string
+	}{
+		{"register", &fakeSched{regErr: boom}, &fakeServer{stop: make(chan struct{})}, "register periodic task " + pipeline.TaskSweep + ": boom"},
+		{"scheduler", &fakeSched{runErr: boom}, &fakeServer{stop: make(chan struct{})}, "scheduler: boom"},
+		{"server", &fakeSched{}, &fakeServer{runErr: boom, stop: make(chan struct{})}, "worker: boom"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withAsynq(t, c.sched, c.srv)
+			if err := runFor(t, 10*time.Second); err == nil || err.Error() != c.want {
+				t.Fatalf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+	// Every periodic job is registered when nothing fails.
+	s := &fakeSched{}
+	withAsynq(t, s, &fakeServer{stop: make(chan struct{})})
+	if err := runFor(t, 200*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.registered) != len(periodicJobs()) {
+		t.Fatalf("registered %v", s.registered)
+	}
+}
+
+func TestMainExitCodes(t *testing.T) {
+	baseEnv(t)
+	var code = -1
+	exit = func(c int) { code = c }
+	t.Cleanup(func() { exit = os.Exit })
+	t.Setenv("DATABASE_URL", "::bad")
+	main()
+	if code != 1 {
+		t.Fatalf("main exit = %d, want 1", code)
+	}
+	baseEnv(t)
+	withAsynq(t, &fakeSched{}, &fakeServer{stop: make(chan struct{})})
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if c := start(ctx); c != 0 {
+		t.Fatalf("start = %d", c)
+	}
+	// asynq's Fatal logs and exits.
+	r := &recLog{}
+	asynqLogger{log: r}.Fatal("x")
+	if code != 1 || len(r.lines) != 1 || r.lines[0] != "error asynq fatal" {
+		t.Fatalf("fatal: code %d lines %v", code, r.lines)
 	}
 }

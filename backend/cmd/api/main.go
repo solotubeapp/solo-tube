@@ -17,14 +17,20 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/httpapi"
 )
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err := run(ctx)
-	stop()
-	if err != nil {
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
+func main() { exit(start(context.Background())) }
+
+// start runs until SIGINT/SIGTERM (or parent ends) and returns the exit code.
+func start(parent context.Context) int {
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
 		app.NewLogger("api").Error("api stopped", "err", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // openDeps opens the shared dependencies (a variable so tests can wrap it).

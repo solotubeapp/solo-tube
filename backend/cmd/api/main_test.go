@@ -193,3 +193,24 @@ func TestRunFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestMainExitCodes(t *testing.T) {
+	baseEnv(t)
+	code := -1
+	exit = func(c int) { code = c }
+	t.Cleanup(func() { exit = os.Exit })
+	t.Setenv("DATABASE_URL", "::bad")
+	main()
+	if code != 1 {
+		t.Fatalf("main exit = %d, want 1", code)
+	}
+	baseEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() { done <- start(ctx) }()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	if c := <-done; c != 0 {
+		t.Fatalf("start = %d", c)
+	}
+}
