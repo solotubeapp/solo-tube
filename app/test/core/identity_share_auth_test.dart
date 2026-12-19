@@ -1,3 +1,4 @@
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:solo_tube/auth/local_auth.dart';
 import 'package:solo_tube/core/device_identity.dart';
 import 'package:solo_tube/core/share_link.dart';
 import 'package:solo_tube/data/local_store.dart';
+
+import '../support/fake_browser.dart';
 
 const _deviceInfo = MethodChannel('dev.fluttercommunity.plus/device_info');
 const _share = MethodChannel('dev.fluttercommunity.plus/share');
@@ -95,6 +98,30 @@ void main() {
     test('other platforms report "other" with no name', () async {
       final d = await load(TargetPlatform.linux, () => fail('not asked'));
       expect((d.platform, d.name), ('other', ''));
+    });
+
+    test('web: the browser and system the page reports', () async {
+      useWeb();
+      final info = DeviceInfoPlugin.setMockInitialValues(
+        webBrowserInfo: WebBrowserInfo(
+          appCodeName: 'Mozilla',
+          appName: 'Netscape',
+          appVersion: '5.0',
+          deviceMemory: 8,
+          language: 'vi',
+          languages: const ['vi'],
+          platform: 'MacIntel',
+          product: 'Gecko',
+          productSub: '20030107',
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          vendor: 'Google Inc.',
+          vendorSub: '',
+          maxTouchPoints: 0,
+          hardwareConcurrency: 8,
+        ),
+      );
+      final d = await DeviceIdentity.load(local, info: info);
+      expect((d.platform, d.name), ('web', 'Chrome on Mac'));
     });
 
     test('webName covers every browser and system', () {

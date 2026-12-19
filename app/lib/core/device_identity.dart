@@ -41,7 +41,7 @@ class DeviceIdentity {
   }
 
   /// Reads the device name; never fails (an unknown name is just empty).
-  static Future<DeviceIdentity> load(LocalStore local) async {
+  static Future<DeviceIdentity> load(LocalStore local, {@visibleForTesting DeviceInfoPlugin? info}) async {
     final platform = AppPlatform.isWeb
         ? 'web'
         : switch (defaultTargetPlatform) {
@@ -51,15 +51,15 @@ class DeviceIdentity {
           };
     var name = '';
     try {
-      final info = DeviceInfoPlugin();
+      final plugin = info ?? DeviceInfoPlugin();
       if (AppPlatform.isWeb) {
-        final w = await info.webBrowserInfo;
+        final w = await plugin.webBrowserInfo;
         name = webName(w.browserName.name, w.platform ?? '', w.userAgent ?? '');
       } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-        final i = await info.iosInfo;
+        final i = await plugin.iosInfo;
         name = i.modelName.isNotEmpty ? i.modelName : i.model;
       } else if (defaultTargetPlatform == TargetPlatform.android) {
-        final a = await info.androidInfo;
+        final a = await plugin.androidInfo;
         name = a.model.isEmpty ? '' : (a.model.toLowerCase().startsWith(a.manufacturer.toLowerCase()) ? a.model : '${_cap(a.manufacturer)} ${a.model}');
       }
     } catch (_) {}

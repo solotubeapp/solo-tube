@@ -12,6 +12,7 @@ import 'package:solo_tube/core/app_frame.dart';
 import 'package:solo_tube/core/config.dart';
 import 'package:solo_tube/core/orientation.dart';
 import 'package:solo_tube/data/install_secrets.dart';
+import 'package:solo_tube/data/install_secrets_stub.dart' as stub;
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/notifications/push_messaging.dart';
 import 'package:solo_tube/features/notifications/system_notifications.dart';
@@ -102,6 +103,15 @@ void main() {
       expect(again.deviceId, id);
       expect(again.deviceKey, key);
       expect(again.pendingMerge?.$1, 'guest-token');
+
+      // A value set to null is gone, for this launch and the next.
+      await secrets.set(InstallSecrets.keys.first, null);
+      expect(secrets.get(InstallSecrets.keys.first), isNull);
+      expect((await AsyncInstallSecrets.open(SharedPreferencesAsync())).get(InstallSecrets.keys.first), isNull);
+    });
+
+    test('the web build has no Android backup to keep the secrets out of', () async {
+      expect(await stub.openAndroidInstallSecrets(), isNull);
     });
 
     test('a restored install (old phone\'s preferences, empty install store) gets a new id and key', () async {
