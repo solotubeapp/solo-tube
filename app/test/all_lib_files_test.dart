@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import
 
 import 'package:solo_tube/app.dart';
+import 'package:solo_tube/bootstrap.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/auth/firebase_auth_service.dart';
 import 'package:solo_tube/auth/local_auth.dart';

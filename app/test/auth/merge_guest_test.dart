@@ -3,7 +3,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/data/local_store.dart';
-import 'package:solo_tube/main.dart' show mergeGuestReliably;
+import 'package:solo_tube/bootstrap.dart' show mergeGuestReliably;
 
 import '../support/fake_server.dart';
 
