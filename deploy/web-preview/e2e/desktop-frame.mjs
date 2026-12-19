@@ -55,6 +55,9 @@ const failures = [];
 // Synchronous writes: a job killed by its timeout still shows how far it got.
 const log = (line) => writeSync(1, line + '\n');
 const report = (o) => log('DESKTOP_FRAME ' + JSON.stringify(o));
+// A step that doesn't answer in [ms] (a frame stuck in WebKit) gives [fallback].
+const within = (ms, promise, fallback = null) =>
+  Promise.race([promise.catch(() => fallback), new Promise((r) => setTimeout(() => r(fallback), ms))]);
 
 // Runs in our player page (about:srcdoc): the clip rectangle and YouTube's frame in it.
 const PLAYER_PAGE = `(() => {
@@ -129,30 +132,36 @@ async function playwrightRun(kind) {
         try {
           log(`${kind} ${w}x${h} ${name}: open`);
           await p.goto(base + path, { timeout: 60_000, waitUntil: 'domcontentloaded' });
-          await p.waitForTimeout(12_000);
-          let fe = await p.$('iframe');
-          if (!fe) { report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'] }); failures.push(`${kind} ${w}x${h} ${name}: no player`); continue; }
-          const box0 = await fe.boundingBox();
-          await p.mouse.click(box0.x + box0.width / 2, box0.y + box0.height / 2);
+          let fe = null;
+          for (let i = 0; i < 30 && !fe; i++) { await p.waitForTimeout(1000); fe = await within(5000, p.$('iframe')); }
+          await p.waitForTimeout(3000);
+          if (!fe) {
+            report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'] });
+            failures.push(`${kind} ${w}x${h} ${name}: no player`);
+            await within(15_000, p.screenshot({ path: `${dir}/${kind}-${w}x${h}-${name}-noplayer.png` }));
+            continue;
+          }
+          const box0 = await within(5000, fe.boundingBox());
+          if (box0) await within(5000, p.mouse.click(box0.x + box0.width / 2, box0.y + box0.height / 2));
           for (const at of [2, 8]) {
             await p.waitForTimeout(at === 2 ? 2000 : 6000);
-            fe = (await p.$('iframe')) || fe;
-            const box = await fe.boundingBox().catch(() => null);
+            fe = (await within(5000, p.$('iframe'))) || fe;
+            const box = await within(5000, fe.boundingBox());
             const src = p.frames().find((f) => f.url() === 'about:srcdoc');
             const yt = p.frames().find((f) => /youtube(-nocookie)?\.com\/embed/.test(f.url()));
-            const player = src ? await src.evaluate(PLAYER_PAGE).catch(() => null) : null;
-            const youtube = yt ? await yt.evaluate(YOUTUBE).catch((e) => ({ err: String(e).slice(0, 80) })) : null;
-            const column = await p.evaluate(() => Math.min(innerWidth, 840));
+            const player = src ? await within(10_000, src.evaluate(PLAYER_PAGE)) : null;
+            const youtube = yt ? await within(10_000, yt.evaluate(YOUTUBE), { err: 'no answer' }) : null;
+            const column = await within(5000, p.evaluate(() => Math.min(innerWidth, 840)), 0);
             const o = judge({ engine: kind, size: [w, h], page: name, at, box: box && [box.x, box.y, box.width, box.height].map(Math.round), column, player, youtube });
             report(o);
             for (const v of o.verdict) if (/PICTURE_CROPPED|YOUTUBE_UI|CLIP_NOT|NO_PLAYER/.test(v)) failures.push(`${kind} ${w}x${h} ${name} +${at}s: ${v}`);
-            await p.screenshot({ path: `${dir}/${kind}-${w}x${h}-${name}-${at}s.png` });
+            await within(15_000, p.screenshot({ path: `${dir}/${kind}-${w}x${h}-${name}-${at}s.png` }));
           }
         } catch (e) {
           report({ engine: kind, size: [w, h], page: name, error: String(e).slice(0, 200) });
           failures.push(`${kind} ${w}x${h} ${name}: ${String(e).slice(0, 120)}`);
         } finally {
-          await ctx.close();
+          await within(10_000, ctx.close());
         }
       }
     }
