@@ -1,4 +1,5 @@
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solo_tube/features/clips/clip_logic.dart';
 import 'package:solo_tube/features/clips/clip_player.dart';
@@ -90,34 +91,45 @@ void main() {
     });
   });
 
-  test("YouTube's chrome is masked for a few seconds after a start or a loop", () {
+  test("on the web, our centre button covers YouTube's centre control for a few seconds after a start, a loop or a resume", () {
+    ClipPlayback.web = true;
+    addTearDown(() => ClipPlayback.web = kIsWeb);
     fakeAsync((async) {
       final pb = make();
-      expect(pb.recentlySeeked, isFalse);
+      expect(pb.youtubeCentreUp, isFalse);
       pb.play();
       async.flushMicrotasks();
-      expect(pb.recentlySeeked, isTrue, reason: 'YouTube shows its title bar when playback starts');
-      expect(pb.firstStartTop, isTrue);
-      async.elapse(ClipPlayback.seekMask);
-      expect(pb.recentlySeeked, isFalse);
-      expect(pb.firstStartTop, isTrue, reason: 'paid-promotion label on the first start');
-      async.elapse(ClipPlayback.firstStartMask);
-      expect(pb.firstStartTop, isFalse);
+      expect(pb.youtubeCentreUp, isTrue, reason: 'YouTube shows its play/pause disc when playback starts');
+      async.elapse(ClipPlayback.centreShow);
+      expect(pb.youtubeCentreUp, isFalse);
 
       embed.tick(52);
       async.flushMicrotasks();
-      expect(pb.recentlySeeked, isTrue, reason: 'the loop is a seek');
-      expect(pb.firstStartTop, isFalse, reason: 'only on the first start');
-      async.elapse(ClipPlayback.seekMask);
-      expect(pb.recentlySeeked, isFalse);
+      expect(pb.youtubeCentreUp, isTrue, reason: 'the loop is a seek');
+      async.elapse(ClipPlayback.centreShow);
+      expect(pb.youtubeCentreUp, isFalse);
 
-      // Pause and resume: masked again after the resume.
       pb.togglePlay();
       async.flushMicrotasks();
-      async.elapse(ClipPlayback.seekMask);
+      async.elapse(ClipPlayback.centreShow);
       pb.togglePlay();
       async.flushMicrotasks();
-      expect(pb.recentlySeeked, isTrue);
+      expect(pb.youtubeCentreUp, isTrue, reason: 'resume');
+      pb.dispose();
+    });
+  });
+
+  test('in the app the YouTube UI is hidden inside the frame, so no centre cover is needed', () {
+    ClipPlayback.web = false;
+    addTearDown(() => ClipPlayback.web = kIsWeb);
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      expect(pb.youtubeCentreUp, isFalse);
+      embed.tick(52);
+      async.flushMicrotasks();
+      expect(pb.youtubeCentreUp, isFalse);
       pb.dispose();
     });
   });
@@ -132,6 +144,40 @@ void main() {
       expect(embed.seeks, ['seek 10.0']);
       expect(embed.log.sublist(embed.log.indexOf('seek 10.0')), containsAllInOrder(['seek 10.0', 'play']));
       expect(pb.playing, isTrue);
+      pb.dispose();
+    });
+  });
+
+  test("the empty frame's \"invalid parameter\" report (web, before the clip is cued) does not fail the clip", () {
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      embed.setState(PlayerState.unknown, error: YoutubeError.invalidParam);
+      async.flushMicrotasks();
+      expect(pb.failed, isFalse);
+      pb.dispose();
+    });
+  });
+
+  test('a streaming error (5) mid-clip is retried once where it was, the second one fails the clip', () {
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      embed.tick(30);
+      async.flushMicrotasks();
+      embed.log.clear();
+      embed.setState(PlayerState.unknown, error: YoutubeError.html5Error);
+      async.flushMicrotasks();
+      async.elapse(Duration.zero);
+      expect(pb.failed, isFalse);
+      expect(embed.log.where((c) => c.startsWith("cue")), isNotEmpty, reason: 'cued again');
+      embed.setState(PlayerState.playing);
+      async.flushMicrotasks();
+      embed.setState(PlayerState.unknown, error: YoutubeError.html5Error);
+      async.flushMicrotasks();
+      expect(pb.failed, isTrue);
       pb.dispose();
     });
   });

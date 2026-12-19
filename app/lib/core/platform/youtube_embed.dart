@@ -6,10 +6,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../theme/colors.dart';
+import '../../features/player/cropped_player.dart';
 import 'yt_direct.dart' as direct;
 
-/// The player package's page template, which it loads on first use.
-const playerHtmlAsset = 'packages/youtube_player_iframe/assets/player.html';
+/// The player page template the app's players load on first use (see
+/// CroppedYoutubePlayerController).
+const playerHtmlAsset = playerPageAsset;
 
 /// Reads [playerHtmlAsset] once at start (web): the bundle keeps it, so a player
 /// opened later while offline doesn't throw an uncaught "asset does not exist" error
@@ -220,7 +222,8 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
     @visibleForTesting this._playerView,
   }) : _key = key {
     _playerReady = playerReady ?? _defaultPlayerReady;
-    controller = YoutubePlayerController(params: params, key: key);
+    // Keeps YouTube's own UI out of sight without covering the video.
+    controller = CroppedYoutubePlayerController(params: params, key: key);
     commands = YtCommands(
       key: key,
       bridgeSeek: (t) => controller.seekTo(seconds: t, allowSeekAhead: true),

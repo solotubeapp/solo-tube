@@ -339,13 +339,14 @@ class _ClipVideo extends StatelessWidget {
   static const _chipStyle = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white);
 }
 
-/// Covers YouTube's own chrome: the poster until the clip first plays (and on
-/// error), black bands over the title and "More videos" strips while paused and for
-/// a few seconds after every start, resume and loop (YouTube flashes its title bar
-/// and logo then, even with controls off), the top band for the first seconds of the
-/// first play (paid-promotion label), and the play / tap-to-play button. Taps never
-/// reach YouTube (the iframe's input is locked on the web). A WebKit iPhone gate
-/// checks this before every deploy (deploy/web-preview/e2e/yt-features.mjs).
+/// What the clip draws over the video: the poster until the clip first plays (and
+/// on error), and the play / tap-to-play button. YouTube's title bar, "More
+/// videos" row and logo never need covering: the player page turns them off in
+/// the app and crops them off on the web (CroppedYoutubePlayerController). On the
+/// web YouTube's centre play/pause disc can still show for a few seconds after a
+/// start, resume or loop, and while paused: the clip's own button, opaque and
+/// larger, stands over it then. Taps never reach YouTube (the iframe's input is
+/// locked on the web).
 class _Mask extends StatelessWidget {
   const _Mask({required this.clip, required this.playback});
   final Clip clip;
@@ -357,39 +358,15 @@ class _Mask extends StatelessWidget {
     final poster = pb == null || !pb.started || pb.failed;
     final paused = pb != null && pb.started && !pb.playing && !pb.failed;
     final playing = pb != null && pb.playing;
-    final topBand = paused || (playing && (pb.recentlySeeked || pb.firstStartTop));
-    final bottomBand = paused || (playing && pb.recentlySeeked);
-    if (playing && !topBand) return const SizedBox.shrink();
+    final centre = pb != null && playing && pb.youtubeCentreUp;
+    if (playing && !centre) return const SizedBox.shrink();
+    // On the web the button stands over YouTube's own centre disc: opaque, larger.
+    final web = ClipPlayback.web;
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (poster) ThumbImage(videoId: clip.videoId, url: clip.video.thumbnailUrl),
-          if (topBand || bottomBand)
-            LayoutBuilder(
-              builder: (context, c) => Stack(
-                children: [
-                  if (topBand)
-                    Positioned(
-                      key: const ValueKey('clip-mask-top'),
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      height: c.maxHeight * 0.24,
-                      child: const ColoredBox(color: Colors.black),
-                    ),
-                  if (bottomBand)
-                    Positioned(
-                      key: const ValueKey('clip-mask-bottom'),
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: c.maxHeight * 0.28,
-                      child: const ColoredBox(color: Colors.black),
-                    ),
-                ],
-              ),
-            ),
           if (pb != null && pb.failed)
             Container(
               color: Colors.black.withValues(alpha: 0.6),
@@ -401,16 +378,24 @@ class _Mask extends StatelessWidget {
                 style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
               ),
             )
-          else if (pb != null && (pb.needsTap || pb.userPaused || paused))
+          else if (pb != null && (pb.needsTap || pb.userPaused || paused || centre))
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), shape: BoxShape.circle),
-                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+                    key: const ValueKey('clip-centre-button'),
+                    width: web ? 72 : 60,
+                    height: web ? 72 : 60,
+                    decoration: BoxDecoration(
+                      color: web ? Colors.black : Colors.black.withValues(alpha: 0.55),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      centre ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: web ? 40 : 36,
+                    ),
                   ),
                   if (pb.needsTap) ...[
                     const SizedBox(height: 8),
