@@ -116,6 +116,19 @@ void main() {
     Rect playerRect() => t.getRect(playerFinder.first);
     bool playing() => state() == PlayerState.playing || state() == PlayerState.buffering;
 
+    // YouTube refuses playback on some CI runners ("Sign in to confirm you're not
+    // a bot"); the app then shows its can't-play line. Steps that need a playing
+    // video are reported BLOCKED (skipped), not failed (owner's rule).
+    var blocked = false;
+    bool cantPlayShown() => find.textContaining("can't play this video").evaluate().isNotEmpty;
+    Future<void> needsPlayback(String name, Future<void> Function() body) async {
+      if (blocked) {
+        failures.add('BLOCKED $name: skipped, YouTube refused playback on this runner');
+        return;
+      }
+      await body();
+    }
+
     // The app's controls hide 3 s after playback starts; a tap on the video shows them.
     Future<void> showControls(String button) async {
       for (var i = 0; i < 3; i++) {
@@ -207,31 +220,53 @@ void main() {
       await wait(1500);
       // The thumbnail YouTube shows until the video is cued covers the app's
       // controls (and swallows taps), so wait for the player first.
-      if (!await waitFor(() => playerFinder.evaluate().isNotEmpty && state() != PlayerState.unknown && state() != PlayerState.unStarted, ms: 45000)) {
+      if (!await waitFor(
+        () => playerFinder.evaluate().isNotEmpty && state() != PlayerState.unknown && state() != PlayerState.unStarted,
+        ms: 45000,
+      )) {
         failures.add('player: the video was not ready after 45 s (YouTube state ${state()})');
       }
       await shot('09-player-ready', waitMs: 1500);
       await showControls('Play');
       await tapLabel('Play');
       if (!await waitFor(playing, ms: 20000)) {
-        failures.add("player: a tap on the app's Play button did not start playback (YouTube state ${state()}); started it through the controller");
+        failures.add(
+          "player: a tap on the app's Play button did not start playback (YouTube state ${state()}); started it through the controller",
+        );
         controller().playVideo();
-        if (!await waitFor(playing, ms: 20000)) throw StateError('the video did not play (YouTube state ${state()})');
+        if (!await waitFor(playing, ms: 20000)) {
+          if (cantPlayShown()) {
+            blocked = true;
+            await shot('10-player-blocked');
+            // The earlier notes about this player were caused by the refusal too.
+            for (var i = 0; i < failures.length; i++) {
+              if (failures[i].startsWith('player:')) failures[i] = 'BLOCKED ${failures[i]}';
+            }
+            throw StateError('BLOCKED: the video did not play (YouTube state ${state()}); YouTube refused this runner');
+          }
+          throw StateError('the video did not play (YouTube state ${state()})');
+        }
       }
       // A subtitle line under the video.
-      await waitFor(() => find.byWidgetPredicate((w) => w is BilingualLine && !w.overlay).evaluate().isNotEmpty, ms: 20000);
+      await waitFor(
+        () => find.byWidgetPredicate((w) => w is BilingualLine && !w.overlay).evaluate().isNotEmpty,
+        ms: 20000,
+      );
       await shot('10-player-playing', waitMs: 5000);
     });
-    await step('word sheet', () async {
-      if (!await tapWord(find.byWidgetPredicate((w) => w is BilingualLine && !w.overlay))) {
-        throw StateError('a tap on a subtitle word did not open the word sheet');
-      }
-      await shot('11-word-sheet', waitMs: 2500);
-      await tapText('Save word');
-      await shot('12-word-saved');
-      await tapBarrier(const Offset(200, 60));
-      if (find.byType(WordSheet).evaluate().isNotEmpty) throw StateError('the word sheet did not close');
-    });
+    await step(
+      'word sheet',
+      () => needsPlayback('word sheet', () async {
+        if (!await tapWord(find.byWidgetPredicate((w) => w is BilingualLine && !w.overlay))) {
+          throw StateError('a tap on a subtitle word did not open the word sheet');
+        }
+        await shot('11-word-sheet', waitMs: 2500);
+        await tapText('Save word');
+        await shot('12-word-saved');
+        await tapBarrier(const Offset(200, 60));
+        if (find.byType(WordSheet).evaluate().isNotEmpty) throw StateError('the word sheet did not close');
+      }),
+    );
     await step('speed', () async {
       await tapLabel('Playback speed');
       await shot('13-speed-sheet');
@@ -242,34 +277,44 @@ void main() {
       await shot('14-transcript', waitMs: 2500);
       await tapText('Hide');
     });
-    await step('fullscreen', () async {
-      if (!playing()) controller().playVideo(); // the word sheet pauses the video
-      await waitFor(playing, ms: 10000);
-      await showControls('Fullscreen');
-      await tapLabel('Fullscreen');
-      await shot('15-fullscreen', waitMs: 4000);
-      await wait(4000); // controls fade out: clean fullscreen with subtitles only
-      await shot('16-fullscreen-clean');
-      // The word sheet in fullscreen: a side panel over the paused video.
-      final overlayLine = find.byWidgetPredicate((w) => w is BilingualLine && w.overlay);
-      await waitFor(() => overlayLine.evaluate().isNotEmpty, ms: 15000);
-      if (await tapWord(overlayLine)) {
-        await shot('16b-fullscreen-word-sheet', waitMs: 2000);
-        await tapBarrier(Offset(screen().width * 0.15, screen().height / 2));
-      } else {
-        failures.add('fullscreen: a tap on a subtitle word did not open the word panel');
-      }
-      await showControls('Exit fullscreen');
-      await tapLabel('Exit fullscreen');
-      await wait(2500);
-      if (controller().value.fullScreenOption.enabled) throw StateError('Exit fullscreen did not leave fullscreen');
-    });
+    await step(
+      'fullscreen',
+      () => needsPlayback('fullscreen', () async {
+        if (!playing()) controller().playVideo(); // the word sheet pauses the video
+        await waitFor(playing, ms: 10000);
+        await showControls('Fullscreen');
+        await tapLabel('Fullscreen');
+        await shot('15-fullscreen', waitMs: 4000);
+        await wait(4000); // controls fade out: clean fullscreen with subtitles only
+        await shot('16-fullscreen-clean');
+        // The word sheet in fullscreen: a side panel over the paused video.
+        final overlayLine = find.byWidgetPredicate((w) => w is BilingualLine && w.overlay);
+        await waitFor(() => overlayLine.evaluate().isNotEmpty, ms: 15000);
+        if (await tapWord(overlayLine)) {
+          await shot('16b-fullscreen-word-sheet', waitMs: 2000);
+          await tapBarrier(Offset(screen().width * 0.15, screen().height / 2));
+        } else {
+          failures.add('fullscreen: a tap on a subtitle word did not open the word panel');
+        }
+        await showControls('Exit fullscreen');
+        await tapLabel('Exit fullscreen');
+        await wait(2500);
+        if (controller().value.fullScreenOption.enabled) throw StateError('Exit fullscreen did not leave fullscreen');
+      }),
+    );
     await step('back home', () async {
       if (playing()) controller().pauseVideo();
+      if (controller().value.fullScreenOption.enabled) {
+        failures.add('back home: still in fullscreen after the fullscreen step; left it through the controller');
+        controller().exitFullScreen();
+        await wait(2500);
+      }
       await tapLabel('Back');
       await wait(2000);
       if (location().startsWith('/watch')) {
-        failures.add("back home: a tap on the player's Back button did not leave the player (the button is under the video overlay); went back through the router");
+        failures.add(
+          "back home: a tap on the player's Back button did not leave the player (the button is under the video overlay); went back through the router",
+        );
         GoRouter.of(t.element(find.byType(Scaffold).last)).pop();
       }
       await shot('17-home-continue-bar', waitMs: 2500);
@@ -299,6 +344,10 @@ void main() {
     FlutterError.onError = testHandler;
     t.takeException(); // collected above, with details
     final size = screen();
-    expect(failures, isEmpty, reason: 'screen ${size.width.round()}x${size.height.round()}:\n${failures.join('\n')}');
+    for (final f in failures.where((f) => f.startsWith('BLOCKED'))) {
+      debugPrint('SKIPPED (YouTube bot check): $f');
+    }
+    final real = failures.where((f) => !f.startsWith('BLOCKED') && !f.contains(': BLOCKED')).toList();
+    expect(real, isEmpty, reason: 'screen ${size.width.round()}x${size.height.round()}:\n${real.join('\n')}');
   }, timeout: const Timeout(Duration(minutes: 15)));
 }

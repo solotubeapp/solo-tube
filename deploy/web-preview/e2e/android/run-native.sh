@@ -35,7 +35,7 @@ cd ..
 echo "================ VERDICT ================"
 echo "flutter drive exit code: $DRIVE"
 WALK=0
-if grep -ahE "STEP FAILED|FAILED STEPS" "$OUT/drive.log" | grep -v "PLAYER STEP" | head -40 | grep .; then WALK=1; echo "the screen walkthrough (screens_test.dart) had failed steps (above)"; fi
+if grep -ahE "STEP FAILED|FAILED STEPS" "$OUT/drive.log" | grep -v "PLAYER STEP" | grep -v "BLOCKED" | head -40 | grep .; then WALK=1; echo "the screen walkthrough (screens_test.dart) had failed steps (above)"; fi
 curl -s -o "$OUT/summary.txt" -w "%{http_code}" http://127.0.0.1:8765/summary > "$OUT/summary.code"
 cat "$OUT/summary.txt"
 cleanup
