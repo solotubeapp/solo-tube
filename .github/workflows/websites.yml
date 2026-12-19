@@ -8,7 +8,7 @@ name: websites
 on:
   workflow_dispatch:
   push:
-    paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json", "deploy/websites/**", ".github/workflows/websites.yml"]
+    paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json", "deploy/websites/**", "deploy/web-preview/data/**", ".github/workflows/websites.yml"]
   pull_request:
     paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json"]
 permissions:
@@ -48,6 +48,13 @@ jobs:
         run: npx next build
       - uses: actions/upload-artifact@v4
         with: {name: landing, path: landing/out, retention-days: 3}
+      # The web app as a static preview: every page pre-rendered from the preview data
+      # (deploy/web-preview/data), no API yet, so sign-ups say "preview" and nothing is sent.
+      - name: Build the web app
+        working-directory: web
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: {name: web, path: web/out, retention-days: 3}
 
   deploy:
     needs: build
@@ -58,6 +65,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: landing, path: deploy/websites/landing}
+      - uses: actions/download-artifact@v4
+        with: {name: web, path: deploy/websites/web}
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
@@ -76,6 +85,13 @@ jobs:
           npx --yes firebase-tools@16 deploy --only hosting:landing --project solotube-app --non-interactive
           gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" -f state=success -f context=websites/landing \
             -f target_url=https://solotube-landing.web.app -f description="landing deployed"
+      - name: Deploy the web app
+        working-directory: deploy/websites
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          npx --yes firebase-tools@16 deploy --only hosting:web --project solotube-app --non-interactive
+          gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" -f state=success -f context=websites/web \
+            -f target_url=https://solotube-web.web.app -f description="web app deployed"
 
   # User-level checks of the deployed landing site: Chrome, Firefox, Safari (WebKit) on
   # desktop, iPhone + iPad portrait/landscape (WebKit), Android (Chrome, Pixel 7). The
@@ -130,3 +146,57 @@ jobs:
           tag="ui-landing-${{ github.run_id }}-safari"
           gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
             --title "Landing screenshots (Safari) ${{ github.run_id }}" --notes "Deployed landing site, run ${{ github.run_id }}"
+
+  # User-level checks of the deployed web app, same engines and devices as the landing
+  # site. YouTube's IFrame API is swapped for web/e2e/fake-youtube.js (CI runners get
+  # YouTube's bot check), so playback, captions, the word card and dictation are tested.
+  web-e2e:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 10
+      - name: Playwright (all engines and devices)
+        working-directory: web
+        env: {E2E_BASE_URL: "https://solotube-web.web.app", E2E_SHOTS_DIR: "${{ github.workspace }}/shots"}
+        run: npx playwright test
+        timeout-minutes: 20
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots >/dev/null 2>&1 || exit 0
+          tag="ui-web-${{ github.run_id }}-pw"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Web app screenshots (Playwright) ${{ github.run_id }}" --notes "Deployed web app, run ${{ github.run_id }}"
+
+  # The real Safari on macOS (safaridriver): layout, storage and theme of the web app.
+  web-safari:
+    needs: deploy
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: sudo safaridriver --enable
+      - run: npm i --prefix /tmp/sd --no-audit --no-fund selenium-webdriver@4
+      - name: Desktop Safari checks
+        env: {NODE_PATH: /tmp/sd/node_modules}
+        run: cp web/e2e/safari.mjs /tmp/sd/ && node /tmp/sd/safari.mjs https://solotube-web.web.app "$PWD/shots"
+        timeout-minutes: 12
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots >/dev/null 2>&1 || exit 0
+          tag="ui-web-${{ github.run_id }}-safari"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Web app screenshots (Safari) ${{ github.run_id }}" --notes "Deployed web app, run ${{ github.run_id }}"

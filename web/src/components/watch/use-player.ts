@@ -59,6 +59,12 @@ export function usePlayer(o: PlayerOptions) {
     setSession(s);
     setFailed(false);
     const box = host.current!;
+    // Closing or hiding the tab never unmounts the page: save the position then too.
+    const save = () => {
+      if (document.visibilityState === 'hidden') s.saveNow();
+    };
+    window.addEventListener('pagehide', s.saveNow);
+    document.addEventListener('visibilitychange', save);
     let cancelled = false;
     let cleanupPlayer = () => {};
     loadYouTubeApi().then(
@@ -88,6 +94,8 @@ export function usePlayer(o: PlayerOptions) {
     );
     return () => {
       cancelled = true;
+      window.removeEventListener('pagehide', s.saveNow);
+      document.removeEventListener('visibilitychange', save);
       cleanupPlayer();
       s.dispose();
       box.replaceChildren();

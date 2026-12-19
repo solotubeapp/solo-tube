@@ -433,6 +433,13 @@ export class PlayerSession {
     this.play();
   }
 
+  /** Saves where the learner is right now (the tab is being hidden or closed). */
+  saveNow = (): void => {
+    if (this.disposed) return;
+    this.sample();
+    this.flushProgress();
+  };
+
   dispose(): void {
     if (this.disposed) return;
     this.sample();

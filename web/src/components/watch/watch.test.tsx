@@ -481,6 +481,23 @@ describe('Watch page (desktop)', () => {
     expect(Object.values(learnerStore().get().minutes)[0]).toBeGreaterThan(0);
   });
 
+  it('saves the position when the tab is hidden or closed', async () => {
+    await mount();
+    act(() => yt().ready());
+    act(() => yt().emit(1));
+    yt().t = 40;
+    const vis = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(learnerStore().get().progress[V1.id]).toBeUndefined();
+    vis.mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(learnerStore().get().progress[V1.id]!.t).toBe(40);
+    vis.mockRestore();
+    yt().t = 55;
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    expect(learnerStore().get().progress[V1.id]!.t).toBe(55);
+  });
+
   it('starts at the time in a ?t= link', async () => {
     window.history.replaceState(null, '', '/watch/x?t=42');
     await mount();

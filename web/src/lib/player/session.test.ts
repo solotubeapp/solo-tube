@@ -294,6 +294,21 @@ describe('PlayerSession', () => {
     expect(plain.s.get().ad).toBe(false);
   });
 
+  it('saves the position on demand (tab hidden or closed), not after close', () => {
+    const { s, yt, hooks } = make();
+    s.attach(yt);
+    s.onState(1);
+    yt.t = 7;
+    advance(1000);
+    const save = s.saveNow;
+    save();
+    expect(hooks.onProgress).toHaveBeenLastCalledWith(7, 100);
+    s.dispose();
+    hooks.onProgress.mockClear();
+    save();
+    expect(hooks.onProgress).not.toHaveBeenCalled();
+  });
+
   it('flushes progress and watched time on close', () => {
     const { s, yt, hooks } = make();
     s.attach(yt);
