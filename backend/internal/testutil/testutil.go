@@ -34,6 +34,8 @@ type Env struct {
 	Redis    *redis.Client
 	DBURL    string
 	RedisURL string
+
+	t testing.TB
 }
 
 // URLs returns TEST_DATABASE_URL and TEST_REDIS_URL, skipping the test when either is unset.
@@ -66,7 +68,7 @@ func DB(t testing.TB) *Env {
 	rdb := redis.NewClient(ropt)
 	Must(t, rdb.FlushDB(ctx).Err())
 	t.Cleanup(func() { rdb.Close() })
-	return &Env{Store: store.New(pool), Pool: pool, Redis: rdb, DBURL: dbURL, RedisURL: redisURL}
+	return &Env{Store: store.New(pool), Pool: pool, Redis: rdb, DBURL: dbURL, RedisURL: redisURL, t: t}
 }
 
 // Must fails the test on a non-nil error.

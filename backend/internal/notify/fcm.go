@@ -7,6 +7,7 @@ import (
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
+	"google.golang.org/api/option"
 )
 
 // Message is a push notification.
@@ -41,11 +42,10 @@ type FCM struct {
 }
 
 // NewFCM builds the sender with Application Default Credentials (service account).
-func NewFCM(ctx context.Context, projectID string) (*FCM, error) {
-	app, err := firebase.NewApp(ctx, &firebase.Config{ProjectID: projectID})
-	if err != nil {
-		return nil, fmt.Errorf("firebase app: %w", err)
-	}
+// opts are extra client options (tests point the endpoint at a fake server).
+func NewFCM(ctx context.Context, projectID string, opts ...option.ClientOption) (*FCM, error) {
+	// NewApp only fails when it has to read the config file, i.e. for a nil config.
+	app, _ := firebase.NewApp(ctx, &firebase.Config{ProjectID: projectID}, opts...)
 	c, err := app.Messaging(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("firebase messaging: %w", err)
