@@ -9,6 +9,7 @@ import '../../widgets/common.dart';
 import '../channels/channel_widgets.dart';
 import 'notifications_controller.dart';
 import 'notification_settings_sheet.dart';
+import '../../widgets/nav.dart';
 
 /// The inbox (design: Notifications, NotificationsEmpty). Opening it marks everything
 /// read; the dots stay for this visit so the learner sees what is new.
@@ -47,7 +48,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.canPop() ? context.pop() : context.go('/home'),
+                    onPressed: () => popOrGo(context, '/home'),
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                     tooltip: 'Back',
                   ),

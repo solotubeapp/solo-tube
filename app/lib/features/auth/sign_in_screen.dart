@@ -8,6 +8,7 @@ import '../../core/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/legal_line.dart';
+import '../../widgets/nav.dart';
 
 final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -80,7 +81,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     await ref.read(authServiceProvider).ensureGuest().catchError((_) {});
     if (!mounted) return;
     // Opened from a screen (Profile, a save prompt): go back there.
-    if (ref.read(profileProvider).onboarded && context.canPop()) return context.pop();
+    if (ref.read(profileProvider).onboarded && context.canPop()) return popOrGo(context, '/home');
     context.go(ref.read(profileProvider).onboarded ? ref.read(onboardingGateProvider).takePending() : '/onboarding/language');
   }
 
@@ -104,7 +105,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       child: Transform.translate(
                         offset: const Offset(-10, 0),
                         child: IconButton(
-                          onPressed: () => context.canPop() ? context.pop() : context.go('/welcome'),
+                          onPressed: () => popOrGo(context, '/welcome'),
                           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                           tooltip: 'Back',
                         ),

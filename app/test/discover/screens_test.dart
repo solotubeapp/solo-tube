@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,6 +151,40 @@ void main() {
     expect(find.text('No videos found'), findsOneWidget);
     expect(find.text('Suggest a channel'), findsOneWidget);
     expect(local.recentSearches, isNot(contains('zzzz')), reason: 'a search that found nothing is not kept');
+  });
+
+  testWidgets('search: the query goes into the address, replacing the entry (QA round 4 #11)', (t) async {
+    final repo = ScreensRepo()..onSearch = (q, f, topic, cur) => SearchResult(videos: [card('aaaaaaaaaaa', title: 'A walk in Hanoi')]);
+    final (_, router) = await pump(t, '/search', repo);
+    await t.enterText(find.byType(TextField), 'walk in');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+    expect(router.state.uri.toString(), '/search?q=walk+in');
+    expect(find.text('A walk in Hanoi'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, 'walk in', reason: 'the same screen, not a new one');
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget, reason: 'one Back leaves search: the query replaced the entry');
+  });
+
+  testWidgets('search: a channel result is a button for screen readers, beside Follow (QA round 4 #12)', (t) async {
+    final handle = t.ensureSemantics();
+    final repo = ScreensRepo()
+      ..onSearch = (q, f, topic, cur) => const SearchResult(
+        channels: [ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', videoCount: 12, levelMin: 4, levelMax: 6)],
+      );
+    await pump(t, '/search?q=city', repo);
+    final row = find.bySemanticsLabel(RegExp('^City Diaries, '));
+    expect(row, findsOneWidget);
+    final data = t.getSemantics(row).getSemanticsData();
+    expect(data.hasFlag(SemanticsFlag.isButton), isTrue);
+    expect(data.hasAction(SemanticsAction.tap), isTrue);
+    expect(find.bySemanticsLabel('Follow'), findsOneWidget);
+    expect(t.getRect(find.bySemanticsLabel('Follow')).height, greaterThanOrEqualTo(44));
+    t.semantics.tap(find.semantics.byLabel(RegExp('^City Diaries, ')));
+    await t.pumpAndSettle();
+    expect(find.byType(ChannelScreen), findsOneWidget);
+    handle.dispose();
   });
 
   testWidgets('search opened from a link: Back goes Home', (t) async {

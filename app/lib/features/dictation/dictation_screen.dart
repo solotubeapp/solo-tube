@@ -22,6 +22,7 @@ import 'dictation_hooks.dart';
 import 'dictation_items.dart';
 import 'limit_sheet.dart';
 import '../../widgets/sheets.dart';
+import '../../widgets/nav.dart';
 
 /// Opens dictation (all sentences, or one video's), or the "come back tomorrow"
 /// sheet over the current screen when today's Free sentences are used up. Entry
@@ -139,7 +140,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     super.dispose();
   }
 
-  void _close() => context.canPop() ? context.pop() : context.go('/words');
+  void _close() => popOrGo(context, '/words');
 
   Future<void> _limitThenMaybeLeave() async {
     _focus.unfocus();

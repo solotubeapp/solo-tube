@@ -7,6 +7,7 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import 'channel_widgets.dart';
 import 'follow_controller.dart';
+import '../../widgets/nav.dart';
 
 /// Profile > Channels you follow (design: FollowingChannels): mute bell per channel.
 class FollowingScreen extends ConsumerWidget {
@@ -27,7 +28,7 @@ class FollowingScreen extends ConsumerWidget {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.canPop() ? context.pop() : context.go('/profile'),
+                    onPressed: () => popOrGo(context, '/profile'),
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                     tooltip: 'Back',
                   ),

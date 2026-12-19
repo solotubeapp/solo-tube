@@ -10,6 +10,7 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tap_target.dart';
 import 'clip_logic.dart';
 import 'clip_player.dart';
 import 'clip_text.dart';
@@ -48,53 +49,120 @@ class ClipView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lang = ref.watch(profileProvider.select((p) => p.nativeLang));
     final track = ref.watch(clipTrackProvider((clip.videoId, lang)));
+    final prefs = ref.watch(playerPrefsProvider);
     final window = ClipWindow(clip, track.value ?? const []);
     final pb = playback;
     final position = pb?.position ?? _FixedPosition(clip.startSec);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _ClipVideo(clip: clip, playback: pb, window: window),
-        ClipProgressBar(window: window, position: position),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: track.hasError
-                    ? const Text('Subtitles for this clip are not available right now.', style: TextStyle(fontSize: 14, color: StColors.muted))
-                    : Consumer(
-                        builder: (context, ref, _) {
-                          final prefs = ref.watch(playerPrefsProvider);
-                          final saved = savedWordKeys(ref.watch(savedWordsProvider));
-                          return ClipLines(
-                            window: window,
-                            position: position,
-                            showEn: prefs.showEn,
-                            showTr: prefs.showNative,
-                            savedWords: saved,
-                            highlight: highlight,
-                            scale: prefs.subSize,
-                            onWord: (w, cue, i) => actions.onWord(clip, w, cue, i),
-                          );
-                        },
-                      ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final captions = clipCaptionHeight(
+          window,
+          width: box.maxWidth - ClipLayout.captionPadding.horizontal,
+          scale: prefs.subSize,
+          scaler: MediaQuery.textScalerOf(context),
+          showEn: prefs.showEn,
+          showTr: prefs.showNative,
+        );
+        final layout = ClipLayout.of(context, box.biggest, captions);
+        final compact = layout.compact;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Narrower than the screen when the captions need the room (small
+            // phones): black on both sides, like a letterboxed video.
+            ColoredBox(
+              color: StColors.black,
+              child: Center(
+                child: SizedBox(
+                  height: layout.videoHeight,
+                  width: layout.videoHeight * 16 / 9,
+                  child: _ClipVideo(clip: clip, playback: pb, window: window),
+                ),
               ),
             ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _ControlsRow(clip: clip, playback: pb, actions: actions),
-        ),
-        const SizedBox(height: 22),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: _ClipInfo(clip: clip, actions: actions),
-        ),
-      ],
+            ClipProgressBar(window: window, position: position),
+            Expanded(
+              child: Padding(
+                padding: compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding,
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: track.hasError
+                        ? const Text('Subtitles for this clip are not available right now.', style: TextStyle(fontSize: 14, color: StColors.muted))
+                        : Consumer(
+                            builder: (context, ref, _) {
+                              final saved = savedWordKeys(ref.watch(savedWordsProvider));
+                              return ClipLines(
+                                window: window,
+                                position: position,
+                                showEn: prefs.showEn,
+                                showTr: prefs.showNative,
+                                savedWords: saved,
+                                highlight: highlight,
+                                scale: prefs.subSize,
+                                onWord: (w, cue, i) => actions.onWord(clip, w, cue, i),
+                              );
+                            },
+                          ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              // The touch targets reach 4 px past the chips: the chips stay 16 px in.
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: _ControlsRow(clip: clip, playback: pb, actions: actions),
+            ),
+            SizedBox(height: compact ? ClipLayout.compactInfoGap : ClipLayout.infoGap),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, compact ? ClipLayout.compactBottom : ClipLayout.bottom),
+              child: _ClipInfo(clip: clip, actions: actions, compact: compact, titleLines: layout.titleLines),
+            ),
+          ],
+        );
+      },
     );
+  }
+}
+
+/// How a clip page shares its height (QA round 4 #1). The captions are the point
+/// of Clips, so they get room for the clip's tallest English + Vietnamese line
+/// first ([clipCaptionHeight]): on a short screen (iPhone SE, iPhone 8 in Safari)
+/// the spacing tightens, the clip title keeps one line and the video gets smaller
+/// (letterboxed, at least half its full height). Taller screens keep the designed
+/// layout with a full-width video.
+class ClipLayout {
+  const ClipLayout._(this.videoHeight, this.compact, this.titleLines);
+
+  final double videoHeight;
+  final bool compact;
+
+  /// Lines of the clip title under the channel: 2, 1 on a short screen, none when
+  /// even that would cut the captions (very large text).
+  final int titleLines;
+
+  static const captionPadding = EdgeInsets.fromLTRB(20, 24, 20, 12);
+  static const compactCaptionPadding = EdgeInsets.fromLTRB(20, 10, 20, 6);
+  static const infoGap = 22.0, compactInfoGap = 8.0;
+  static const bottom = 20.0, compactBottom = 10.0;
+  static const minVideoFactor = 0.5;
+
+  /// The page's layout for its [size], when the current lines need [captions]
+  /// pixels.
+  static ClipLayout of(BuildContext context, Size size, double captions) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final tap = minTapTarget(context);
+    final titleLine = scaler.scale(14) * 1.4;
+    // The channel row (Follow's touch target), the title, "Watch full video".
+    double info(int titleLines, double gaps) => tap + (titleLines > 0 ? gaps + titleLines * titleLine : 0) + gaps + tap;
+    const progress = 3.0;
+    final full = size.width * 9 / 16;
+    final normal = full + progress + captionPadding.vertical + captions + tap + infoGap + info(2, 8) + bottom;
+    if (!size.height.isFinite || size.height >= normal) return ClipLayout._(full, false, 2);
+    double rest(int titleLines) => progress + compactCaptionPadding.vertical + captions + tap + compactInfoGap + info(titleLines, 4) + compactBottom;
+    final lines = size.height - rest(1) >= full * minVideoFactor ? 1 : 0;
+    final video = (size.height - rest(lines)).clamp(full * minVideoFactor, full);
+    return ClipLayout._(video.toDouble(), true, lines);
   }
 }
 
@@ -272,9 +340,7 @@ class _ControlsRow extends ConsumerWidget {
     return Row(
       children: [
         ClipControl(icon: Icons.replay_rounded, label: 'Replay clip', onTap: pb?.replay),
-        const SizedBox(width: 6),
         ClipControl(text: '${_fmtRate(prefs.rate)}x', label: 'Playback speed', onTap: pb == null ? null : () => actions.onSpeed(pb)),
-        const SizedBox(width: 6),
         ClipControl(
           text: 'EN',
           label: 'English subtitles',
@@ -282,7 +348,6 @@ class _ControlsRow extends ConsumerWidget {
           on: prefs.showEn,
           onTap: () => n.update(prefs.copyWith(showEn: !prefs.showEn)),
         ),
-        const SizedBox(width: 6),
         ClipControl(
           text: 'VI',
           label: 'Vietnamese subtitles',
@@ -298,7 +363,6 @@ class _ControlsRow extends ConsumerWidget {
           on: saved,
           onTap: () => actions.onSave(clip),
         ),
-        const SizedBox(width: 6),
         ClipControl(icon: Icons.ios_share_rounded, label: 'Share clip', onTap: () => actions.onShare(clip)),
       ],
     );
@@ -307,8 +371,8 @@ class _ControlsRow extends ConsumerWidget {
 
 String _fmtRate(double r) => r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
 
-/// A 36 px control of the clip row: icon-only square, or a short text label; toggles
-/// turn green when on.
+/// A 36 px control of the clip row (in a full-size touch target): icon-only square,
+/// or a short text label; toggles turn green when on.
 class ClipControl extends StatelessWidget {
   const ClipControl({super.key, this.icon, this.text, required this.label, required this.onTap, this.toggle = false, this.on = false});
   final IconData? icon;
@@ -321,11 +385,17 @@ class ClipControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = toggle && on;
     final fg = active ? StColors.green : StColors.text;
-    return Semantics(
-      button: true,
-      toggled: toggle ? on : null,
+    final tap = onTap == null
+        ? null
+        : () {
+            HapticFeedback.selectionClick();
+            onTap!();
+          };
+    // 36 px to look at, a full-size touch target around it (QA round 4 #21).
+    return TapTarget(
       label: label,
-      excludeSemantics: true,
+      toggled: toggle ? on : null,
+      onTap: tap,
       child: Material(
         color: active ? StColors.greenDeep : StColors.surface,
         shape: RoundedRectangleBorder(
@@ -334,12 +404,7 @@ class ClipControl extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: onTap == null
-              ? null
-              : () {
-                  HapticFeedback.selectionClick();
-                  onTap!();
-                },
+          onTap: tap,
           child: SizedBox(
             height: 36,
             width: text == null ? 36 : null,
@@ -362,9 +427,13 @@ class ClipControl extends StatelessWidget {
 }
 
 class _ClipInfo extends ConsumerWidget {
-  const _ClipInfo({required this.clip, required this.actions});
+  const _ClipInfo({required this.clip, required this.actions, this.compact = false, this.titleLines = 2});
   final Clip clip;
   final ClipActions actions;
+
+  /// Short screen ([ClipLayout]): tighter gaps, a shorter title.
+  final bool compact;
+  final int titleLines;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -407,18 +476,20 @@ class _ClipInfo extends ConsumerWidget {
             _FollowPill(following: following, onTap: () => actions.onFollow(clip)),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          clip.title.isNotEmpty ? clip.title : clip.video.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 14, height: 1.4, color: StColors.text),
-        ),
-        const SizedBox(height: 8),
-        Semantics(
-          button: true,
+        if (titleLines > 0) ...[
+          SizedBox(height: compact ? 4 : 8),
+          Text(
+            clip.title.isNotEmpty ? clip.title : clip.video.title,
+            maxLines: titleLines,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, height: 1.4, color: StColors.text),
+          ),
+        ],
+        SizedBox(height: compact ? 4 : 8),
+        TapTarget(
           label: 'Watch full video, ${formatDuration(clip.video.durationSec)}',
-          excludeSemantics: true,
+          width: false,
+          onTap: () => actions.onWatchFull(clip),
           child: Material(
             color: Colors.black.withValues(alpha: 0.5),
             borderRadius: BorderRadius.circular(10),
@@ -460,18 +531,23 @@ class _FollowPill extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 30,
-    child: FilledButton.icon(
-      onPressed: onTap,
-      icon: following ? const Icon(Icons.check_rounded, size: 15) : const SizedBox.shrink(),
-      label: Text(following ? 'Following' : 'Follow'),
-      style: FilledButton.styleFrom(
-        backgroundColor: following ? StColors.raised : StColors.text,
-        foregroundColor: following ? StColors.text : StColors.bg,
-        padding: EdgeInsets.only(left: following ? 10 : 14, right: 14),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-        shape: const StadiumBorder(),
+  Widget build(BuildContext context) => TapTarget(
+    label: following ? 'Following' : 'Follow',
+    width: false,
+    onTap: onTap,
+    child: SizedBox(
+      height: 30,
+      child: FilledButton.icon(
+        onPressed: onTap,
+        icon: following ? const Icon(Icons.check_rounded, size: 15) : const SizedBox.shrink(),
+        label: Text(following ? 'Following' : 'Follow'),
+        style: FilledButton.styleFrom(
+          backgroundColor: following ? StColors.raised : StColors.text,
+          foregroundColor: following ? StColors.text : StColors.bg,
+          padding: EdgeInsets.only(left: following ? 10 : 14, right: 14),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+          shape: const StadiumBorder(),
+        ),
       ),
     ),
   );

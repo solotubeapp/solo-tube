@@ -21,11 +21,14 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../home/feed_controller.dart';
 import '../translate/word_sheet.dart';
+import 'hidden_controls.dart';
 import 'player_session.dart';
 import 'subtitle_band.dart';
 import 'transcript.dart';
 import 'video_unavailable.dart'; // wave 3
 import '../../widgets/sheets.dart';
+import '../../widgets/tap_target.dart';
+import '../../widgets/nav.dart';
 
 class PlayerScreen extends ConsumerStatefulWidget {
   const PlayerScreen({super.key, required this.videoId, this.startAt = 0});
@@ -65,7 +68,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _related = ref.read(repositoryProvider).related(widget.videoId).catchError((_) => <VideoCard>[]);
   }
 
+  Object? _reportedError;
+
   void _onSession() {
+    // A load that could not reach the server tells the app it is offline, so the
+    // connection is probed and the retry above fires when it is back.
+    final err = s.loadError;
+    if (err != null && !identical(err, _reportedError)) {
+      _reportedError = err;
+      ref.read(networkStatusProvider.notifier).report(err);
+    }
     if (!_followKnown && s.detail != null) {
       _followKnown = true;
       setState(() => _following = s.detail!.following);
@@ -181,7 +193,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _pickSpeed() async {
-    const rates = [0.5, 0.75, 1.0, 1.25];
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final r = await showAppSheet<double>(
       context: context,
       builder: (ctx) => _SheetFrame(
@@ -211,6 +223,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(playerPrefsProvider);
+    // Offline when the video failed to load: try again by itself once the network
+    // is back, like Home and Clips (QA round 4 #16).
+    ref.listen(networkStatusProvider.select((n) => n.online), (was, online) {
+      if (was == false && online && s.loadError != null && s.detail == null) s.retry();
+    });
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: YoutubePlayerScaffoldLite(
@@ -240,7 +257,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         children: [
                           Align(
                             alignment: Alignment.centerLeft,
-                            child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home')),
+                            child: _BackButton(onTap: () => popOrGo(context, '/home')),
                           ),
                           Expanded(
                             child: MessageView(
@@ -284,7 +301,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             child: Stack(
               children: [
                 Center(child: player),
-                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => context.canPop() ? context.pop() : context.go('/home'))),
+                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => popOrGo(context, '/home'))),
                 // Portrait web fullscreen: iPhone browsers can't rotate or go fullscreen
                 // for a page, so the video stays full-width, subtitles sit below it and
                 // turning the phone sideways switches to the landscape layout.
@@ -339,8 +356,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   List<Widget> _below(BuildContext context, PlayerPrefs prefs, Cue? cue, VideoDetail? d, double level) {
+    // Short phones with the transcript open: the transcript (which highlights the
+    // playing line, EN + VI) takes the subtitle band's room too (QA round 4 #2).
+    final bandHidden = _transcriptOpen && MediaQuery.sizeOf(context).height < 700;
     return [
       // Subtitle band below the video (portrait): EN on top, native below.
+      if (!bandHidden)
       Container(
         constraints: const BoxConstraints(minHeight: 100), // fits 2 EN + 2 native lines: no layout jump
         width: double.infinity,
@@ -373,6 +394,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           color: context.pal.bg,
           child: CustomScrollView(
             slivers: [
+              // While the transcript is open it gets the room of the title and the
+              // channel row, YouTube-style (QA round 4 #2: one line was left on SE).
+              if (!_transcriptOpen)
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                 sliver: SliverToBoxAdapter(
@@ -412,12 +436,27 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                                       overflow: TextOverflow.ellipsis,
                                                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                                                     ),
-                                                    ValueListenableBuilder<double>(
-                                                      valueListenable: s.positionListenable,
-                                                      builder: (context, pos, _) => Text(
-                                                        '${formatDuration(pos)} / ${formatDuration(s.duration > 0 ? s.duration : d.card.durationSec)} · ${cefrOf(d.card.level)} · ${fitLabel(d.card.level, level)} for you',
-                                                        style: TextStyle(fontSize: 12, color: context.pal.muted),
-                                                      ),
+                                                    // One line: the ticking time never rewraps the row
+                                                    // (QA round 4 #2); the level text gives way first.
+                                                    Row(
+                                                      children: [
+                                                        ValueListenableBuilder<double>(
+                                                          valueListenable: s.positionListenable,
+                                                          builder: (context, pos, _) => Text(
+                                                            '${formatDuration(pos)} / ${formatDuration(s.duration > 0 ? s.duration : d.card.durationSec)}',
+                                                            maxLines: 1,
+                                                            style: TextStyle(fontSize: 12, color: context.pal.muted, fontFeatures: const [FontFeature.tabularFigures()]),
+                                                          ),
+                                                        ),
+                                                        Flexible(
+                                                          child: Text(
+                                                            ' · ${cefrOf(d.card.level)} · ${fitLabel(d.card.level, level)} for you',
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: TextStyle(fontSize: 12, color: context.pal.muted),
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ],
                                                 ),
@@ -437,7 +476,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 ),
               ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                padding: EdgeInsets.fromLTRB(16, _transcriptOpen ? 4 : 10, 16, 0),
                 sliver: SliverToBoxAdapter(
                   child: _ControlsRow(session: s, prefs: prefs, onSpeed: _pickSpeed),
                 ),
@@ -635,6 +674,20 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                             : _portraitControls(),
                       ),
                     ),
+                    // Hidden controls stay reachable for VoiceOver / TalkBack (QA round 4
+                    // #6): invisible buttons where the real ones were.
+                    if (!showControls)
+                      HiddenPlayerControls(
+                        playing: s.playing,
+                        onPlayPause: s.togglePlay,
+                        layout: fullscreen
+                            ? HiddenControlsLayout.fullscreen
+                            : s.pseudoFullscreen
+                            ? HiddenControlsLayout.compactFullscreen
+                            : HiddenControlsLayout.portrait,
+                        onFullscreen: s.enterFullscreen,
+                        onExitFullscreen: s.exitFullscreen,
+                      ),
                     if (_flash != null)
                       Center(
                         child: Container(
@@ -946,19 +999,29 @@ class _ControlsRow extends ConsumerWidget {
         _Chip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggle: true, on: s.rules.loop, square: true, onTap: () => s.setLoop(!s.rules.loop)),
         const SizedBox(width: 5),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: _Chip(
-              icon: Icons.pause_circle_outline_rounded,
-              text: 'Auto-pause',
-              label: 'Auto-pause after each sentence',
-              toggle: true,
-              on: s.rules.autoPause,
-              onTap: () {
-                s.setAutoPause(!s.rules.autoPause);
-                n.update(prefs.copyWith(autoPause: s.rules.autoPause));
-              },
-            ),
+          // iPhone SE: no room for the label (it used to shrink to "⏸ –"), so the
+          // chip is an icon with a tooltip (QA round 4 #9).
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final iconOnly = c.maxWidth < _autoPauseMinWidth * MediaQuery.textScalerOf(context).scale(1);
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: _Chip(
+                  key: const ValueKey('auto-pause'),
+                  icon: Icons.pause_circle_outline_rounded,
+                  text: iconOnly ? null : 'Auto-pause',
+                  square: iconOnly,
+                  tooltip: iconOnly ? 'Auto-pause' : null,
+                  label: 'Auto-pause after each sentence',
+                  toggle: true,
+                  on: s.rules.autoPause,
+                  onTap: () {
+                    s.setAutoPause(!s.rules.autoPause);
+                    n.update(prefs.copyWith(autoPause: s.rules.autoPause));
+                  },
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(width: 5),
@@ -968,8 +1031,12 @@ class _ControlsRow extends ConsumerWidget {
   }
 }
 
+/// The narrowest the "Auto-pause" chip can be with a readable label.
+const _autoPauseMinWidth = 96.0;
+
 class _Chip extends StatelessWidget {
   const _Chip({
+    super.key,
     this.icon,
     this.text,
     required this.label,
@@ -978,6 +1045,7 @@ class _Chip extends StatelessWidget {
     this.on = false,
     this.square = false,
     this.strikeWhenOff = false,
+    this.tooltip,
   });
   final IconData? icon;
   final String? text;
@@ -985,16 +1053,26 @@ class _Chip extends StatelessWidget {
   final VoidCallback onTap;
   final bool toggle, on, square, strikeWhenOff;
 
+  /// Shown on long press (icon-only chips).
+  final String? tooltip;
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final active = toggle && on;
     final fg = active ? p.accent : (toggle && strikeWhenOff ? p.muted : p.text);
-    return Semantics(
-      button: true,
-      toggled: toggle ? on : null,
+    void tap() {
+      HapticFeedback.selectionClick();
+      onTap();
+    }
+
+    // 36 px to look at, 44 / 48 tall to touch (QA round 4 #21). The row has no room
+    // to widen every chip on a 320 pt phone, so only the height grows.
+    final chip = TapTarget(
       label: label,
-      excludeSemantics: true,
+      toggled: toggle ? on : null,
+      width: false,
+      onTap: tap,
       child: Material(
         color: active ? p.accentSoft : p.surface,
         shape: RoundedRectangleBorder(
@@ -1003,10 +1081,7 @@ class _Chip extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
+          onTap: tap,
           child: SizedBox(
             height: 36,
             width: square ? 36 : null,
@@ -1043,6 +1118,7 @@ class _Chip extends StatelessWidget {
         ),
       ),
     );
+    return tooltip == null ? chip : Tooltip(message: tooltip, child: chip);
   }
 }
 
@@ -1112,7 +1188,7 @@ class _UpNext extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 14),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => context.pushReplacement('/watch/${v.id}'),
+                  onTap: () => pushReplacementInHistory(context, '/watch/${v.id}'),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1155,7 +1231,7 @@ class _SheetFrame extends StatelessWidget {
     color: context.pal.sheet,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     child: Padding(
-      padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(8, 12, 8, 20 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

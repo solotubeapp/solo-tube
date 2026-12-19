@@ -14,8 +14,11 @@ import '../../widgets/common.dart';
 import '../words/words_screen.dart' show meaningColor;
 import 'channel_widgets.dart';
 import 'follow_controller.dart';
+import '../../widgets/nav.dart';
 
-final channelProvider = FutureProvider.autoDispose.family<ChannelSummary, String>((ref, id) => ref.read(repositoryProvider).channel(id));
+/// One channel. Not retried behind a spinner: a missing channel says so at once and
+/// a network error offers Try again (QA round 4 #5).
+final channelProvider = FutureProvider.autoDispose.family<ChannelSummary, String>((ref, id) => ref.read(repositoryProvider).channel(id), retry: (_, _) => null);
 
 class ChannelVideosState {
   const ChannelVideosState({this.items = const [], this.cursor, this.loading = false, this.loadedOnce = false, this.error});
@@ -135,13 +138,24 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
       body: SafeArea(
         bottom: false,
         child: ch.when(
-          loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          loading: () => const Column(
+            children: [
+              _BackRow(),
+              Expanded(child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+            ],
+          ),
           error: (e, _) => Column(
             children: [
               const _BackRow(),
               Expanded(
                 child: e is NotFoundException
-                    ? const MessageView(icon: Icons.search_off_rounded, title: 'Channel not found', body: 'It may have been removed from Solo Tube.')
+                    ? MessageView(
+                        icon: Icons.search_off_rounded,
+                        title: 'Channel not found',
+                        body: 'It may have been removed from Solo Tube, or the link is mistyped.',
+                        action: 'Go to Home',
+                        onAction: () => context.go('/home'),
+                      )
                     : MessageView(
                         icon: Icons.wifi_off_rounded,
                         title: "Can't load this channel",
@@ -507,7 +521,7 @@ class _BackRow extends StatelessWidget {
     child: Align(
       alignment: Alignment.centerLeft,
       child: IconButton(
-        onPressed: () => context.canPop() ? context.pop() : context.go('/home'),
+        onPressed: () => popOrGo(context, '/home'),
         icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
         tooltip: 'Back',
       ),

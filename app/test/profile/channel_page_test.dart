@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/providers.dart';
+import 'package:solo_tube/data/repository.dart' show NotFoundException;
 import 'package:solo_tube/features/channels/channel_screen.dart';
 import 'package:solo_tube/features/profile/saved_videos.dart';
 import 'package:solo_tube/models/clip.dart';
@@ -52,6 +53,15 @@ class ChannelRepo extends FakeRepo {
   Future<ClipPage> channelClips(String channelId, {String? cursor}) async => ClipPage(clips, null);
 }
 
+class MissingChannelRepo extends ChannelRepo {
+  int calls = 0;
+  @override
+  Future<ChannelSummary> channel(String id) async {
+    calls++;
+    throw const NotFoundException();
+  }
+}
+
 Future<ProviderContainer> _pump(WidgetTester t, ChannelRepo repo) async {
   await t.runAsync(loadFonts);
   final store = await memoryStore({'level': 5.0});
@@ -92,6 +102,17 @@ Future<ProviderContainer> _pump(WidgetTester t, ChannelRepo repo) async {
 }
 
 void main() {
+  testWidgets('an unknown channel link says so at once, with Back and Go to Home (QA round 4 #5)', (tester) async {
+    final repo = MissingChannelRepo();
+    await _pump(tester, repo);
+    expect(find.text('Channel not found'), findsOneWidget);
+    expect(repo.calls, 1, reason: 'a missing channel is not retried');
+    expect(find.byTooltip('Back'), findsOneWidget);
+    await tester.tap(find.text('Go to Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
   testWidgets('channel page: description, learners, words you will hear, Videos and Clips tabs', (tester) async {
     final repo = ChannelRepo();
     await _pump(tester, repo);

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/appearance.dart';
 import 'core/onboarding_gate.dart';
+import 'core/platform/route_back_trap.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
 // Search, channels & new-video notifications (wave 2)
@@ -48,6 +49,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     initialLocation: '/home',
+    // Web: Back closes an open sheet, dialog or overlay first (QA round 4 #3).
+    observers: [PagelessRouteBackTrap()],
     refreshListenable: onboarded,
     // An unknown link (old share link, typo) lands on Home instead of an error page.
     onException: (_, _, router) => router.go('/home'),
@@ -140,15 +143,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [
           StatefulShellBranch(
+            observers: [PagelessRouteBackTrap()],
             routes: [GoRoute(path: '/home', builder: (_, _) => const HomeScreen())],
           ),
           StatefulShellBranch(
+            observers: [PagelessRouteBackTrap()],
             routes: [GoRoute(path: '/clips', builder: (_, _) => const ClipsFeedScreen())], // Clips (wave 2)
           ),
           StatefulShellBranch(
+            observers: [PagelessRouteBackTrap()],
             routes: [GoRoute(path: '/words', builder: (_, _) => const WordsScreen())],
           ),
           StatefulShellBranch(
+            observers: [PagelessRouteBackTrap()],
             routes: [GoRoute(path: '/profile', builder: (_, _) => const ProfileScreen())],
           ),
         ],

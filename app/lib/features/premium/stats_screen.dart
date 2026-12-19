@@ -1,7 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/entitlements.dart';
@@ -11,6 +10,7 @@ import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../profile/video_list_screens.dart' show ProfilePageHeader;
+import '../../widgets/nav.dart';
 
 /// Days shown on the detailed stats screen.
 const statsDays = 30;
@@ -354,7 +354,7 @@ class StatsTeaser extends StatelessWidget {
               onPressed: () => showPremium(context, feature: 'Detailed stats'),
             ),
             const SizedBox(height: 8),
-            TextButton(onPressed: () => context.canPop() ? context.pop() : context.go('/profile'), child: const Text('Not now')),
+            TextButton(onPressed: () => popOrGo(context, '/profile'), child: const Text('Not now')),
           ],
         ),
       ),

@@ -119,6 +119,26 @@ void main() {
     expect(counts['the'], 1);
   });
 
+  test('a brand capitalised inside sentences is a name, not the common word (QA round 4 #7)', () {
+    const forms = {'apple': 'apple', 'apples': 'apple', 'phone': 'phone'};
+    final tech = lemmaCounts('The new phone from Apple is here.\nApple says the phone is fast.\nI like what Apple did.', forms);
+    expect(tech['Apple'], 3, reason: 'capitalised mid-sentence: the company');
+    expect(tech.containsKey('apple'), isFalse);
+    expect(tech['phone'], 2);
+    // A cooking channel: the fruit, even when a line starts with it.
+    final food = lemmaCounts('Apples are sweet.\nCut the apple in half. Add two apples and one Apple.', forms);
+    expect(food['apple'], 4, reason: 'mostly lower case: the fruit');
+    // Words in capitals are emphasis, not names.
+    expect(lemmaCounts('We set a budget. Our BUDGET is small.', {'budget': 'budget'})['budget'], 2);
+    // Ranking leaves the name out.
+    final ranked = rankVocab(
+      [for (final e in tech.entries) VocabStat(e.key, videos: 2, hits: e.value, df: 1)],
+      sampled: 2,
+      catalog: 100,
+    );
+    expect(ranked.map((w) => w.lemma), isNot(contains('Apple')));
+  });
+
   test('ranking matches the API', () {
     // backend/internal/vocab/vocab_test.go TestRank
     final got = rankVocab(

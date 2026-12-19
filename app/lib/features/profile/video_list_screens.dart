@@ -9,6 +9,7 @@ import '../../widgets/common.dart';
 import '../channels/channel_widgets.dart';
 import 'profile_providers.dart';
 import 'saved_videos.dart';
+import '../../widgets/nav.dart';
 
 /// Back arrow + title, as on the other Profile sub-pages.
 class ProfilePageHeader extends StatelessWidget {
@@ -24,7 +25,7 @@ class ProfilePageHeader extends StatelessWidget {
     child: Row(
       children: [
         IconButton(
-          onPressed: () => context.canPop() ? context.pop() : context.go(fallback),
+          onPressed: () => popOrGo(context, fallback),
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           tooltip: 'Back',
         ),

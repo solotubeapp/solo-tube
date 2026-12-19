@@ -85,6 +85,9 @@ Future<void> main() async {
   final growth = repo is ApiRepository ? ApiGrowthRepository(repo.http) : StaticGrowthRepository(base: appBaseUri()?.toString() ?? AppConfig.shareBase);
 
   container = ProviderContainer(
+    // Something that does not exist (a mistyped link) is not fetched again and
+    // again behind a spinner (QA round 4 #5); other failures keep Riverpod's retry.
+    retry: (count, error) => error is NotFoundException ? null : ProviderContainer.defaultRetry(count, error),
     overrides: [
       localStoreProvider.overrideWithValue(local),
       growthRepositoryProvider.overrideWithValue(growth),

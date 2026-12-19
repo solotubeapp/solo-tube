@@ -53,7 +53,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Future<void> _submit(String q) async {
     _setText(q);
     _focus.unfocus();
+    _showInAddress(q);
     await _ctrl.submit(q);
+  }
+
+  /// Keeps the query in the address (/search?q=...), so a reload or a copied link
+  /// shows the same results (QA round 4 #11). Replaces the current history entry:
+  /// each search is not a page of its own for Back.
+  void _showInAddress(String q) {
+    final t = q.trim();
+    final location = t.isEmpty ? '/search' : Uri(path: '/search', queryParameters: {'q': t}).toString();
+    final router = GoRouter.maybeOf(context);
+    if (router == null || router.state.uri.toString() == location) return;
+    Router.neglect(context, () => router.replace(location));
   }
 
   @override
@@ -76,6 +88,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               onSubmitted: _submit,
               onClear: () {
                 _setText('');
+                _showInAddress('');
                 _ctrl.clear();
                 _focus.requestFocus();
                 setState(() {});

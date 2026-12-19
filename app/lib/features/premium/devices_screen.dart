@@ -13,6 +13,7 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/sheets.dart';
 import '../profile/video_list_screens.dart' show ProfilePageHeader;
+import '../../widgets/nav.dart';
 
 /// The account's Premium devices (GET /v1/me/devices). Loaded when a devices screen
 /// opens; removing a device updates it from the server's answer.
@@ -422,7 +423,7 @@ class _DeviceLimitScreenState extends ConsumerState<DeviceLimitScreen> {
   bool _busy = false;
   String? _error;
 
-  void _leave() => context.canPop() ? context.pop() : context.go('/home');
+  void _leave() => popOrGo(context, '/home');
 
   Future<void> _continueFree() async {
     final ent = ref.read(entitlementProvider);

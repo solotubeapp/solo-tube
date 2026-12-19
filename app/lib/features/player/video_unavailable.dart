@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart' show YoutubeError;
 
@@ -12,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../home/feed_controller.dart';
+import '../../widgets/nav.dart';
 
 /// Video unavailable (wave 3, design VideoUnavailable): a removed, private,
 /// region-blocked or embedding-disabled video. The top stays black like the player;
@@ -124,7 +124,7 @@ class _VideoUnavailableViewState extends ConsumerState<VideoUnavailableView> {
                     left: 8,
                     top: 8,
                     child: IconButton(
-                      onPressed: widget.onBack ?? () => context.canPop() ? context.pop() : context.go('/home'),
+                      onPressed: widget.onBack ?? () => popOrGo(context, '/home'),
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
                       tooltip: 'Back',
                     ),
@@ -182,7 +182,7 @@ class _AlternativeRow extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         // Replace this page: back returns to where the learner came from.
-        onTap: () => context.pushReplacement('/watch/${video.id}'),
+        onTap: () => pushReplacementInHistory(context, '/watch/${video.id}'),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(

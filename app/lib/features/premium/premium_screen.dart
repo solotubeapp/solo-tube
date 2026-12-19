@@ -17,6 +17,7 @@ import '../auth/guest_prompt.dart' show showSignInSheet;
 import 'billing.dart';
 import 'premium_format.dart';
 import 'purchase_controller.dart';
+import '../../widgets/nav.dart';
 
 /// The Premium benefits, in the design's order.
 const premiumBenefits = [
@@ -79,13 +80,7 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     });
   }
 
-  void _close() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/profile');
-    }
-  }
+  void _close() => popOrGo(context, '/profile');
 
   @override
   Widget build(BuildContext context) {
@@ -588,7 +583,7 @@ class _PremiumActive extends ConsumerWidget {
           PrimaryButton(label: 'Sign in to use it on all devices', height: 54, onPressed: () => context.push('/signin')),
           const SizedBox(height: 10),
         ] else ...[
-          PrimaryButton(label: 'Start learning', height: 54, onPressed: () => context.canPop() ? context.pop() : context.go('/home')),
+          PrimaryButton(label: 'Start learning', height: 54, onPressed: () => popOrGo(context, '/home')),
           const SizedBox(height: 10),
         ],
         SecondaryButton(label: 'Devices', icon: const Icon(Icons.devices_rounded, size: 20), onPressed: () => context.push('/settings/devices')),

@@ -16,6 +16,7 @@ import '../../widgets/common.dart';
 import '../translate/pronouncer.dart';
 import '../words/word_detail_sheet.dart';
 import 'flashcard_session.dart';
+import '../../widgets/nav.dart';
 
 /// Flashcards (route /flashcards): swipe right "Got it", left "Study again", tap to
 /// flip. Answers are scheduled on the device with FSRS and synced when the session ends.
@@ -229,7 +230,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
 }
 
 /// Back to My words (also when the screen was opened directly by URL).
-void _leave(BuildContext context) => context.canPop() ? context.pop() : context.go('/words');
+void _leave(BuildContext context) => popOrGo(context, '/words');
 
 String _lemma(SavedWord w) => w.entry.lemma.isNotEmpty ? w.entry.lemma : w.word;
 
@@ -790,7 +791,7 @@ class _Summary extends ConsumerWidget {
           Row(children: [tile('Got it', session.gotIt, p.accent), const SizedBox(width: 10), tile('Study again', session.studyAgain, p.text)]),
           const Spacer(),
           if (dueLeft > 0) ...[
-            SecondaryButton(label: 'Review $dueLeft more', onPressed: () => context.pushReplacement('/flashcards')),
+            SecondaryButton(label: 'Review $dueLeft more', onPressed: () => pushReplacementInHistory(context, '/flashcards')),
             const SizedBox(height: 10),
           ],
           PrimaryButton(label: 'Done', onPressed: () => _leave(context)),

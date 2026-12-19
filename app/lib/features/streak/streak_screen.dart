@@ -7,6 +7,7 @@ import '../../core/words.dart';
 import '../../theme/colors.dart';
 import '../share/share_card.dart';
 import '../share/share_screen.dart';
+import '../../widgets/nav.dart';
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -43,7 +44,7 @@ class _StreakScreenState extends ConsumerState<StreakScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.canPop() ? context.pop() : context.go('/profile'),
+                    onPressed: () => popOrGo(context, '/profile'),
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                     tooltip: 'Back',
                   ),

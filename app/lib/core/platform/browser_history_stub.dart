@@ -14,4 +14,7 @@ abstract class BrowserHistory {
   void listen(bool Function() onPop);
 
   void unlisten();
+
+  /// The current address.
+  String get location;
 }

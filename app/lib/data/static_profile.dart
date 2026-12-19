@@ -68,7 +68,7 @@ mixin _StaticProfile {
           if (!_lemmas.containsKey(v.card.id)) v.card.id,
       ];
       await _walkSubtitles(_json, ids, lang, (id, j) {
-        _lemmas[id] = j == null ? null : lemmaCounts([for (final c in (j['cues'] as List? ?? const [])) (c as Map)['en'] ?? ''].join(' '), forms);
+        _lemmas[id] = j == null ? null : lemmaCounts([for (final c in (j['cues'] as List? ?? const [])) (c as Map)['en'] ?? ''].join('\n'), forms);
       });
     } catch (_) {
       // Offline: words from what is counted so far; the rest is tried next time (#40).

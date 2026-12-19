@@ -348,3 +348,48 @@ func TestChannelWordsAndClips(t *testing.T) {
 		t.Fatalf("bad cursor: %d", code)
 	}
 }
+
+// QA round 4 #7: a brand capitalised inside sentences ("Apple" on a tech channel) is
+// a name, not the dictionary's common word; lower-case use (the fruit) still counts.
+func TestChannelWordsSkipBrands(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	must(t, e.st.SaveDictEntry(ctx, store.DictEntry{Lemma: "apple", Lang: "vi", Meaning: "quả táo", Source: "curated", Quality: 2},
+		[]string{"apple", "apples"}))
+	must(t, e.st.SaveDictEntry(ctx, store.DictEntry{Lemma: "budget", Lang: "vi", Meaning: "ngân sách", Source: "curated", Quality: 2},
+		[]string{"budget", "budgets"}))
+	save := func(id string, lines ...string) {
+		var cues []map[string]any
+		for i, l := range lines {
+			cues = append(cues, map[string]any{"i": i + 1, "s": i * 5, "e": i*5 + 4, "t": l})
+		}
+		raw, _ := json.Marshal(cues)
+		score := float32(1)
+		must(t, e.st.SaveTrack(ctx, store.Track{VideoID: id, Lang: "en", Kind: "original", Source: "stt", ModelVersion: "t2",
+			Cues: raw, CueCount: len(cues), QAScore: &score, QAIssues: json.RawMessage(`[]`), Status: "published"}))
+	}
+	save("vid00000001", "The new phone from Apple is here.", "Apple says it is fast. I like what Apple did.", "Our BUDGET is small. We set a budget.")
+	save("vid00000002", "Apples are sweet.", "Cut the apple in half. Add two apples and one Apple.")
+	counts := func(id string) map[string]int {
+		rows, err := e.st.Pool.Query(ctx, `SELECT lemma, n FROM video_lemmas WHERE video_id = $1`, id)
+		must(t, err)
+		out := map[string]int{}
+		for rows.Next() {
+			var l string
+			var n int
+			must(t, rows.Scan(&l, &n))
+			out[l] = n
+		}
+		return out
+	}
+	tech, food := counts("vid00000001"), counts("vid00000002")
+	if tech["Apple"] != 3 || tech["apple"] != 0 {
+		t.Fatalf("tech video: Apple %d, apple %d", tech["Apple"], tech["apple"])
+	}
+	if tech["budget"] != 2 {
+		t.Fatalf("words in capitals are not names: budget %d", tech["budget"])
+	}
+	if food["apple"] != 4 || food["Apple"] != 0 {
+		t.Fatalf("food video: apple %d, Apple %d", food["apple"], food["Apple"])
+	}
+}

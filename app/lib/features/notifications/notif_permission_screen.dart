@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
@@ -9,6 +8,7 @@ import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import 'notifications_controller.dart';
 import 'push_messaging.dart';
+import '../../widgets/nav.dart';
 
 /// Our own pre-permission screen (design: NotifPermission), shown before the system
 /// prompt the first time the learner follows a channel. The system prompt can only be
@@ -24,7 +24,7 @@ class NotifPermissionScreen extends ConsumerStatefulWidget {
 class _NotifPermissionScreenState extends ConsumerState<NotifPermissionScreen> {
   bool _busy = false;
 
-  void _close() => context.canPop() ? context.pop() : context.go('/home');
+  void _close() => popOrGo(context, '/home');
 
   Future<void> _turnOn() async {
     setState(() => _busy = true);

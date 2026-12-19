@@ -21,28 +21,51 @@ const vocabMaxCandidates = 60;
 
 final _token = RegExp(r"[A-Za-z]+(?:'[A-Za-z]+)*");
 final _capital = RegExp('^[A-Z]');
+final _titleCase = RegExp('^[A-Z][a-z]');
+final _sentenceEnd = RegExp(r'[.!?\n]');
 
 /// How often each lemma occurs in [text]: curly apostrophes folded, contractions and
 /// words under 3 letters left out; a word maps to its dictionary form through [forms]
 /// (lower-case form -> lemma) when known, otherwise to its lower-case form, or to a
 /// capitalised form when every occurrence is capitalised (a name, left out later).
+///
+/// A word that is capitalised inside sentences more often than it is written in
+/// lower case is a name or a brand even when the dictionary knows the common word
+/// ("Apple" on a tech channel is the company, not quả táo): it is counted as a name
+/// too (QA round 4 #7). Sentence starts (the text's start, a new line, after . ! ?)
+/// and words in capitals ("BUDGET") say nothing either way. Lines of subtitles are
+/// joined with new lines. Same rules as backend migration 00015.
 Map<String, int> lemmaCounts(String text, Map<String, String> forms) {
-  final groups = <String, ({String? lemma, String low, int n, bool allCaps})>{};
-  for (final m in _token.allMatches(text.replaceAll('’', "'").replaceAll('‘', "'"))) {
+  final groups = <String, ({String? lemma, String low, int n, bool allCaps, int midCaps, int lower})>{};
+  final folded = text.replaceAll('’', "'").replaceAll('‘', "'");
+  var prevEnd = 0;
+  for (final m in _token.allMatches(folded)) {
     final tok = m.group(0)!;
+    final initial = prevEnd == 0 || _sentenceEnd.hasMatch(folded.substring(prevEnd, m.start));
+    prevEnd = m.end;
     final low = tok.toLowerCase();
     if (low.length < 3 || low.length > 40 || low.contains("'")) continue;
     final lemma = forms[low];
     final key = lemma ?? low;
     final g = groups[key];
     final caps = _capital.hasMatch(tok);
+    final mid = !initial && _titleCase.hasMatch(tok) ? 1 : 0;
+    final lower = caps ? 0 : 1;
     groups[key] = g == null
-        ? (lemma: lemma, low: low, n: 1, allCaps: caps)
-        : (lemma: g.lemma ?? lemma, low: low.compareTo(g.low) < 0 ? low : g.low, n: g.n + 1, allCaps: g.allCaps && caps);
+        ? (lemma: lemma, low: low, n: 1, allCaps: caps, midCaps: mid, lower: lower)
+        : (
+            lemma: g.lemma ?? lemma,
+            low: low.compareTo(g.low) < 0 ? low : g.low,
+            n: g.n + 1,
+            allCaps: g.allCaps && caps,
+            midCaps: g.midCaps + mid,
+            lower: g.lower + lower,
+          );
   }
   final out = <String, int>{};
+  String name(String low) => '${low[0].toUpperCase()}${low.substring(1)}';
   for (final g in groups.values) {
-    final lemma = g.lemma ?? (g.allCaps ? '${g.low[0].toUpperCase()}${g.low.substring(1)}' : g.low);
+    final lemma = g.midCaps > g.lower ? name(g.low) : g.lemma ?? (g.allCaps ? name(g.low) : g.low);
     out[lemma] = (out[lemma] ?? 0) + g.n;
   }
   return out;

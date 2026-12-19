@@ -16,6 +16,7 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/clips/clip_player.dart';
 import 'package:solo_tube/features/clips/clip_logic.dart';
 import 'package:solo_tube/features/clips/clip_text.dart';
+import 'package:solo_tube/features/clips/clip_view.dart';
 import 'package:solo_tube/features/clips/clips_feed_screen.dart';
 import 'package:solo_tube/features/share/share_card.dart';
 import 'package:solo_tube/features/shell/main_shell.dart';
@@ -23,6 +24,7 @@ import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/models/level.dart';
 import 'package:solo_tube/models/clip.dart';
 
+import '../support/harness.dart' show loadFonts;
 import 'fakes.dart';
 
 class Harness {
@@ -43,8 +45,9 @@ Future<Harness> pumpClips(
   bool shell = false,
   Map<String, Object> settings = const {},
   List<Override> overrides = const [],
+  Size size = const Size(360, 780),
 }) async {
-  tester.view.physicalSize = const Size(1080, 2340);
+  tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   // The test font draws every glyph as a full square, much wider than real text, so the
@@ -320,7 +323,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Playback speed').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(tester.getRect(find.text('1.25x')).bottom, greaterThan(screen.height - 60), reason: 'the last speed sits where the tab bar was');
+    expect(find.text('1.5x'), findsOneWidget);
+    expect(tester.getRect(find.text('2x')).bottom, greaterThan(screen.height - 70), reason: 'the last speed sits where the tab bar was');
+    expect(tester.getRect(find.text('2x')).bottom, lessThan(screen.height - 20), reason: 'clear of the bottom edge (QA round 4 #10)');
     await tester.tap(find.text('1.25x'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -394,6 +399,41 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('share-card-link')), findsNothing);
+  });
+
+  group('small iPhones: the current EN and VI lines are always whole (QA round 4 #1)', () {
+    for (final size in const [Size(375, 553), Size(320, 568), Size(375, 667), Size(390, 844)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} in the tab shell', (tester) async {
+        await tester.runAsync(loadFonts); // real Inter: the test font is twice as wide
+        final h = await pumpClips(tester, threeClips(), shell: true, size: size);
+        await tester.pumpAndSettle();
+        final controls = tester.getRect(find.bySemanticsLabel('Replay clip').first);
+        final video = tester.getRect(find.byType(AspectRatio).first);
+        for (final t in [0.0, 8.0, 22.0]) {
+          h.recorder.of('a').tick(t);
+          await tester.pump();
+          final en = tester.getRect(find.byKey(const ValueKey('clip-en')).first);
+          final tr = tester.getRect(find.byKey(const ValueKey('clip-tr')).first);
+          expect(en.top, greaterThanOrEqualTo(video.bottom), reason: 'at $t s');
+          expect(tr.top, greaterThan(en.bottom), reason: 'at $t s');
+          expect(tr.bottom, lessThanOrEqualTo(controls.top), reason: 'the Vietnamese line is not cut at $t s');
+        }
+        expect(video.height, greaterThanOrEqualTo(size.width * 9 / 16 * ClipLayout.minVideoFactor - 0.5));
+        if (size.height >= 800) expect(video.width, closeTo(size.width, 0.5), reason: 'tall phones keep the full-width video');
+      });
+    }
+
+    testWidgets('the controls have full-size touch targets, the chips stay 36 px', (tester) async {
+      await pumpClips(tester, threeClips(), size: const Size(375, 553));
+      final handle = tester.ensureSemantics();
+      for (final label in ['Replay clip', 'Playback speed', 'English subtitles', 'Save clip', 'Share clip', 'Follow']) {
+        final r = tester.getRect(find.bySemanticsLabel(label).first);
+        expect(r.height, greaterThanOrEqualTo(44), reason: label);
+        if (label != 'Follow') expect(r.width, greaterThanOrEqualTo(44), reason: label);
+      }
+      expect(tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video'))).height, greaterThanOrEqualTo(44));
+      handle.dispose();
+    });
   });
 
   group('FitColumn: the dim lines go before anything is cut', () {

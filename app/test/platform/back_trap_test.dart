@@ -41,6 +41,9 @@ class _History implements BrowserHistory {
 
   @override
   void unlisten() => listener = null;
+
+  @override
+  String location = '/home';
 }
 
 void main() {

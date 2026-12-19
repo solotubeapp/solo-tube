@@ -20,6 +20,7 @@ import '../share/share_screen.dart';
 import '../translate/word_sheet.dart';
 import 'clip_logic.dart';
 import 'clip_player.dart';
+import 'clip_text.dart';
 import 'clip_view.dart';
 import 'clips_controller.dart';
 import '../../widgets/sheets.dart';
@@ -322,7 +323,7 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
   }
 
   Future<void> _pickSpeed(ClipPlayback pb) async {
-    const rates = [0.5, 0.75, 1.0, 1.25];
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final current = ref.read(playerPrefsProvider).rate;
     final r = await showAppSheet<double>(
       context: context,
@@ -331,7 +332,8 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
         color: StColors.sheet,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(8, 12, 8, 12 + MediaQuery.paddingOf(ctx).bottom),
+          // Clear of the home indicator, with a margin (QA round 4 #10).
+          padding: EdgeInsets.fromLTRB(8, 12, 8, 20 + MediaQuery.paddingOf(ctx).bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,7 +348,7 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
               for (final r in rates)
                 ListTile(
                   title: Text(
-                    r == 1.0 ? 'Normal (1x)' : '${r}x',
+                    r == 1.0 ? 'Normal (1x)' : '${r == r.roundToDouble() ? r.toInt() : r}x',
                     style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
                   ),
                   trailing: current == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
@@ -507,13 +509,30 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
             Positioned(
               left: 0,
               right: 0,
-              top: box.maxWidth * 9 / 16 - _SwipeHint.height - 12,
+              top: _hintTop(context, box, s.items[_current.clamp(0, s.items.length - 1)]),
               child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
             ),
         ],
       ),
     );
   }
+}
+
+/// Over the bottom of the current clip's video ([ClipLayout] may shrink it).
+double _hintTop(BuildContext context, BoxConstraints box, Clip clip) {
+  final container = ProviderScope.containerOf(context);
+  final prefs = container.read(playerPrefsProvider);
+  final lang = container.read(profileProvider).nativeLang;
+  final window = ClipWindow(clip, container.read(clipTrackProvider((clip.videoId, lang))).value ?? const []);
+  final captions = clipCaptionHeight(
+    window,
+    width: box.maxWidth - ClipLayout.captionPadding.horizontal,
+    scale: prefs.subSize,
+    scaler: MediaQuery.textScalerOf(context),
+    showEn: prefs.showEn,
+    showTr: prefs.showNative,
+  );
+  return ClipLayout.of(context, box.biggest, captions).videoHeight - _SwipeHint.height - 12;
 }
 
 /// "Swipe up for next", shown on the first visit until the learner swipes.

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
+import '../../widgets/more_below.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
@@ -15,48 +16,59 @@ class WelcomeScreen extends StatelessWidget {
       body: SafeArea(
         // The two buttons stay on screen on every phone (review #15: "I already have
         // an account" fell below the fold); the story above them scrolls if needed.
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Align(alignment: Alignment.centerLeft, child: LogoWordmark(size: 34, fontSize: 22)),
-                    const SizedBox(height: 28),
-                    const _DemoPlayer(),
-                    const SizedBox(height: 28),
-                    const Text(
-                      'Learn English from videos you actually enjoy',
-                      style: TextStyle(fontSize: 32, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: -1),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Short screens (iPhone SE, a 15 in Safari): a smaller scene and headline,
+            // so the story fits above the buttons or clearly runs on (QA round 4 #8).
+            final compact = box.maxHeight < 700;
+            final gap = compact ? 18.0 : 28.0;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: MoreBelowFade(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(24, compact ? 16 : 24, 24, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Align(alignment: Alignment.centerLeft, child: LogoWordmark(size: 34, fontSize: 22)),
+                          SizedBox(height: gap),
+                          _DemoPlayer(sceneHeight: compact ? 124 : 168),
+                          SizedBox(height: gap),
+                          Text(
+                            'Learn English from videos you actually enjoy',
+                            style: TextStyle(fontSize: compact ? 27 : 32, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: compact ? -0.6 : -1),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Bilingual subtitles on every video, picked for your level. Tap any word to see what it means.',
+                            style: TextStyle(fontSize: 16, height: 1.5, color: p.muted),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Bilingual subtitles on every video, picked for your level. Tap any word to see what it means.',
-                      style: TextStyle(fontSize: 16, height: 1.5, color: p.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  PrimaryButton(label: 'Get started', onPressed: () => context.push('/onboarding/language')),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => context.push('/signin?from=welcome'),
-                    style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
-                    child: const Text('I already have an account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                   ),
-                ],
-              ),
-            ),
-          ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PrimaryButton(label: 'Get started', onPressed: () => context.push('/onboarding/language')),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => context.push('/signin?from=welcome'),
+                        style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
+                        child: const Text('I already have an account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -65,7 +77,10 @@ class WelcomeScreen extends StatelessWidget {
 
 /// The mini player from the design: a scene, bilingual subtitle, and the word popup.
 class _DemoPlayer extends StatelessWidget {
-  const _DemoPlayer();
+  const _DemoPlayer({this.sceneHeight = 168});
+
+  /// The video scene's height (smaller on short screens).
+  final double sceneHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +94,7 @@ class _DemoPlayer extends StatelessWidget {
             Column(
               children: [
                 SizedBox(
-                  height: 168,
+                  height: sceneHeight,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -179,43 +194,49 @@ class _DemoPlayer extends StatelessWidget {
                 ),
               ],
             ),
+            // The word popup over the scene; on a narrow phone it keeps inside the
+            // player (the meaning used to run off the card on iPhone SE).
             Positioned(
               left: 56,
-              top: 78,
-              child: Container(
-                width: 250,
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                decoration: BoxDecoration(
-                  color: StColors.sheet,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: StColors.border),
-                  boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 30, offset: Offset(0, 12))],
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: 'commute  ',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: StColors.text),
-                          ),
-                          TextSpan(
-                            text: '/kəˈmjuːt/ · noun',
-                            style: TextStyle(fontSize: 12, color: StColors.muted),
-                          ),
-                        ],
+              right: 12,
+              top: sceneHeight - 90,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 250),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: StColors.sheet,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: StColors.border),
+                    boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 30, offset: Offset(0, 12))],
+                  ),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: 'commute  ',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: StColors.text),
+                            ),
+                            TextSpan(
+                              text: '/kəˈmjuːt/ · noun',
+                              style: TextStyle(fontSize: 12, color: StColors.muted),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 3),
-                    Text('quãng đường đi làm hằng ngày', style: TextStyle(fontSize: 14, color: StColors.gold)),
-                    SizedBox(height: 5),
-                    Text(
-                      '+ Save word',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.green),
-                    ),
-                  ],
+                      SizedBox(height: 3),
+                      Text('quãng đường đi làm hằng ngày', maxLines: 2, style: TextStyle(fontSize: 14, color: StColors.gold)),
+                      SizedBox(height: 5),
+                      Text(
+                        '+ Save word',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.green),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

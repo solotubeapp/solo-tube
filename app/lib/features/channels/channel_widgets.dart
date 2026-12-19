@@ -8,6 +8,7 @@ import '../../models/discover_models.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tap_target.dart';
 import '../profile/video_menu.dart';
 import 'follow_controller.dart';
 
@@ -118,15 +119,19 @@ class FollowPill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
     final on = ref.watch(followControllerProvider.select((s) => s.isFollowing(channelId, fallback: following)));
-    return Semantics(
-      button: true,
+    void tap() => toggleFollow(context, ref, channelId, !on, title: title, onChanged: onChanged);
+    // A full-size touch target around the pill (QA round 4 #21).
+    return TapTarget(
+      label: on ? 'Following' : 'Follow',
       toggled: on,
+      width: false,
+      onTap: tap,
       child: Material(
         color: on ? p.raised : p.primaryFill,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
-          onTap: () => toggleFollow(context, ref, channelId, !on, title: title, onChanged: onChanged),
+          onTap: tap,
           child: SizedBox(
             height: height,
             child: Padding(
@@ -173,6 +178,7 @@ class MuteBellButton extends ConsumerWidget {
     final p = context.pal;
     final on = ref.watch(followControllerProvider.select((s) => s.isMuted(channel.id, fallback: muted)));
     return Semantics(
+      container: true, // its own button, never merged into the row around it
       button: true,
       toggled: on,
       label: on ? 'Unmute alerts for ${channel.title}' : 'Mute alerts for ${channel.title}',
@@ -283,36 +289,53 @@ class ChannelResultCard extends StatelessWidget {
       '${channel.videoCount} video${channel.videoCount == 1 ? '' : 's'}',
       if (channel.levelRange.isNotEmpty) channel.levelRange,
     ].join(' · ');
+    void open() => context.push('/channel/${channel.id}');
     return Material(
       color: p.surface,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => context.push('/channel/${channel.id}'),
+        onTap: open,
+        // The channel is its own button for screen readers, beside Follow (QA round 4
+        // #12: the row read as a plain group).
+        excludeFromSemantics: true,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              ChannelAvatar(channel: channel.ref, size: 48),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      channel.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: p.muted),
-                    ),
-                  ],
+                child: Semantics(
+                  button: true,
+                  label: '${channel.title}, $meta',
+                  hint: 'Open channel',
+                  onTap: open,
+                  excludeSemantics: true,
+                  child: Row(
+                    children: [
+                      ChannelAvatar(channel: channel.ref, size: 48),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              channel.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: p.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 8),

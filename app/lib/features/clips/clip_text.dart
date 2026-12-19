@@ -24,6 +24,34 @@ Set<String> savedWordKeys(List<SavedWord> words) => {
   for (final w in words) ...[normalizeWord(w.word), normalizeWord(w.entry.lemma)],
 }..remove('');
 
+/// The styles of the current line in [ClipLines] (at subtitle size [scale]).
+TextStyle clipEnStyle(double scale) => TextStyle(fontSize: 21 * scale, fontWeight: FontWeight.w700, height: 1.35, color: Colors.white, fontFamily: 'Inter');
+TextStyle clipTrStyle(double scale) => TextStyle(fontSize: 17 * scale, height: 1.4, color: StColors.gold, fontFamily: 'Inter');
+
+/// The height the tallest current line of [window] (English, the gap, the
+/// translation) takes at [width], so a page can make room for every line of its
+/// clip up front and never cut one off (QA round 4 #1). Before the subtitles load
+/// it assumes two lines of each language.
+double clipCaptionHeight(ClipWindow window, {required double width, required double scale, required TextScaler scaler, bool showEn = true, bool showTr = true}) {
+  double measure(String text, TextStyle style) {
+    final tp = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, textScaler: scaler)..layout(maxWidth: width);
+    final h = tp.height;
+    tp.dispose();
+    return h;
+  }
+
+  final enLine = scaler.scale(21 * scale) * 1.35, trLine = scaler.scale(17 * scale) * 1.4;
+  if (window.isEmpty) return (showEn ? 2 * enLine : 0) + (showEn && showTr ? 6 * scale : 0) + (showTr ? 2 * trLine : 0);
+  var tallest = 0.0;
+  for (final c in window.cues) {
+    final en = showEn && c.en.isNotEmpty ? measure(c.en, clipEnStyle(scale)) : 0.0;
+    final tr = showTr && c.tr.isNotEmpty ? measure(c.tr, clipTrStyle(scale)) : 0.0;
+    final h = en + tr + (en > 0 && tr > 0 ? 6 * scale : 0);
+    if (h > tallest) tallest = h;
+  }
+  return tallest;
+}
+
 /// The clip's lines around the playing one: previous (dim), current English (large,
 /// tappable words, saved words dotted-underlined), current Vietnamese (gold, smaller),
 /// next (dim). Rebuilds only when the line changes, so a tap is never lost to a rebuild.
@@ -130,14 +158,14 @@ class _ClipLinesState extends State<ClipLines> {
               ],
             ),
             key: const ValueKey('clip-en'),
-            style: TextStyle(fontSize: 21 * scale, fontWeight: FontWeight.w700, height: 1.35, color: Colors.white, fontFamily: 'Inter'),
+            style: clipEnStyle(scale),
           ),
         if (showEn && showTr) SizedBox(height: 6 * scale),
         if (showTr)
           Text(
             cue.tr,
             key: const ValueKey('clip-tr'),
-            style: TextStyle(fontSize: 17 * scale, height: 1.4, color: StColors.gold),
+            style: clipTrStyle(scale),
           ),
       ],
     );

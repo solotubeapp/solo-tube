@@ -12,6 +12,7 @@ import '../../core/share_link.dart';
 import '../../models/growth.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/nav.dart';
 
 /// Route /invite (design: Referral): the learner's invite link, what it earned, and
 /// a place to claim a friend's code. Guests are asked to sign in; the static preview
@@ -180,7 +181,7 @@ class _InviteScreenState extends ConsumerState<InviteScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.canPop() ? context.pop() : context.go('/profile'),
+                    onPressed: () => popOrGo(context, '/profile'),
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
                     tooltip: 'Back',
                   ),
