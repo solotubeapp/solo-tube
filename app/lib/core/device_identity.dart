@@ -2,6 +2,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/local_store.dart';
+import 'platform/app_platform.dart';
 
 /// This install (or web browser) as the server knows it: Premium is used on at most 3
 /// devices per account (wave 3), and every API request names its device.
@@ -41,7 +42,7 @@ class DeviceIdentity {
 
   /// Reads the device name; never fails (an unknown name is just empty).
   static Future<DeviceIdentity> load(LocalStore local) async {
-    final platform = kIsWeb
+    final platform = AppPlatform.isWeb
         ? 'web'
         : switch (defaultTargetPlatform) {
             TargetPlatform.iOS => 'ios',
@@ -51,7 +52,7 @@ class DeviceIdentity {
     var name = '';
     try {
       final info = DeviceInfoPlugin();
-      if (kIsWeb) {
+      if (AppPlatform.isWeb) {
         final w = await info.webBrowserInfo;
         name = webName(w.browserName.name, w.platform ?? '', w.userAgent ?? '');
       } else if (defaultTargetPlatform == TargetPlatform.iOS) {

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'platform/app_platform.dart';
 
 /// Build-time configuration (pass with --dart-define).
 abstract final class AppConfig {
@@ -6,7 +7,7 @@ abstract final class AppConfig {
   /// Without it, the local dev backend: http://localhost:8080, or on Android
   /// http://10.0.2.2:8080, the host machine as the emulator sees it (debug builds allow
   /// plain HTTP to these hosts only; android/app/src/debug).
-  static String get apiBase => devApiBase(_apiBase, platform: kIsWeb ? null : defaultTargetPlatform);
+  static String get apiBase => devApiBase(_apiBase, platform: AppPlatform.isWeb ? null : defaultTargetPlatform);
   static const _apiBase = String.fromEnvironment('API_BASE');
 
   @visibleForTesting

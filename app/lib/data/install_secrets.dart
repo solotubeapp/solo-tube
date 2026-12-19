@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'install_secrets_stub.dart' if (dart.library.io) 'install_secrets_native.dart' as platform;
+import '../core/platform/app_platform.dart';
 
 /// Values that belong to this app install and must never move to another phone with a
 /// backup or a device-to-device transfer: the device id and key the server counts for
@@ -24,7 +25,7 @@ abstract interface class InstallSecrets {
 
   /// The platform's store, or null to keep the values in the main preferences.
   static Future<InstallSecrets?> forThisDevice() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    if (AppPlatform.isWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     return platform.openAndroidInstallSecrets();
   }
 

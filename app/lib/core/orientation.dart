@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'platform/app_platform.dart';
 
 /// Screen orientation policy of the native apps (review #6): every screen is
 /// designed for portrait, so the app stays upright; only the player's fullscreen
@@ -14,7 +15,7 @@ abstract final class AppOrientation {
   /// Whether this platform's orientation is set by the app (tests turn it on).
   @visibleForTesting
   static bool? appControlsOverride;
-  static bool get _appControls => appControlsOverride ?? !kIsWeb;
+  static bool get _appControls => appControlsOverride ?? !AppPlatform.isWeb;
 
   /// True while the native player is in fullscreen: the app then uses the whole
   /// window even on a tablet (AppFrame caps the width of everything else).

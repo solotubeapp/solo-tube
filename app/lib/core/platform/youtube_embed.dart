@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -9,6 +8,7 @@ import '../../theme/colors.dart';
 import '../../features/player/ad_detector.dart';
 import '../../features/player/cropped_player.dart';
 import 'yt_direct.dart' as direct;
+import 'app_platform.dart';
 
 /// The player page template the app's players load on first use (see
 /// CroppedYoutubePlayerController).
@@ -44,10 +44,11 @@ class YtCommands {
     required this.key,
     required this._bridgeSeek,
     required this._bridgeRun,
-    this._web = kIsWeb,
+    bool? web,
     YtDirectCall directCall = direct.ytDirectCall,
     void Function(String key) lockInput = direct.ytLockInput,
-  }) : _direct = directCall,
+  }) : _web = web ?? AppPlatform.isWeb,
+       _direct = directCall,
        _lock = lockInput;
 
   /// The key of the player's controller (it names the player's element on the web).
@@ -297,7 +298,7 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
 
   // Whether the (new) page's player takes commands.
   Future<bool> _defaultPlayerReady() async {
-    if (kIsWeb) {
+    if (AppPlatform.isWeb) {
       final r = direct.ytDirectRead(_key);
       return r != null && r.state != -2; // -2: getPlayerState not there yet
     }
@@ -359,7 +360,7 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
   @override
   Future<AdSample?> readPlayer(Duration at) async {
     if (_closed) return null;
-    if (kIsWeb) {
+    if (AppPlatform.isWeb) {
       final r = direct.ytDirectRead(_key);
       if (r == null) return null;
       return AdSample(at: at, state: PlayerState.fromCode(r.state), time: r.time, duration: r.duration, videoId: r.videoId);
@@ -375,7 +376,7 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
   @override
   void setAd(bool ad) {
     if (_closed) return;
-    if (kIsWeb) {
+    if (AppPlatform.isWeb) {
       direct.ytSetInputLocked(_key, !ad);
       direct.ytSetAd(_key, ad);
       return;

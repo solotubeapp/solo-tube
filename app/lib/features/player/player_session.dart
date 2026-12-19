@@ -12,6 +12,7 @@ import '../../models/models.dart';
 import 'transcript.dart' show TranscriptSource;
 import 'ad_detector.dart';
 import 'cropped_player.dart';
+import '../../core/platform/app_platform.dart';
 
 /// Index of the cue playing at [t] (binary search), or -1 before the first cue.
 /// Between two cues the previous one stays current so the subtitle band does not
@@ -126,7 +127,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   })
     // ignore: prefer_initializing_formals
     : _rate = rate,
-       _web = webFullscreen ?? (kIsWeb ? const WebFullscreen() : null) {
+       _web = webFullscreen ?? (AppPlatform.isWeb ? const WebFullscreen() : null) {
     controller = CroppedYoutubePlayerController(
       params: const YoutubePlayerParams(
         showControls: false,
@@ -179,7 +180,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   }
 
   /// How often the player is read for the ad detector.
-  static Duration get adProbeInterval => Duration(milliseconds: kIsWeb ? 250 : 500);
+  static Duration get adProbeInterval => Duration(milliseconds: AppPlatform.isWeb ? 250 : 500);
 
   /// Whether the player is being read for the ad detector (not in the background).
   @visibleForTesting
@@ -300,7 +301,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
       await controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null);
     } on TimeoutException {
       if (_disposed) return;
-      if (!reloaded && !kIsWeb) {
+      if (!reloaded && !AppPlatform.isWeb) {
         await controller.webViewController.reload().catchError((Object _) {});
         return _cue(reloaded: true);
       }
@@ -314,7 +315,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   Future<void> reloadPlayer() async {
     playerStuck = false;
     notifyListeners();
-    if (!kIsWeb) await controller.webViewController.reload().catchError((Object _) {});
+    if (!AppPlatform.isWeb) await controller.webViewController.reload().catchError((Object _) {});
     await _cue(reloaded: true);
   }
 
@@ -352,7 +353,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
         _markYoutubeCentre();
       }
       playerState = v.playerState;
-      if (kIsWeb && !adShowing) ytLockInput(videoId);
+      if (AppPlatform.isWeb && !adShowing) ytLockInput(videoId);
       notifyListeners();
     }
     if (v.error != YoutubeError.none && v.error != playerError) {
@@ -400,7 +401,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     _lastCcHide = DateTime.now();
     void run() {
       if (_disposed) return;
-      if (kIsWeb) {
+      if (AppPlatform.isWeb) {
         ytDirectCall(videoId, 'unloadModule', ['captions']);
         ytDirectCall(videoId, 'unloadModule', ['cc']);
       } else {
@@ -419,7 +420,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     final t = s.position.inMilliseconds / 1000;
     // On the web the player is read at once (a synchronous call): an ad that has
     // just started is suspected before its clock reaches the screen.
-    if (kIsWeb) _probeAd();
+    if (AppPlatform.isWeb) _probeAd();
     if (ads.suspect || _unexplainedJump(t)) {
       // The clock may be the ad's: subtitles, progress and the sentence rules wait.
       _lastTick = -1;
@@ -529,7 +530,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     _markYoutubeCentre(loop: loop);
     _noteOwnSeek();
     ads.noteSeek(_clock.elapsed);
-    if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
+    if (AppPlatform.isWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
     await controller.seekTo(seconds: t, allowSeekAhead: true);
   }
 
@@ -611,7 +612,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     if (_disposed || _probing) return;
     final at = _clock.elapsed;
     AdSample? sample;
-    if (kIsWeb) {
+    if (AppPlatform.isWeb) {
       final r = ytDirectRead(videoId);
       if (r != null) {
         sample = AdSample(
@@ -659,7 +660,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   /// Lets taps reach the YouTube player and shows its UI (ads only), or keeps taps
   /// out and YouTube's UI hidden (see CroppedYoutubePlayerController).
   void _setInputLocked(bool locked) {
-    if (kIsWeb) {
+    if (AppPlatform.isWeb) {
       ytSetInputLocked(videoId, locked);
       ytSetAd(videoId, !locked);
     } else {

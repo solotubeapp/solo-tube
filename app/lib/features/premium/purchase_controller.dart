@@ -9,11 +9,12 @@ import '../../core/entitlements.dart';
 import '../../core/providers.dart';
 import '../../models/premium.dart';
 import 'billing.dart';
+import '../../core/platform/app_platform.dart';
 
 /// The store on this platform: App Store / Google Play in the iOS and Android apps,
 /// none on the web and in the static preview (purchases happen in the app there).
 final billingProvider = Provider<Billing>((ref) {
-  final mobile = !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+  final mobile = !AppPlatform.isWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
   // Widget tests run as "Android" without the store plugin: they use a fake Billing.
   if (!mobile || AppConfig.isStatic || Platform.environment.containsKey('FLUTTER_TEST')) return const NoBilling();
   return InAppBilling();

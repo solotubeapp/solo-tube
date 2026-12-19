@@ -33,6 +33,7 @@ import 'features/notifications/push_messaging.dart';
 import 'features/premium/premium_startup.dart';
 import 'firebase_options.dart';
 import 'widgets/config_error_app.dart';
+import 'core/platform/app_platform.dart';
 
 // coverage:ignore-start
 // The process bootstrap: Firebase, platform plugins and runApp do not exist in
@@ -47,7 +48,7 @@ Future<void> main() async {
   // Native apps: portrait everywhere; the player's fullscreen turns sideways (review #6).
   unawaited(AppOrientation.lockPortrait());
   // Wave 3 (offline): the web loads the player's page on first use; keep it now.
-  if (kIsWeb) unawaited(precachePlayerHtml());
+  if (AppPlatform.isWeb) unawaited(precachePlayerHtml());
   // Android: this install's device id/key live in a file Auto Backup never copies.
   final local = await LocalStore.open(secrets: await InstallSecrets.forThisDevice());
   // Streak (wave 2): watch time is counted when the player's progress is saved.
@@ -64,7 +65,7 @@ Future<void> main() async {
     // Wave 3: the device id/name the server uses for the 3-device Premium limit.
     final device = await DeviceIdentity.load(local);
     if (await FirebaseSetup.initialize()) {
-      if (!kIsWeb) push = FirebasePushMessaging();
+      if (!AppPlatform.isWeb) push = FirebasePushMessaging();
       late final ApiRepository api;
       auth = FirebaseAuthService(onMerge: (guestToken) => mergeGuestReliably(api, local, guestToken));
       api = ApiRepository(auth, onWatched: onWatched, device: device);

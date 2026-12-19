@@ -12,6 +12,7 @@
 //     [currentPlatform] is then null and Firebase.initializeApp() reads them natively.
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'core/platform/app_platform.dart';
 
 abstract final class DefaultFirebaseOptions {
   static const projectId = String.fromEnvironment('FIREBASE_PROJECT_ID', defaultValue: 'solotube-app');
@@ -35,7 +36,7 @@ abstract final class DefaultFirebaseOptions {
 
   /// The options from --dart-define for this platform, or null: then the native config
   /// files are used if the build has them (see [FirebaseSetup.initialize]).
-  static FirebaseOptions? get currentPlatform => forPlatform(kIsWeb ? null : defaultTargetPlatform);
+  static FirebaseOptions? get currentPlatform => forPlatform(AppPlatform.isWeb ? null : defaultTargetPlatform);
 
   @visibleForTesting
   static FirebaseOptions? forPlatform(TargetPlatform? platform) => switch (platform) {
@@ -85,7 +86,7 @@ abstract final class FirebaseSetup {
     final start = init ?? ({FirebaseOptions? options}) => Firebase.initializeApp(options: options);
     final opts = options ?? DefaultFirebaseOptions.currentPlatform;
     // The web has no native config: without options there is nothing to try.
-    if (opts == null && kIsWeb) return false;
+    if (opts == null && AppPlatform.isWeb) return false;
     try {
       await start(options: opts);
       return true;

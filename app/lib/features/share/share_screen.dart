@@ -16,6 +16,7 @@ import '../../models/growth.dart';
 import '../../theme/colors.dart';
 import '../../widgets/tap_target.dart';
 import 'share_card.dart';
+import '../../core/platform/app_platform.dart';
 
 /// Opens the Share screen for a card (design: ShareCard): the story image with a
 /// short link and QR code, dark or light, shared as an image, saved, or as a link.
@@ -82,7 +83,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
 
   /// The image to share: rendered now in the app (the thumbnail may have loaded
   /// since), the one made ahead in a browser.
-  Future<Uint8List?> _image() => kIsWeb ? (_png ??= _render()) : _render();
+  Future<Uint8List?> _image() => AppPlatform.isWeb ? (_png ??= _render()) : _render();
 
   void _log(String action) =>
       ref.read(eventsProvider).log('share_card', surface: widget.data.kind, props: {'action': action, 'look': _look.name, 'short': _url?.short ?? false});
@@ -146,7 +147,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
     final png = await _image();
     final text = url == null ? widget.data.shareText : '${widget.data.shareText} ${url.url}';
     if (png != null) {
-      if (kIsWeb) {
+      if (AppPlatform.isWeb) {
         if (await webShareFile(bytes: png, name: widget.data.fileName, mime: 'image/png', title: widget.data.title, text: text)) return;
       } else {
         try {
@@ -177,7 +178,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
   Future<void> _save(Rect? origin) => _run('save', () async {
     final png = await _image();
     if (png == null) return _toast("Couldn't make the image. Try again.");
-    if (kIsWeb) {
+    if (AppPlatform.isWeb) {
       _toast(webDownload(png, name: widget.data.fileName, mime: 'image/png') ? 'Image downloaded' : "Couldn't download the image.");
       return;
     }

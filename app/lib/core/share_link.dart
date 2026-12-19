@@ -1,9 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'platform/web_share.dart';
+import 'platform/app_platform.dart';
 
 /// What happened when the learner shared something.
 enum ShareOutcome {
@@ -23,7 +23,7 @@ enum ShareOutcome {
 /// [ShareOutcome.failed] (see [showShareOutcome]).
 Future<ShareOutcome> shareLink({required String title, required String text, String url = '', Rect? origin}) async {
   final full = url.isEmpty ? text : '$text\n$url';
-  if (kIsWeb) {
+  if (AppPlatform.isWeb) {
     if (await webShare(title: title, text: text, url: url)) return ShareOutcome.shared;
   } else {
     try {

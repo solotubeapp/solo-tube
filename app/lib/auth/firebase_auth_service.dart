@@ -9,6 +9,7 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../core/config.dart';
 import '../firebase_options.dart';
 import 'auth_service.dart';
+import '../core/platform/app_platform.dart';
 
 /// Firebase Auth: anonymous guest first, then Google / Apple / email linked to the
 /// same uid. When the provider account already exists, we switch to it and ask the
@@ -66,7 +67,7 @@ class FirebaseAuthService implements AuthService {
   Future<String?> idToken({bool forceRefresh = false}) async => _auth.currentUser?.getIdToken(forceRefresh);
 
   @override
-  bool get supportsApple => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  bool get supportsApple => !AppPlatform.isWeb && defaultTargetPlatform == TargetPlatform.iOS;
   @override
   bool get supportsGoogle => true;
   @override
@@ -95,7 +96,7 @@ class FirebaseAuthService implements AuthService {
   @override
   Future<void> signInWithGoogle() async {
     try {
-      if (kIsWeb) {
+      if (AppPlatform.isWeb) {
         final provider = GoogleAuthProvider();
         final user = _auth.currentUser;
         if (user != null && user.isAnonymous) {

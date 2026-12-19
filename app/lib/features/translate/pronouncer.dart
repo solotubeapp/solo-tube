@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../core/platform/web_url.dart';
 import '../../core/providers.dart';
 import '../../models/models.dart';
+import '../../core/platform/app_platform.dart';
 
 enum Voice { us, uk, slow }
 
@@ -152,7 +153,7 @@ Uri? resolveAudioUrl(String raw, {Uri? base}) {
   final u = Uri.tryParse(raw);
   if (u == null) return null;
   if (u.hasScheme) return u.isScheme('http') || u.isScheme('https') ? u : null;
-  final b = base ?? (kIsWeb ? appBaseUri() : null); // the app's <base href>, not the page (/channel/x)
+  final b = base ?? (AppPlatform.isWeb ? appBaseUri() : null); // the app's <base href>, not the page (/channel/x)
   if (b == null) return null;
   final r = b.resolveUri(u);
   return r.isScheme('http') || r.isScheme('https') ? r : null;
@@ -175,7 +176,7 @@ class JustAudioClipPlayer implements ClipPlayer {
     @visibleForTesting bool? web,
     @visibleForTesting this.startGrace = const Duration(milliseconds: 300),
   }) : _create = createPlayer ?? AudioPlayer.new,
-       _web = web ?? kIsWeb;
+       _web = web ?? AppPlatform.isWeb;
 
   final AudioPlayer Function() _create;
   final bool _configureSession, _web;
@@ -382,7 +383,7 @@ class DeviceSpeech implements SpeechFallback {
   Future<void> _init() => _ready ??= () async {
     await _tts.awaitSpeakCompletion(false);
     await _tts.setVolume(1);
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    if (!AppPlatform.isWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       await _tts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback, [
         IosTextToSpeechAudioCategoryOptions.duckOthers,
       ], IosTextToSpeechAudioMode.spokenAudio);
