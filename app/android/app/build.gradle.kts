@@ -18,15 +18,14 @@ if (file("google-services.json").exists()) {
 //   storePassword=...
 //   keyAlias=upload
 //   keyPassword=...
-// Without it a release build is signed with the debug key so `flutter run --release`
-// works locally, with a warning; with RELEASE_STRICT=1 (CI) the release build fails.
+// Without it a release APK is signed with the debug key so `flutter run --release`
+// works locally, with a warning; an app bundle fails (see the release preflight below).
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
 val hasReleaseKey = keystorePropertiesFile.exists()
 if (hasReleaseKey) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
-val releaseStrict = System.getenv("RELEASE_STRICT") == "1"
 
 fun keystoreProperty(name: String): String =
     keystoreProperties.getProperty(name)?.takeIf { it.isNotBlank() }
@@ -53,7 +52,8 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         // Host of share and invite links (app links, wave 3): `-Psolotube.linkHost=watchsolotube.com`
-        // or android/gradle.properties. Must match SHARE_BASE / SHARE_BASE_URL.
+        // or android/gradle.properties. Must match SHARE_BASE / SHARE_BASE_URL (the release
+        // preflight checks SHARE_BASE).
         manifestPlaceholders["linkHost"] = (project.findProperty("solotube.linkHost") as String?) ?: "solotube-preview.web.app"
     }
 
@@ -75,21 +75,9 @@ android {
     }
 }
 
-// No upload key: fail release builds in CI (RELEASE_STRICT=1), warn loudly otherwise.
-// Only release tasks are affected; debug builds never need key.properties.
-if (!hasReleaseKey) {
-    val strict = releaseStrict // a plain value, so the task action doesn't capture the script
-    tasks.configureEach {
-        if (name == "preReleaseBuild" || name == "bundleRelease" || name == "assembleRelease") {
-            doFirst {
-                val message = "android/key.properties not found: this release build is signed with the DEBUG key. " +
-                    "Google Play rejects it. Create the upload key as described in app/README.md (Android release)."
-                if (strict) throw GradleException("RELEASE_STRICT=1: $message")
-                logger.warn("\n" + "!".repeat(100) + "\nWARNING: $message\n" + "!".repeat(100) + "\n")
-            }
-        }
-    }
-}
+// Release preflight: a release build checks the upload key, Firebase and Google sign-in
+// config before compiling anything (release_preflight.gradle.kts).
+apply(from = "release_preflight.gradle.kts")
 
 kotlin {
     compilerOptions {

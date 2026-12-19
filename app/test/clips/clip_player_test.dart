@@ -1,4 +1,5 @@
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solo_tube/features/clips/clip_logic.dart';
 import 'package:solo_tube/features/clips/clip_player.dart';
@@ -90,34 +91,45 @@ void main() {
     });
   });
 
-  test("YouTube's chrome is masked for a few seconds after a start or a loop", () {
+  test("on the web, our centre button covers YouTube's centre control for a few seconds after a start, a loop or a resume", () {
+    ClipPlayback.web = true;
+    addTearDown(() => ClipPlayback.web = kIsWeb);
     fakeAsync((async) {
       final pb = make();
-      expect(pb.recentlySeeked, isFalse);
+      expect(pb.youtubeCentreUp, isFalse);
       pb.play();
       async.flushMicrotasks();
-      expect(pb.recentlySeeked, isTrue, reason: 'YouTube shows its title bar when playback starts');
-      expect(pb.firstStartTop, isTrue);
-      async.elapse(ClipPlayback.seekMask);
-      expect(pb.recentlySeeked, isFalse);
-      expect(pb.firstStartTop, isTrue, reason: 'paid-promotion label on the first start');
-      async.elapse(ClipPlayback.firstStartMask);
-      expect(pb.firstStartTop, isFalse);
+      expect(pb.youtubeCentreUp, isTrue, reason: 'YouTube shows its play/pause disc when playback starts');
+      async.elapse(ClipPlayback.centreShow);
+      expect(pb.youtubeCentreUp, isFalse);
 
       embed.tick(52);
       async.flushMicrotasks();
-      expect(pb.recentlySeeked, isTrue, reason: 'the loop is a seek');
-      expect(pb.firstStartTop, isFalse, reason: 'only on the first start');
-      async.elapse(ClipPlayback.seekMask);
-      expect(pb.recentlySeeked, isFalse);
+      expect(pb.youtubeCentreUp, isTrue, reason: 'the loop is a seek');
+      async.elapse(ClipPlayback.centreShow);
+      expect(pb.youtubeCentreUp, isFalse);
 
-      // Pause and resume: masked again after the resume.
       pb.togglePlay();
       async.flushMicrotasks();
-      async.elapse(ClipPlayback.seekMask);
+      async.elapse(ClipPlayback.centreShow);
       pb.togglePlay();
       async.flushMicrotasks();
-      expect(pb.recentlySeeked, isTrue);
+      expect(pb.youtubeCentreUp, isTrue, reason: 'resume');
+      pb.dispose();
+    });
+  });
+
+  test('in the app the YouTube UI is hidden inside the frame, so no centre cover is needed', () {
+    ClipPlayback.web = false;
+    addTearDown(() => ClipPlayback.web = kIsWeb);
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      expect(pb.youtubeCentreUp, isFalse);
+      embed.tick(52);
+      async.flushMicrotasks();
+      expect(pb.youtubeCentreUp, isFalse);
       pb.dispose();
     });
   });
@@ -136,12 +148,178 @@ void main() {
     });
   });
 
+  test("the empty frame's \"invalid parameter\" report (web, before the clip is cued) does not fail the clip", () {
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      embed.setState(PlayerState.unknown, error: YoutubeError.invalidParam);
+      async.flushMicrotasks();
+      expect(pb.failed, isFalse);
+      pb.dispose();
+    });
+  });
+
+  test('a streaming error (5) mid-clip is retried once where it was, the second one fails the clip', () {
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      embed.tick(30);
+      async.flushMicrotasks();
+      embed.log.clear();
+      embed.setState(PlayerState.unknown, error: YoutubeError.html5Error);
+      async.flushMicrotasks();
+      async.elapse(Duration.zero);
+      expect(pb.failed, isFalse);
+      expect(embed.log.where((c) => c.startsWith("cue")), isNotEmpty, reason: 'cued again');
+      embed.setState(PlayerState.playing);
+      async.flushMicrotasks();
+      embed.setState(PlayerState.unknown, error: YoutubeError.html5Error);
+      async.flushMicrotasks();
+      expect(pb.failed, isTrue);
+      pb.dispose();
+    });
+  });
+
   test('a player error shows the clip as failed', () {
     fakeAsync((async) {
       final pb = make();
       embed.setState(PlayerState.unknown, error: YoutubeError.notEmbeddable);
       expect(pb.failed, isTrue);
       pb.dispose();
+    });
+  });
+
+  group('the player page loads again, empty (QA round 6 iPhone H1)', () {
+    test('a playing clip is cued where it was and plays on', () {
+      fakeAsync((async) {
+        final pb = make();
+        pb.play();
+        async.flushMicrotasks();
+        embed.tick(18.5);
+        embed.log.clear();
+        embed.reloaded();
+        async.flushMicrotasks();
+        expect(embed.log, ['cue vid00000001 18.5', 'play', 'hideCaptions']);
+        expect(pb.playing, isTrue);
+        pb.dispose();
+      });
+    });
+
+    test('a clip the learner paused is cued where it was and stays paused', () {
+      fakeAsync((async) {
+        final pb = make();
+        pb.play();
+        async.flushMicrotasks();
+        embed.tick(30);
+        pb.togglePlay(); // the learner pauses it
+        async.flushMicrotasks();
+        embed.log.clear();
+        embed.reloaded();
+        async.flushMicrotasks();
+        expect(embed.log, ['cue vid00000001 30.0']);
+        expect(pb.playing, isFalse);
+        pb.dispose();
+      });
+    });
+
+    test('a position outside the clip (a stale tick) cues the clip at its edge', () {
+      fakeAsync((async) {
+        final pb = make();
+        embed.tick(3);
+        embed.log.clear();
+        embed.reloaded();
+        async.flushMicrotasks();
+        expect(embed.log, ['cue vid00000001 10.0']);
+        pb.dispose();
+      });
+    });
+  });
+
+  group('ads (QA round 8 iPhone M2, Android M1)', () {
+    /// Plays the clip with the player reporting our video, then an ad.
+    YoutubeClipPlayback playThenAd(FakeAsync async, {bool web = false}) {
+      ClipPlayback.web = web;
+      addTearDown(() => ClipPlayback.web = kIsWeb);
+      final pb = make();
+      embed.now = () => async.elapsed;
+      embed.reportedVideoId = 'vid00000001';
+      embed.reportedDuration = 860;
+      pb.play();
+      async.flushMicrotasks();
+      for (var t = 10.0; t < 14; t += 0.5) {
+        embed.tick(t);
+        async.elapse(const Duration(milliseconds: 500));
+      }
+      expect(pb.adShowing, isFalse);
+      expect(pb.position.value, closeTo(13.5, 0.01));
+      // A mid-roll ad: another video, its own clock from 0.
+      embed.reportedVideoId = 'adVideo0001';
+      embed.reportedDuration = 30;
+      return pb;
+    }
+
+    test('during an ad: the crop lifts and taps reach YouTube; the clip stands still; then it starts again', () {
+      fakeAsync((async) {
+        final pb = playThenAd(async);
+        events.clear();
+        embed.log.clear();
+        for (var t = 0.0; t < 3; t += 0.25) {
+          embed.tick(t);
+          async.elapse(const Duration(milliseconds: 250));
+        }
+        expect(pb.adShowing, isTrue);
+        expect(embed.log, contains('ad true'));
+        expect(pb.position.value, closeTo(13.5, 0.01), reason: 'counter, lines and progress stand still');
+        expect(pb.youtubeCentreUp, isFalse, reason: 'nothing over YouTube\'s ad UI');
+        // A long ad reaches the clip's end time: no loop, no events.
+        for (var t = 40.0; t < 53; t += 0.5) {
+          embed.tick(t);
+          async.elapse(const Duration(milliseconds: 250));
+        }
+        expect(embed.seeks, isEmpty, reason: 'no loop during the ad');
+        expect(events, isEmpty);
+        // The speed waits for the clip.
+        pb.setRate(1.5);
+        async.flushMicrotasks();
+        expect(embed.log.where((l) => l.startsWith('rate')), isEmpty);
+        // Our video is back.
+        embed.reportedVideoId = 'vid00000001';
+        embed.reportedDuration = 860;
+        embed.tick(13.6);
+        async.elapse(const Duration(milliseconds: 600));
+        expect(pb.adShowing, isFalse);
+        expect(embed.log, containsAllInOrder(['ad false', 'seek 10.0']));
+        expect(embed.log, contains('rate 1.5'));
+        expect(pb.position.value, closeTo(10, 0.7), reason: 'from the clip start');
+        pb.dispose();
+      });
+    });
+
+    test('on the web the player is read before each tick: the ad\'s first tick never moves the clip', () {
+      fakeAsync((async) {
+        final pb = playThenAd(async, web: true);
+        embed.tick(0.1);
+        async.flushMicrotasks();
+        expect(pb.position.value, closeTo(13.5, 0.01));
+        async.elapse(const Duration(seconds: 1));
+        embed.tick(0.6);
+        async.flushMicrotasks();
+        expect(pb.adShowing, isTrue);
+        expect(pb.position.value, closeTo(13.5, 0.01));
+        pb.dispose();
+      });
+    });
+
+    test('a clip at rest is not read', () {
+      fakeAsync((async) {
+        make();
+        embed.now = () => async.elapsed;
+        final before = embed.readings;
+        async.elapse(const Duration(seconds: 3));
+        expect(embed.readings, before, reason: 'cued, not playing');
+      });
     });
   });
 }

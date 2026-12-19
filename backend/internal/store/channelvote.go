@@ -78,7 +78,7 @@ type NewSuggestion struct {
 // SuggestChannel stores a suggestion. A channel suggested before (same ref or channel
 // id) is returned as it is, with created false.
 func (s *Store) SuggestChannel(ctx context.Context, n NewSuggestion) (ChannelSuggestion, bool, error) {
-	c, err := scanSuggestion(s.Pool.QueryRow(ctx, `
+	c, err := scanSuggestion(s.db.QueryRow(ctx, `
 		INSERT INTO channel_suggestions AS s (ref, input, channel_id, handle, title, thumbnail_url, subscribers,
 		                                    status, status_reason, suggested_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -91,7 +91,7 @@ func (s *Store) SuggestChannel(ctx context.Context, n NewSuggestion) (ChannelSug
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return c, false, err
 	}
-	c, err = scanSuggestion(s.Pool.QueryRow(ctx, `
+	c, err = scanSuggestion(s.db.QueryRow(ctx, `
 		SELECT `+suggestionCols+` FROM channel_suggestions s
 		WHERE s.ref = $1 OR ($2::text IS NOT NULL AND s.channel_id = $2)
 		ORDER BY s.id LIMIT 1`, n.Ref, n.ChannelID))
@@ -100,7 +100,7 @@ func (s *Store) SuggestChannel(ctx context.Context, n NewSuggestion) (ChannelSug
 
 // FindChannelSuggestion returns an existing suggestion by ref or channel id.
 func (s *Store) FindChannelSuggestion(ctx context.Context, ref string, channelID *string) (ChannelSuggestion, error) {
-	c, err := scanSuggestion(s.Pool.QueryRow(ctx, `
+	c, err := scanSuggestion(s.db.QueryRow(ctx, `
 		SELECT `+suggestionCols+` FROM channel_suggestions s
 		WHERE s.ref = $1 OR ($2::text IS NOT NULL AND s.channel_id = $2)
 		ORDER BY s.id LIMIT 1`, ref, channelID))
@@ -109,7 +109,7 @@ func (s *Store) FindChannelSuggestion(ctx context.Context, ref string, channelID
 
 // GetChannelSuggestion loads one suggestion.
 func (s *Store) GetChannelSuggestion(ctx context.Context, id int64) (ChannelSuggestion, error) {
-	c, err := scanSuggestion(s.Pool.QueryRow(ctx, `SELECT `+suggestionCols+` FROM channel_suggestions s WHERE s.id = $1`, id))
+	c, err := scanSuggestion(s.db.QueryRow(ctx, `SELECT `+suggestionCols+` FROM channel_suggestions s WHERE s.id = $1`, id))
 	return c, notFound(err)
 }
 
@@ -117,7 +117,7 @@ func (s *Store) GetChannelSuggestion(ctx context.Context, id int64) (ChannelSugg
 // catalog and not removed.
 func (s *Store) ChannelInCatalog(ctx context.Context, channelID, handle string) (bool, error) {
 	var ok bool
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM channels WHERE id = $1 AND status <> 'removed')
 		    OR ($2 <> '' AND EXISTS (SELECT 1 FROM channels WHERE lower(handle) = lower($2) AND handle IS NOT NULL AND status <> 'removed'))`,
 		channelID, handle).Scan(&ok)
@@ -224,7 +224,7 @@ type VoteBoard struct {
 func (s *Store) ChannelVoteBoard(ctx context.Context, week time.Time, limit int) (VoteBoard, error) {
 	wk := weekKey(week)
 	b := VoteBoard{Candidates: []ChannelSuggestion{}}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+suggestionCols+`, t.votes
 		FROM channel_vote_tallies t JOIN channel_suggestions s ON s.id = t.suggestion_id AND s.status = 'open'
 		WHERE t.week = $1::date AND t.votes > 0
@@ -252,7 +252,7 @@ func (s *Store) ChannelVoteBoard(ctx context.Context, week time.Time, limit int)
 		seen[c.ID] = true
 	}
 	if n := limit - len(b.Candidates); n > 0 {
-		rows, err := s.Pool.Query(ctx, `
+		rows, err := s.db.Query(ctx, `
 			SELECT `+suggestionCols+` FROM channel_suggestions s
 			WHERE s.status = 'open'
 			  AND NOT EXISTS (SELECT 1 FROM channel_vote_tallies t WHERE t.week = $1::date AND t.suggestion_id = s.id AND t.votes > 0)
@@ -276,7 +276,7 @@ func (s *Store) ChannelVoteBoard(ctx context.Context, week time.Time, limit int)
 			return b, err
 		}
 	}
-	err = s.Pool.QueryRow(ctx, `SELECT COALESCE(sum(votes), 0) FROM channel_vote_tallies WHERE week = $1::date`, wk).Scan(&b.TotalVotes)
+	err = s.db.QueryRow(ctx, `SELECT COALESCE(sum(votes), 0) FROM channel_vote_tallies WHERE week = $1::date`, wk).Scan(&b.TotalVotes)
 	return b, err
 }
 
@@ -288,7 +288,7 @@ func (s *Store) fillVotes(ctx context.Context, wk string, cs []ChannelSuggestion
 	for i, c := range cs {
 		ids[i] = c.ID
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT suggestion_id, votes FROM channel_vote_tallies WHERE week = $1::date AND suggestion_id = ANY($2)`, wk, ids)
 	if err != nil {
 		return err
@@ -312,7 +312,7 @@ func (s *Store) fillVotes(ctx context.Context, wk string, cs []ChannelSuggestion
 // MyChannelVotes returns the suggestions user voted for in week and the votes they used.
 func (s *Store) MyChannelVotes(ctx context.Context, week time.Time, user uuid.UUID) ([]ChannelSuggestion, int, error) {
 	wk := weekKey(week)
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+suggestionCols+` FROM channel_votes v JOIN channel_suggestions s ON s.id = v.suggestion_id
 		WHERE v.week = $1::date AND v.user_id = $2 ORDER BY v.created_at`, wk, user)
 	if err != nil {
@@ -336,14 +336,14 @@ func (s *Store) MyChannelVotes(ctx context.Context, week time.Time, user uuid.UU
 		return nil, 0, err
 	}
 	var used int
-	err = s.Pool.QueryRow(ctx, `SELECT COALESCE((SELECT used FROM channel_vote_quota WHERE week = $1::date AND user_id = $2), 0)`, wk, user).Scan(&used)
+	err = s.db.QueryRow(ctx, `SELECT COALESCE((SELECT used FROM channel_vote_quota WHERE week = $1::date AND user_id = $2), 0)`, wk, user).Scan(&used)
 	return out, used, err
 }
 
 // MyChannelSuggestions returns user's latest suggestions that are not open for votes
 // (waiting for review, or rejected), newest first.
 func (s *Store) MyChannelSuggestions(ctx context.Context, user uuid.UUID, limit int) ([]ChannelSuggestion, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+suggestionCols+` FROM channel_suggestions s
 		WHERE s.suggested_by = $1 AND s.status IN ('pending_review', 'rejected') AND s.created_at > now() - interval '60 days'
 		ORDER BY s.created_at DESC LIMIT $2`, user, limit)
@@ -368,7 +368,7 @@ func collectSuggestions(rows pgx.Rows) ([]ChannelSuggestion, error) {
 
 // ChannelVoteWinners lists the latest winners ("Added to Solo Tube").
 func (s *Store) ChannelVoteWinners(ctx context.Context, limit int) ([]ChannelSuggestion, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+suggestionCols+` FROM channel_suggestions s WHERE s.status = 'won' ORDER BY s.decided_at DESC, s.id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -378,7 +378,7 @@ func (s *Store) ChannelVoteWinners(ctx context.Context, limit int) ([]ChannelSug
 
 // PendingChannelSuggestions lists suggestions waiting for an admin, oldest first.
 func (s *Store) PendingChannelSuggestions(ctx context.Context, limit int) ([]ChannelSuggestion, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+suggestionCols+` FROM channel_suggestions s WHERE s.status = 'pending_review' ORDER BY s.created_at LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -397,7 +397,7 @@ type ResolvedChannel struct {
 // ApproveChannelSuggestion opens a pending suggestion for votes with its resolved
 // channel. Fails with a unique violation when that channel was already suggested.
 func (s *Store) ApproveChannelSuggestion(ctx context.Context, id int64, r ResolvedChannel) error {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE channel_suggestions SET status = 'open', status_reason = '', ref = 'id:' || $2,
 			channel_id = $2, handle = $3, title = $4, thumbnail_url = $5, subscribers = $6,
 			topic_id = COALESCE($7, topic_id), level_label = COALESCE(NULLIF($8, ''), level_label), decided_at = now()
@@ -411,7 +411,7 @@ func (s *Store) ApproveChannelSuggestion(ctx context.Context, id int64, r Resolv
 
 // RejectChannelSuggestion closes a suggestion with a reason the suggester sees.
 func (s *Store) RejectChannelSuggestion(ctx context.Context, id int64, reason string) error {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE channel_suggestions SET status = 'rejected', status_reason = $2, decided_at = now()
 		WHERE id = $1 AND status <> 'won'`, id, reason)
 	if err == nil && tag.RowsAffected() == 0 {
@@ -424,7 +424,7 @@ func (s *Store) RejectChannelSuggestion(ctx context.Context, id int64, reason st
 // suggestion).
 func (s *Store) TopChannelSuggestion(ctx context.Context, week time.Time) (ChannelSuggestion, error) {
 	var votes int
-	c, err := scanSuggestion(s.Pool.QueryRow(ctx, `
+	c, err := scanSuggestion(s.db.QueryRow(ctx, `
 		SELECT `+suggestionCols+`, t.votes
 		FROM channel_vote_tallies t JOIN channel_suggestions s ON s.id = t.suggestion_id AND s.status = 'open'
 		WHERE t.week = $1::date AND t.votes > 0
@@ -436,7 +436,7 @@ func (s *Store) TopChannelSuggestion(ctx context.Context, week time.Time) (Chann
 // MarkChannelVoteWinner records a suggestion as week's winner. The channel id must be
 // known (approve the suggestion first).
 func (s *Store) MarkChannelVoteWinner(ctx context.Context, id int64, week time.Time) (ChannelSuggestion, error) {
-	c, err := scanSuggestion(s.Pool.QueryRow(ctx, `
+	c, err := scanSuggestion(s.db.QueryRow(ctx, `
 		UPDATE channel_suggestions s SET status = 'won', won_week = $2::date, decided_at = now()
 		WHERE s.id = $1 AND s.status = 'open' AND s.channel_id IS NOT NULL
 		RETURNING `+suggestionCols, id, weekKey(week)))

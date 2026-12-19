@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/widgets/common.dart' show ChoiceSemantics;
 import 'package:solo_tube/auth/local_auth.dart';
 import 'package:solo_tube/core/connectivity.dart';
 import 'package:solo_tube/core/events.dart';
@@ -23,6 +25,7 @@ import 'package:solo_tube/features/shell/main_shell.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/models/level.dart';
 import 'package:solo_tube/models/clip.dart';
+import 'package:solo_tube/widgets/sheets.dart' show SheetRoom;
 
 import '../support/harness.dart' show loadFonts;
 import 'fakes.dart';
@@ -96,6 +99,7 @@ GoRouter _shellRouter(String location, void Function(GoRouter router)? onRouter)
   final router = GoRouter(
     initialLocation: location,
     routes: [
+      GoRoute(path: '/watch/:id', builder: (_, s) => Text('route:watch ${s.pathParameters['id']} t=${s.uri.queryParameters['t']}')),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [
@@ -179,6 +183,22 @@ void main() {
     expect(a.playing, isTrue);
   });
 
+  testWidgets('the For You and Following tabs are 48 px to touch (QA round 7 Android L4: 61x47, 76x47)', (tester) async {
+    await pumpClips(tester, threeClips());
+    for (final label in ['For You', 'Following']) {
+      final text = find.text(label);
+      final area = tester.getRect(find.ancestor(of: text, matching: find.byType(GestureDetector)).first);
+      expect(area.height, greaterThanOrEqualTo(48), reason: label);
+      expect(area.width, greaterThanOrEqualTo(48), reason: label);
+      expect(area.center.dy, closeTo(tester.getRect(find.ancestor(of: text, matching: find.byType(Container)).first).center.dy, 0.5), reason: '$label: the label stays centered');
+    }
+    await tester.tapAt(tester.getRect(find.text('Following')).topCenter - const Offset(0, 7));
+    await tester.pump();
+    expect(find.byWidgetPredicate((w) => w is ChoiceSemantics && w.selected), findsOneWidget);
+    final selected = tester.widget<ChoiceSemantics>(find.ancestor(of: find.text('Following'), matching: find.byType(ChoiceSemantics)));
+    expect(selected.selected, isTrue, reason: 'a tap above the word switches tabs');
+  });
+
   testWidgets('EN and VI toggles hide their lines', (tester) async {
     final h = await pumpClips(tester, threeClips());
     h.recorder.of('a').tick(22);
@@ -252,6 +272,55 @@ void main() {
     expect(h.logged.any((e) => e.$1 == 'clip_save'), isTrue);
   });
 
+  for (final size in const [Size(412, 839), Size(375, 553), Size(320, 568)]) {
+    testWidgets('"Clip saved" floats over the video, not over Watch full video (QA round 5 L8), ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+      await tester.runAsync(loadFonts);
+      await pumpClips(tester, threeClips(), shell: true, size: size);
+      await tester.pumpAndSettle();
+      final handle = tester.ensureSemantics();
+      final watchFull = tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video')).first);
+      final controls = tester.getRect(find.bySemanticsLabel('Replay clip').first);
+      final video = tester.getRect(find.byType(AspectRatio).first);
+      await tester.tap(find.bySemanticsLabel('Save clip').first);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      final toast = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
+      expect(toast.bottom, lessThanOrEqualTo(video.bottom), reason: 'over the video');
+      expect(toast.top, greaterThanOrEqualTo(video.top));
+      expect(toast.overlaps(watchFull), isFalse);
+      expect(toast.overlaps(controls), isFalse);
+      handle.dispose();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing, reason: 'gone after 2 s');
+    });
+  }
+
+  for (final size in const [Size(640, 360), Size(844, 390)]) {
+    testWidgets('side by side, "Clip saved" stays over the video, clear of the controls beside it (QA round 6 Android L3), ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+      await tester.runAsync(loadFonts);
+      await pumpClips(tester, threeClips(), shell: true, size: size);
+      await tester.pumpAndSettle();
+      final handle = tester.ensureSemantics();
+      final video = tester.getRect(find.byType(AspectRatio).first);
+      final controls = [
+        for (final label in ['Replay clip', 'Playback speed', 'English subtitles', 'Save clip', 'Share clip'])
+          tester.getRect(find.bySemanticsLabel(label).first),
+      ];
+      await tester.tap(find.bySemanticsLabel('Save clip').first);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      final toast = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
+      expect(toast.left, greaterThanOrEqualTo(video.left));
+      expect(toast.right, lessThanOrEqualTo(video.right));
+      expect(toast.bottom, lessThanOrEqualTo(video.bottom));
+      for (final c in controls) {
+        expect(toast.overlaps(c), isFalse, reason: 'covers a control at $c');
+      }
+      handle.dispose();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('Following with no clips shows an empty state that leads to For You', (tester) async {
     await pumpClips(tester, threeClips());
     await tester.tap(find.text('Following'));
@@ -319,29 +388,36 @@ void main() {
     expect(find.text('Tap to play with sound'), findsNothing);
   });
 
-  testWidgets("YouTube's chrome is masked after a start and after each loop, then the video is clear", (tester) async {
+  testWidgets('no black bands over the clip: the app hides YouTube UI inside the frame', (tester) async {
     final h = await pumpClips(tester, threeClips());
     final a = h.recorder.of('a');
-    final top = find.byKey(const ValueKey('clip-mask-top')), bottom = find.byKey(const ValueKey('clip-mask-bottom'));
     expect(a.playing, isTrue);
-    expect(top, findsOneWidget, reason: 'title bar after the start');
-    expect(bottom, findsOneWidget, reason: 'logo / More videos after the start');
-    await tester.pump(ClipPlayback.seekMask);
-    expect(bottom, findsNothing);
-    expect(top, findsOneWidget, reason: 'paid-promotion label on the first start');
-    await tester.pump(ClipPlayback.firstStartMask);
-    expect(top, findsNothing);
-    expect(bottom, findsNothing);
+    expect(find.byKey(const ValueKey('clip-mask-top')), findsNothing);
+    expect(find.byKey(const ValueKey('clip-mask-bottom')), findsNothing);
+    expect(find.byKey(const ValueKey('clip-centre-button')), findsNothing, reason: 'nothing covers the playing video in the app');
+    a.tick(52);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('clip-centre-button')), findsNothing);
+  });
 
-    // The clip ends and loops back to its start: masked again for a moment.
+  testWidgets("on the web our opaque centre button covers YouTube's centre control after a start and each loop", (tester) async {
+    ClipPlayback.web = true;
+    addTearDown(() => ClipPlayback.web = kIsWeb);
+    final h = await pumpClips(tester, threeClips());
+    final a = h.recorder.of('a');
+    final centre = find.byKey(const ValueKey('clip-centre-button'));
+    expect(a.playing, isTrue);
+    expect(centre, findsOneWidget);
+    expect(find.byKey(const ValueKey('clip-mask-top')), findsNothing);
+    await tester.pump(ClipPlayback.centreShow);
+    expect(centre, findsNothing);
+
     a.tick(52);
     await tester.pump();
     expect(a.calls.where((c) => c.startsWith('seek')), ['seek:10.0']);
-    expect(top, findsOneWidget);
-    expect(bottom, findsOneWidget);
-    await tester.pump(ClipPlayback.seekMask);
-    expect(top, findsNothing);
-    expect(bottom, findsNothing);
+    expect(centre, findsOneWidget);
+    await tester.pump(ClipPlayback.centreShow);
+    expect(centre, findsNothing);
   });
 
   testWidgets('in the tab shell, the word sheet and the speed sheet cover the tab bar', (tester) async {
@@ -545,6 +621,350 @@ void main() {
       expect(shown(tester, 'In Japan, a delay of one minute is news.'), isFalse);
       expect(shown(tester, 'And if they don’t, the company says sorry.'), isFalse);
       handle.dispose();
+    });
+  });
+
+  group('a phone held sideways (QA round 5 iPhone M2)', () {
+    const sideways = Size(844, 390);
+
+    for (final size in const [sideways, Size(667, 375)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: every playback speed in view, no scrolling (QA round 6 iPhone L1)', (tester) async {
+        final h = await pumpClips(tester, threeClips(), size: size);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Playback speed').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const ValueKey('speed-chips')), findsOneWidget);
+        for (final r in ['0.5x', '0.75x', '1x', '1.25x', '1.5x', '2x']) {
+          final rect = tester.getRect(find.descendant(of: find.byType(ChoiceChip), matching: find.text(r)));
+          expect(rect.bottom, lessThanOrEqualTo(size.height - 20), reason: '$r is cut');
+        }
+        await tester.tap(find.text('2x'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(h.recorder.of('a').calls, contains('rate:2.0'));
+      });
+    }
+
+    for (final size in const [sideways, Size(667, 375)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the video and channel on the left; the lines and controls beside them, above the tab bar', (
+        tester,
+      ) async {
+        await tester.runAsync(loadFonts);
+        final h = await pumpClips(tester, threeClips(), shell: true, size: size);
+        await tester.pumpAndSettle();
+        final video = tester.getRect(find.byType(AspectRatio).first);
+        expect(video.left, 0);
+        expect(video.width, lessThanOrEqualTo(size.width / 2 + 0.5));
+        final tabBar = tester.getRect(find.text('Clips').last);
+        final controls = tester.getRect(find.bySemanticsLabel('Replay clip').first);
+        final follow = tester.getRect(find.widgetWithText(FilledButton, 'Follow').first);
+        final watch = tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video')));
+        expect(controls.left, greaterThanOrEqualTo(video.right));
+        expect(follow.top, greaterThanOrEqualTo(video.bottom), reason: 'the channel sits under the video');
+        expect(follow.right, lessThanOrEqualTo(video.right));
+        expect(watch.left, greaterThanOrEqualTo(video.right));
+        expect(watch.top, greaterThanOrEqualTo(controls.bottom));
+        for (final r in [follow, watch]) {
+          expect(r.bottom, lessThanOrEqualTo(tabBar.top), reason: 'nothing is cut by the tab bar');
+        }
+        for (final t in [0.0, 8.0, 22.0]) {
+          h.recorder.of('a').tick(t);
+          await tester.pump();
+          final en = tester.getRect(find.byKey(const ValueKey('clip-en')).first);
+          final tr = tester.getRect(find.byKey(const ValueKey('clip-tr')).first);
+          expect(en.left, greaterThanOrEqualTo(video.right), reason: 'at $t s');
+          expect(en.height, greaterThan(0), reason: 'the captions are shown at $t s');
+          expect(tr.bottom, lessThanOrEqualTo(controls.top), reason: 'the Vietnamese line is not cut at $t s');
+        }
+      });
+    }
+
+    testWidgets('turning the phone keeps the clip\'s player: its view is moved, not built again (QA round 6 iPhone H1)', (tester) async {
+      final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));
+      final a = h.recorder.of('a');
+      a.tick(18);
+      final video = tester.element(find.byKey(const ValueKey('video-a')));
+      tester.view.physicalSize = sideways * 3;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.element(find.byKey(const ValueKey('video-a'))), same(video), reason: 'the same player, side by side');
+      expect(tester.getRect(find.byKey(const ValueKey('video-a'))).left, 0);
+      tester.view.physicalSize = const Size(390, 844) * 3;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.element(find.byKey(const ValueKey('video-a'))), same(video), reason: 'and back');
+      expect(a.playing, isTrue);
+      expect(h.recorder.all.where((p) => p.clip.id == 'a'), hasLength(1), reason: 'no new player');
+    });
+
+    testWidgets('a word opens a panel over the video, from the left: its line stays in view (QA round 6 iPhone M1)', (tester) async {
+      await tester.runAsync(loadFonts);
+      final h = await pumpClips(tester, threeClips(), size: sideways);
+      final a = h.recorder.of('a');
+      a.tick(22);
+      await tester.pump();
+      final line = tester.getRect(find.byKey(const ValueKey('clip-en')).first);
+      await tester.tapOnText(find.textRange.ofSubstring('second'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WordSheet), findsOneWidget);
+      final panel = tester.getRect(find.byKey(const ValueKey('side-panel')));
+      expect(panel.left, 0);
+      expect(panel.height, sideways.height);
+      expect(panel.right, lessThanOrEqualTo(line.left), reason: 'the line with the word is not covered');
+      expect(a.playing, isFalse);
+    });
+
+    for (final size in const [Size(844, 390), Size(844, 330), Size(740, 300)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the lines start right of the word panel (QA round 7 iPhone L3)', (tester) async {
+        await tester.runAsync(loadFonts);
+        // Large text on a short window (a browser's bars): the lines need the height,
+        // the video column is narrower than the panel.
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final h = await pumpClips(tester, threeClips(), size: size);
+        h.recorder.of('a').tick(22);
+        await tester.pump();
+        await tester.tapOnText(find.textRange.ofSubstring('second'));
+        await tester.pumpAndSettle();
+        final panel = tester.getRect(find.byKey(const ValueKey('side-panel')));
+        for (final line in tester.widgetList(find.byKey(const ValueKey('clip-en')))) {
+          final rect = tester.getRect(find.byWidget(line));
+          if (rect.right <= 0 || rect.left >= size.width) continue; // another page
+          expect(rect.left, greaterThanOrEqualTo(panel.right), reason: 'the whole line is in view');
+        }
+        expect(tester.takeException(), isNull);
+        // Closed: the lines go back to their place.
+        await tester.tapAt(Offset(size.width - 20, size.height / 2));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('side-panel')), findsNothing);
+      });
+    }
+
+    test('ClipLayout.panelOverlap: how far the panel reaches past the video column', () {
+      expect(ClipLayout.panelOverlap(844, 372), closeTo(422 - 372, 0.01));
+      expect(ClipLayout.panelOverlap(844, 500), 0);
+    });
+
+    testWidgets('a word sheet open while the phone is turned changes form and keeps its state', (tester) async {
+      await tester.runAsync(loadFonts);
+      final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));
+      h.recorder.of('a').tick(22);
+      await tester.pump();
+      await tester.tapOnText(find.textRange.ofSubstring('second'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
+      final sheet = tester.state(find.byType(WordSheet));
+      final lookups = h.logged.where((e) => e.$1 == 'word_lookup').length;
+      tester.view.physicalSize = sideways * 3;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('side-panel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsNothing);
+      expect(tester.state(find.byType(WordSheet)), same(sheet));
+      tester.view.physicalSize = const Size(390, 844) * 3;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
+      expect(tester.state(find.byType(WordSheet)), same(sheet));
+      expect(h.logged.where((e) => e.$1 == 'word_lookup').length, lookups, reason: 'not looked up again');
+    });
+
+    testWidgets('the swipe hint sits on the video at the side', (tester) async {
+      await pumpClips(tester, threeClips(), hint: true, size: sideways);
+      await tester.pump(const Duration(milliseconds: 100));
+      final hint = tester.getRect(find.text('Swipe up for next'));
+      final video = tester.getRect(find.byType(AspectRatio).first);
+      expect(hint.left, greaterThanOrEqualTo(video.left));
+      expect(hint.right, lessThanOrEqualTo(video.right));
+      expect(hint.bottom, lessThanOrEqualTo(video.bottom));
+    });
+
+    testWidgets('Watch full video opens the video where the clip is, from the chip or the area around it', (tester) async {
+      final h = await pumpClips(tester, threeClips(), shell: true, size: sideways);
+      await tester.pumpAndSettle();
+      h.recorder.of('a').tick(14);
+      final chip = tester.getRect(find.textContaining('Watch full video'));
+      await tester.tapAt(chip.center);
+      await tester.pumpAndSettle();
+      expect(find.text('route:watch vid00000001 t=14'), findsOneWidget);
+      expect(h.logged.map((e) => e.$1), contains('clip_open_video'));
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      // Below the chip, inside its touch target.
+      final target = tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video')));
+      await tester.tapAt(Offset(chip.center.dx, (chip.bottom + target.bottom) / 2 + 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('route:watch vid00000001'), findsOneWidget);
+    });
+
+    test('the layout: side by side from 1.6 times as wide as tall', () {
+      expect(ClipLayout.isSideBySide(sideways), isTrue);
+      expect(ClipLayout.isSideBySide(const Size(820, 1180)), isFalse);
+      expect(ClipLayout.isSideBySide(const Size(600, 400)), isFalse);
+      expect(ClipLayout.isSideBySide(const Size(400, double.infinity)), isFalse);
+      expect(ClipLayout.captionWidth(sideways), sideways.width / 2 - ClipLayout.captionPadding.horizontal);
+      expect(ClipLayout.captionWidth(const Size(390, 844)), 390 - ClipLayout.captionPadding.horizontal);
+    });
+  });
+
+  testWidgets('a tablet sets the lines in the middle of their room (QA round 5 iPad H2)', (tester) async {
+    await pumpClips(tester, threeClips(), size: const Size(820, 1180));
+    final align = tester.widget<Align>(find.ancestor(of: find.byType(ClipLines).first, matching: find.byType(Align)).first);
+    expect(align.alignment, Alignment.centerLeft);
+    final video = tester.getRect(find.byType(AspectRatio).first);
+    expect(video.width, closeTo(820, 0.5));
+  });
+
+  testWidgets('a phone keeps the lines at the top', (tester) async {
+    await pumpClips(tester, threeClips());
+    final align = tester.widget<Align>(find.ancestor(of: find.byType(ClipLines).first, matching: find.byType(Align)).first);
+    expect(align.alignment, Alignment.topLeft);
+  });
+
+  group('QA round 8', () {
+    /// The current page's widgets (the next page is built too, off screen).
+    Rect onScreen(WidgetTester tester, Finder f, Size size) {
+      for (final e in f.evaluate()) {
+        final r = tester.getRect(find.byWidget(e.widget));
+        if (r.top >= 0 && r.top < size.height && r.left >= 0 && r.left < size.width) return r;
+      }
+      throw StateError('not on screen: $f');
+    }
+
+    for (final size in const [Size(1180, 820), Size(1024, 768)]) {
+      final name = '${size.width.toInt()}x${size.height.toInt()}';
+      testWidgets('$name: the speed sheet is a row of chips below the lines (iPad M2)', (tester) async {
+        await tester.runAsync(loadFonts);
+        final h = await pumpClips(tester, threeClips(), size: size);
+        h.recorder.of('a').tick(22);
+        await tester.pump();
+        await tester.pump();
+        final tr = onScreen(tester, find.byKey(const ValueKey('clip-tr')), size);
+        await tester.tap(find.bySemanticsLabel('Playback speed').first);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('speed-chips')), findsOneWidget);
+        expect(tester.getRect(find.text('Playback speed').last).top, greaterThanOrEqualTo(tr.bottom), reason: 'the subtitles stay in view');
+        await tester.tap(find.text('1.25x'));
+        await tester.pumpAndSettle();
+        expect(h.recorder.of('a').calls, contains('rate:1.25'));
+      });
+
+      testWidgets('$name: the word sheet stays below the lines (iPad L1)', (tester) async {
+        await tester.runAsync(loadFonts);
+        final h = await pumpClips(tester, threeClips(), size: size);
+        h.recorder.of('a').tick(22);
+        await tester.pump();
+        await tester.pump();
+        await tester.tapOnText(find.textRange.ofSubstring('second'));
+        await tester.pumpAndSettle();
+        expect(find.byType(WordSheet), findsOneWidget);
+        final tr = onScreen(tester, find.byKey(const ValueKey('clip-tr')), size);
+        final sheet = tester.getRect(find.byKey(const ValueKey('bottom-sheet')));
+        expect(sheet.top, greaterThanOrEqualTo(tr.bottom), reason: 'the line with the word is in view');
+        expect(size.height - tr.bottom, greaterThanOrEqualTo(SheetRoom.minHeight - 1), reason: 'the video gave up the room');
+        // Closed: the video is whole again.
+        final shrunk = onScreen(tester, find.byType(AspectRatio), size).height;
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        expect(onScreen(tester, find.byType(AspectRatio), size).height, greaterThan(shrunk));
+      });
+    }
+
+    testWidgets('a phone upright keeps the list of speeds', (tester) async {
+      final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));
+      h.recorder.of('a').tick(22);
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Playback speed').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('speed-chips')), findsNothing);
+      expect(find.text('Normal (1x)'), findsOneWidget);
+    });
+
+    int tapLayers() => find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Play or pause the clip').evaluate().length;
+
+    testWidgets('an ad: "Ad" in place of the time, nothing of ours over YouTube\'s UI, announced; the clip comes back (iPhone M2)', (tester) async {
+      ClipPlayback.web = true;
+      addTearDown(() => ClipPlayback.web = kIsWeb);
+      final semantics = tester.ensureSemantics();
+      final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));
+      final a = h.recorder.of('a');
+      a.tick(14);
+      await tester.pump();
+      expect(find.text('Clip · 0:04 / 0:42'), findsOneWidget);
+      final layers = tapLayers();
+      tester.takeAnnouncements();
+      a.startAd();
+      await tester.pump();
+      expect(a.adShowing, isTrue);
+      expect(a.calls, contains('ad true'));
+      expect(find.byKey(const ValueKey('clip-ad-label')), findsOneWidget);
+      expect(find.text('Clip · 0:04 / 0:42'), findsNothing);
+      expect(find.byKey(const ValueKey('clip-centre-button')), findsNothing);
+      expect(tapLayers(), layers - 1, reason: 'YouTube takes the taps');
+      expect(tester.takeAnnouncements().map((e) => e.message), contains(clipAdNotice));
+      // The ad's clock moves nothing.
+      a.tick(1);
+      await tester.pump();
+      expect(a.position.value, 14);
+      a.endAd();
+      await tester.pump();
+      expect(a.adShowing, isFalse);
+      expect(a.calls, containsAllInOrder(['ad false', 'seek:10.0']));
+      expect(find.byKey(const ValueKey('clip-ad-label')), findsNothing);
+      expect(tapLayers(), layers);
+      semantics.dispose();
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    for (final (size, scale) in const [(Size(375, 553), 1.0), (Size(320, 568), 1.0), (Size(360, 640), 1.3), (Size(320, 658), 1.3)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} at ${(scale * 100).round()}%: the swipe hint and the time chip clear the centre button (iPhone L3, Android L3)', (tester) async {
+        ClipPlayback.web = true;
+        addTearDown(() => ClipPlayback.web = kIsWeb);
+        await tester.runAsync(loadFonts);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final h = await pumpClips(tester, threeClips(), hint: true, size: size);
+        h.recorder.of('a').tick(10.5);
+        await tester.pump(const Duration(milliseconds: 100));
+        final button = onScreen(tester, find.byKey(const ValueKey('clip-centre-button')), size);
+        final chip = onScreen(tester, find.textContaining('Clip · '), size);
+        expect(chip.bottom, lessThanOrEqualTo(button.top), reason: 'the time chip');
+        final hint = find.text('Swipe up for next');
+        if (hint.evaluate().isNotEmpty) {
+          final r = tester.getRect(hint);
+          expect(r.top, greaterThanOrEqualTo(button.bottom), reason: 'the hint is under the button');
+          final video = onScreen(tester, find.byType(AspectRatio), size);
+          expect(r.bottom, lessThanOrEqualTo(video.bottom));
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 7));
+      });
+    }
+
+    test('swipeHintPlace: under the button, compact in a short box, none in a tiny one', () {
+      ClipPlayback.web = true;
+      addTearDown(() => ClipPlayback.web = kIsWeb);
+      expect(swipeHintPlace(const Rect.fromLTWH(0, 0, 390, 219))!.compact, isFalse);
+      expect(swipeHintPlace(const Rect.fromLTWH(0, 0, 260, 146))!.compact, isTrue);
+      expect(swipeHintPlace(const Rect.fromLTWH(0, 0, 160, 90)), isNull);
+    });
+
+    testWidgets('side by side: the progress bar runs from the video\'s left edge (Android L2)', (tester) async {
+      final h = await pumpClips(tester, threeClips(), size: const Size(640, 360));
+      h.recorder.of('a').tick(20);
+      await tester.pump();
+      final video = onScreen(tester, find.byType(AspectRatio), const Size(640, 360));
+      final bar = onScreen(tester, find.byType(ClipProgressBar), const Size(640, 360));
+      expect(bar.left, video.left);
+      expect(bar.width, closeTo(video.width, 0.5));
+    });
+
+    testWidgets('the current English line is read whole (Android)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final h = await pumpClips(tester, threeClips());
+      h.recorder.of('a').tick(22);
+      await tester.pump();
+      expect(find.bySemanticsLabel('Trains here leave on time, to the second.'), findsWidgets);
+      semantics.dispose();
     });
   });
 }

@@ -6,6 +6,13 @@ import 'models.dart';
 double _d(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 int _i(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 
+/// How long an upload counts as "new": older ones are a channel's "latest video",
+/// never news (QA round 5, iPhone L2).
+const newVideoWindow = Duration(days: 30);
+
+/// Whether a video published at [publishedAt] is still news at [now].
+bool isNewVideo(DateTime publishedAt, {DateTime? now}) => (now ?? DateTime.now()).difference(publishedAt) < newVideoWindow;
+
 /// A channel as listed in search, the channel page and "Channels you follow".
 class ChannelSummary {
   const ChannelSummary({

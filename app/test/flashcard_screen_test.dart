@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/entitlements.dart';
 import 'package:solo_tube/core/streak.dart';
+import 'package:solo_tube/features/flashcards/flashcard_screen.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
 
@@ -220,6 +221,51 @@ void main() {
       final painted = tester.renderObject<RenderParagraph>(label);
       expect(painted.didExceedMaxLines, isFalse, reason: 'review #25: not cut off');
       expect(tester.getRect(find.byKey(const ValueKey('answer-Got it'))).right, lessThanOrEqualTo(320));
+    });
+  });
+
+  group('room to spare or little height (QA round 5)', () {
+    Future<void> pumpAt(WidgetTester tester, Size size) async {
+      await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      tester.view.physicalSize = size * 3;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('a phone held sideways puts the card beside its buttons, at a usable height (Android M2)', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpAt(tester, const Size(844, 390));
+      final face = tester.getRect(find.bySemanticsLabel(RegExp('^Flashcard, tap to flip')));
+      expect(face.height, greaterThan(250), reason: 'not a 120 px strip');
+      final again = tester.getRect(find.byKey(const ValueKey('answer-Study again')));
+      final gotIt = tester.getRect(find.byKey(const ValueKey('answer-Got it')));
+      expect(again.left, greaterThanOrEqualTo(face.right), reason: 'beside the card');
+      expect(gotIt.top, greaterThanOrEqualTo(again.bottom), reason: 'stacked');
+      expect(gotIt.right, lessThanOrEqualTo(844));
+      expect(tester.getRect(find.text('Watch this moment')).left, greaterThanOrEqualTo(face.right));
+      expect(tester.getRect(find.byTooltip('Undo last card')).bottom, lessThanOrEqualTo(390));
+      handle.dispose();
+    });
+
+    testWidgets('a tablet keeps the card a readable size, its buttons under it (iPad H2)', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpAt(tester, const Size(1180, 820));
+      final face = tester.getRect(find.bySemanticsLabel(RegExp('^Flashcard, tap to flip')));
+      expect(face.width, lessThanOrEqualTo(FlashcardLayout.cardMaxWidth));
+      expect(face.center.dx, closeTo(590, 0.5));
+      final again = tester.getRect(find.byKey(const ValueKey('answer-Study again')));
+      final gotIt = tester.getRect(find.byKey(const ValueKey('answer-Got it')));
+      expect(again.top, greaterThanOrEqualTo(face.bottom), reason: 'under the card');
+      expect(again.left, greaterThanOrEqualTo(face.left - 16), reason: 'under the card, not at the page edge');
+      expect(gotIt.right, lessThanOrEqualTo(face.right + 16));
+      handle.dispose();
+    });
+
+    test('the side-by-side rule', () {
+      expect(FlashcardLayout.sideBySide(const Size(844, 330)), isTrue);
+      expect(FlashcardLayout.sideBySide(const Size(390, 700)), isFalse);
+      expect(FlashcardLayout.sideBySide(const Size(1180, 700)), isFalse, reason: 'tall enough for the buttons under the card');
+      expect(FlashcardLayout.sideBySide(const Size(320, 400)), isFalse, reason: 'too narrow to share');
     });
   });
 }

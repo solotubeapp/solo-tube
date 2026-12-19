@@ -95,10 +95,7 @@ func (s *Server) getPublicVideo(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	langs := d.Languages
-	if langs == nil {
-		langs = []string{}
-	}
+	langs := d.Languages // never nil: the store reads an empty array as []
 	s.writePublic(w, r, map[string]any{"video": struct {
 		publicCard
 		Description string     `json:"description"`
@@ -207,8 +204,6 @@ func (s *Server) buildSitemap(ctx context.Context) ([]byte, error) {
 	for i, t := range topics {
 		slugs[i] = t.Slug
 	}
-	if videos == nil {
-		videos = []store.SitemapVideo{}
-	}
+	// videos is [] when there are none (pgx.CollectRows), so the JSON never has null.
 	return json.Marshal(map[string]any{"videos": videos, "channels": channels, "topics": slugs})
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/platform/youtube_embed.dart';
+import 'package:solo_tube/features/player/ad_detector.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 /// A YouTube player in memory: records the commands it gets and lets a test drive
@@ -10,6 +11,7 @@ class FakeEmbed implements YoutubeEmbed {
   final log = <String>[];
   final _values = StreamController<YoutubePlayerValue>.broadcast(sync: true);
   final _positions = StreamController<double>.broadcast(sync: true);
+  final _reloads = StreamController<void>.broadcast(sync: true);
   bool closed = false;
 
   /// Whether a seek lands (reports the new position) at once, as a working player
@@ -26,6 +28,14 @@ class FakeEmbed implements YoutubeEmbed {
   Stream<YoutubePlayerValue> get values => _values.stream;
   @override
   Stream<double> get positions => _positions.stream;
+  @override
+  Stream<void> get reloads => _reloads.stream;
+
+  /// The player's page loaded again, empty, and is ready for commands.
+  void reloaded() {
+    state = PlayerState.unknown;
+    _reloads.add(null);
+  }
 
   void setState(PlayerState s, {YoutubeError error = YoutubeError.none}) {
     state = s;
@@ -85,10 +95,29 @@ class FakeEmbed implements YoutubeEmbed {
   @override
   Widget view() => const ColoredBox(color: Colors.black);
 
+  /// What the player reports for the ad detector: the video it plays (empty:
+  /// not known yet) and its duration (0: not known).
+  String reportedVideoId = '';
+  double reportedDuration = 0;
+
+  /// The time of each reading (tests under fake time drive it); null: the caller's.
+  Duration Function()? now;
+  int readings = 0;
+
+  @override
+  Future<AdSample?> readPlayer(Duration at) async {
+    readings++;
+    return AdSample(at: now?.call() ?? at, state: state, time: position, duration: reportedDuration, videoId: reportedVideoId);
+  }
+
+  @override
+  void setAd(bool ad) => log.add('ad $ad');
+
   @override
   Future<void> close() async {
     closed = true;
     await _values.close();
     await _positions.close();
+    await _reloads.close();
   }
 }

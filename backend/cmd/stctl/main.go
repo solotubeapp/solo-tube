@@ -3,7 +3,7 @@
 //
 //	stctl migrate
 //	stctl maintenance          (partition indexes, search backfill: resumable, runs to the end)
-//	stctl import-channels -csv channels.csv -top 20
+//	stctl import-channels -csv channels.csv [-top 10]   (TV rows are skipped: topic retired)
 //	stctl crawl [-backfill] <channel_id>|all
 //	stctl add-video <video_id>
 //	stctl import-transcript <video_id> <groq_verbose.json>
@@ -44,37 +44,78 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/youtube"
 )
 
-func main() {
-	if len(os.Args) < 2 {
-		usage()
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
+func main() { exit(start(context.Background(), os.Args[1:])) }
+
+// start runs one command, cancelled on SIGINT/SIGTERM, and returns its exit code.
+func start(parent context.Context, args []string) int {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if os.Args[1] == "explain-static" {
+	return run(ctx, args)
+}
+
+// Where commands write (tests capture them) and how they reach the database (tests
+// swap in fakes for the external services).
+var (
+	stdout   io.Writer = os.Stdout
+	stderr   io.Writer = os.Stderr
+	openDeps           = app.Open
+	clock              = time.Now // "now" for date-dependent output
+)
+
+// errUsage makes run print the usage line and exit with status 2.
+var errUsage = errors.New("usage")
+
+const usageText = "usage: stctl migrate | maintenance | import-channels -csv FILE [-top 10] | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi] | theme status|off|on|effects on|off|force PACK [-for D]|auto|playlist PACK list|add|remove|clear|export-static -out FILE | channel-vote board|pending|approve ID|reject ID -reason R|winner [-week D] [-id N]"
+
+// run executes one command and returns the process exit status: 0 on success, 1 on
+// an error, 2 on a usage error.
+func run(ctx context.Context, args []string) int {
+	err := dispatch(ctx, args)
+	switch {
+	case errors.Is(err, errUsage):
+		fmt.Fprintln(stderr, usageText)
+		return 2
+	case err != nil:
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+// newFlagSet returns a command's flag set; a parse error is reported to stderr and
+// returned instead of exiting the process.
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+func dispatch(ctx context.Context, argv []string) error {
+	if len(argv) < 1 {
+		return errUsage
+	}
+	cmd, args := argv[0], argv[1:]
+	if cmd == "explain-static" {
 		// Works from snapshot files alone: no database or Redis.
-		if err := explainStatic(ctx, os.Args[2:]); err != nil {
-			fail(err)
-		}
-		return
+		return explainStatic(ctx, args)
 	}
-	if os.Args[1] == "theme" && len(os.Args) > 2 && os.Args[2] == "export-static" {
-		if err := themeExportStatic(os.Args[3:]); err != nil {
-			fail(err)
-		}
-		return
+	if cmd == "theme" && len(args) > 0 && args[0] == "export-static" {
+		return themeExportStatic(args[1:])
 	}
-	d, err := app.Open(ctx, "stctl", os.Args[1] == "migrate")
+	d, err := openDeps(ctx, "stctl", cmd == "migrate")
 	if err != nil {
-		fail(err)
+		return err
 	}
 	defer d.Close()
-	args := os.Args[2:]
-	switch os.Args[1] {
+	switch cmd {
 	case "migrate":
-		fmt.Println("migrations applied")
+		fmt.Fprintln(stdout, "migrations applied")
 	case "maintenance":
 		if err = d.Pipeline.RunMaintenance(ctx, 0); err == nil {
-			fmt.Println("maintenance done")
+			fmt.Fprintln(stdout, "maintenance done")
 		}
 	case "import-channels":
 		err = importChannels(ctx, d, args)
@@ -86,7 +127,7 @@ func main() {
 		err = importTranscript(ctx, d, args)
 	case "process":
 		if len(args) != 1 {
-			usage()
+			return errUsage
 		}
 		err = d.Pipeline.ProcessVideo(ctx, args[0])
 	case "status":
@@ -104,21 +145,9 @@ func main() {
 	case "channel-vote": // wave 3
 		err = channelVoteCmd(ctx, d, args)
 	default:
-		usage()
+		return errUsage
 	}
-	if err != nil {
-		fail(err)
-	}
-}
-
-func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | maintenance | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi] | theme status|off|on|effects on|off|force PACK [-for D]|auto|playlist PACK list|add|remove|clear|export-static -out FILE | channel-vote board|pending|approve ID|reject ID -reason R|winner [-week D] [-id N]")
-	os.Exit(2)
-}
-
-func fail(err error) {
-	fmt.Fprintln(os.Stderr, "error:", err)
-	os.Exit(1)
+	return err
 }
 
 // topicIDs maps the research sheet's topic names to topic ids (prefix match, so
@@ -128,33 +157,45 @@ var topicIDs = []struct {
 	id     int16
 }{
 	{"business", 1}, {"tech", 2}, {"science", 3}, {"daily", 4}, {"travel", 5},
-	{"food", 6}, {"tv", 7}, {"movie", 8}, {"history", 9}, {"entertain", 10},
+	{"food", 6}, {"movie", 8}, {"history", 9}, {"entertain", 10},
 }
 
-func topicID(name string) (int16, bool) {
+// skippedSheetTopics are research-sheet topics that are not imported: "TV" (topic 7,
+// TV Shows) was retired by migration 00016.
+var skippedSheetTopics = []string{"tv"}
+
+// defaultChannelsPerTopic is how many channels of each topic are seeded (by rank).
+// The owner raises it when more channels are wanted.
+const defaultChannelsPerTopic = 10
+
+// topicID maps a sheet topic name to its topic id. skip is true for a retired topic,
+// ok is false for a name that matches no topic.
+func topicID(name string) (id int16, skip, ok bool) {
 	n := strings.ToLower(strings.TrimSpace(name))
-	for _, t := range topicIDs {
-		if strings.HasPrefix(n, t.prefix) {
-			return t.id, true
+	for _, p := range skippedSheetTopics {
+		if strings.HasPrefix(n, p) {
+			return 0, true, true
 		}
 	}
-	return 0, false
+	for _, t := range topicIDs {
+		if strings.HasPrefix(n, t.prefix) {
+			return t.id, false, true
+		}
+	}
+	return 0, false, false
 }
 
-func importChannels(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("import-channels", flag.ExitOnError)
-	path := fs.String("csv", "", "channel sheet (topic,rank,channel,handle,...,channel_id)")
-	top := fs.Int("top", 20, "channels per topic (by rank)")
-	_ = fs.Parse(args)
-	f, err := os.Open(*path)
-	if err != nil {
-		return err
+// readChannelSheet reads the research sheet (topic,rank,channel,handle,...,channel_id)
+// and returns the channels ranked 1..top of each imported topic, in sheet order, and
+// how many of those ranks belonged to a skipped (retired) topic.
+func readChannelSheet(src io.Reader, top int) (chans []store.Channel, skipped int, err error) {
+	if top < 1 {
+		return nil, 0, fmt.Errorf("-top must be at least 1, got %d", top)
 	}
-	defer f.Close()
-	r := csv.NewReader(f)
+	r := csv.NewReader(src)
 	head, err := r.Read()
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	col := map[string]int{}
 	for i, h := range head {
@@ -162,49 +203,76 @@ func importChannels(ctx context.Context, d *app.Deps, args []string) error {
 	}
 	for _, need := range []string{"topic", "rank", "channel", "handle", "channel_id"} {
 		if _, ok := col[need]; !ok {
-			return fmt.Errorf("csv is missing column %q", need)
+			return nil, 0, fmt.Errorf("csv is missing column %q", need)
 		}
 	}
-	n := 0
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
-		rank, _ := strconv.Atoi(rec[col["rank"]])
-		if rank < 1 || rank > *top {
+		rank, _ := strconv.Atoi(strings.TrimSpace(rec[col["rank"]]))
+		if rank < 1 || rank > top {
 			continue
 		}
-		tid, ok := topicID(rec[col["topic"]])
+		tid, skip, ok := topicID(rec[col["topic"]])
 		if !ok {
-			return fmt.Errorf("unknown topic %q", rec[col["topic"]])
+			return nil, 0, fmt.Errorf("unknown topic %q", rec[col["topic"]])
+		}
+		if skip {
+			skipped++
+			continue
 		}
 		id := strings.TrimSpace(rec[col["channel_id"]])
 		if !strings.HasPrefix(id, "UC") {
-			return fmt.Errorf("row %q has no channel id", rec[col["channel"]])
+			return nil, 0, fmt.Errorf("row %q has no channel id", rec[col["channel"]])
 		}
 		var handle *string
 		if h := strings.TrimSpace(rec[col["handle"]]); h != "" {
 			handle = &h
 		}
-		if err := d.Store.UpsertChannel(ctx, store.Channel{ID: id, Handle: handle, Title: rec[col["channel"]], DefaultTopicID: &tid}); err != nil {
-			return fmt.Errorf("channel %s: %w", id, err)
-		}
-		n++
+		chans = append(chans, store.Channel{ID: id, Handle: handle, Title: rec[col["channel"]], DefaultTopicID: &tid})
 	}
-	fmt.Printf("imported %d channels (top %d per topic); run `stctl crawl all` to fetch their videos\n", n, *top)
+	return chans, skipped, nil
+}
+
+func importChannels(ctx context.Context, d *app.Deps, args []string) error {
+	fs := newFlagSet("import-channels")
+	path := fs.String("csv", "", "channel sheet (topic,rank,channel,handle,...,channel_id)")
+	top := fs.Int("top", defaultChannelsPerTopic, "channels per topic (by rank)")
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
+	f, err := os.Open(*path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	chans, skipped, err := readChannelSheet(f, *top)
+	if err != nil {
+		return err
+	}
+	for _, c := range chans {
+		if err := d.Store.UpsertChannel(ctx, c); err != nil {
+			return fmt.Errorf("channel %s: %w", c.ID, err)
+		}
+	}
+	fmt.Fprintf(stdout, "imported %d channels (top %d per topic, %d rows of retired topics skipped); run `stctl crawl all` to fetch their videos\n",
+		len(chans), *top, skipped)
 	return nil
 }
 
 func crawl(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("crawl", flag.ExitOnError)
+	fs := newFlagSet("crawl")
 	backfill := fs.Bool("backfill", false, "also queue the channel's best older videos")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	if fs.NArg() != 1 {
-		usage()
+		return errUsage
 	}
 	ids := []string{fs.Arg(0)}
 	if fs.Arg(0) == "all" {
@@ -217,7 +285,7 @@ func crawl(ctx context.Context, d *app.Deps, args []string) error {
 	for _, id := range ids {
 		if err := d.Pipeline.CrawlChannel(ctx, id, *backfill); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
-			fmt.Fprintln(os.Stderr, "crawl failed:", id, err)
+			fmt.Fprintln(stderr, "crawl failed:", id, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -226,7 +294,7 @@ func crawl(ctx context.Context, d *app.Deps, args []string) error {
 // addVideo registers one video (and its channel) and queues it for the edge agent.
 func addVideo(ctx context.Context, d *app.Deps, args []string) error {
 	if len(args) != 1 {
-		usage()
+		return errUsage
 	}
 	vids, err := d.Pipeline.YT.Videos(ctx, args)
 	if err != nil {
@@ -270,14 +338,14 @@ func addVideo(ctx context.Context, d *app.Deps, args []string) error {
 	if err := d.Store.QueueVideo(ctx, v.ID, 50); err != nil {
 		return err
 	}
-	fmt.Printf("queued %s (%s)\n", v.ID, v.Title)
+	fmt.Fprintf(stdout, "queued %s (%s)\n", v.ID, v.Title)
 	return nil
 }
 
 // importTranscript loads a Groq verbose_json file produced outside the edge agent.
 func importTranscript(ctx context.Context, d *app.Deps, args []string) error {
 	if len(args) != 2 {
-		usage()
+		return errUsage
 	}
 	raw, err := os.ReadFile(args[1])
 	if err != nil {
@@ -297,7 +365,7 @@ func importTranscript(ctx context.Context, d *app.Deps, args []string) error {
 		}
 		return err
 	}
-	fmt.Printf("imported transcript for %s (%d words); run `stctl process %s` or let the worker pick it up\n", args[0], len(t.Words), args[0])
+	fmt.Fprintf(stdout, "imported transcript for %s (%d words); run `stctl process %s` or let the worker pick it up\n", args[0], len(t.Words), args[0])
 	return nil
 }
 
@@ -307,7 +375,7 @@ func status(ctx context.Context, d *app.Deps) error {
 		return err
 	}
 	for _, r := range rows {
-		fmt.Printf("%-14s %d\n", r.Status, r.Count)
+		fmt.Fprintf(stdout, "%-14s %d\n", r.Status, r.Count)
 	}
 	return nil
 }
@@ -315,12 +383,14 @@ func status(ctx context.Context, d *app.Deps) error {
 // exportStatic writes a read-only snapshot (catalog, merged subtitles, dictionary) for
 // the web preview, which runs without a backend.
 func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("export-static", flag.ExitOnError)
+	fs := newFlagSet("export-static")
 	out := fs.String("out", "", "output directory")
 	lang := fs.String("lang", "vi", "native language")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	if *out == "" {
-		usage()
+		return errUsage
 	}
 	if err := os.MkdirAll(filepath.Join(*out, "subs"), 0o755); err != nil {
 		return err
@@ -393,7 +463,7 @@ func exportStatic(ctx context.Context, d *app.Deps, args []string) error {
 	if err := writeJSON(filepath.Join(*out, "dict."+*lang+".json"), map[string]any{"entries": entries, "forms": forms}); err != nil {
 		return err
 	}
-	fmt.Printf("exported %d videos, %d clips, %d dictionary entries, %d AI explain answers to %s\n", len(vids), len(clipList), len(entries), explained, *out)
+	fmt.Fprintf(stdout, "exported %d videos, %d clips, %d dictionary entries, %d AI explain answers to %s\n", len(vids), len(clipList), len(entries), explained, *out)
 	return nil
 }
 
@@ -405,36 +475,47 @@ func writeJSON(path string, v any) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
+// writeJSONIndent writes v as indented JSON with a final newline.
+func writeJSONIndent(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
 // importPronunciation loads the Claude-written pronunciation tips (and IPA corrections)
 // and the Kokoro audio manifest into dictionary_entries. Audio URLs are base-url + the
 // manifest path; the Slow clips are found by convention (us.mp3 -> us-slow.mp3).
 func importPronunciation(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("import-pronunciation", flag.ExitOnError)
+	fs := newFlagSet("import-pronunciation")
 	tipsPath := fs.String("tips", "", "tips file (backend/data/pron_tips/<lang>.jsonl)")
 	manifestPath := fs.String("manifest", "", "audio manifest.json from tools/tts (optional)")
 	base := fs.String("base-url", d.Cfg.AudioBaseURL, "public base URL of the audio root (default $AUDIO_BASE_URL)")
 	lang := fs.String("lang", "vi", "native language of the tips")
 	dry := fs.Bool("dry-run", false, "validate and report without writing")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	if *tipsPath == "" {
-		usage()
+		return errUsage
 	}
 	rows, report, err := pronunciationRows(*tipsPath, *manifestPath, *base)
 	if err != nil {
 		return err
 	}
-	fmt.Print(report)
+	fmt.Fprint(stdout, report)
 	if *dry {
-		fmt.Printf("dry run: %d entries would be updated\n", len(rows))
+		fmt.Fprintf(stdout, "dry run: %d entries would be updated\n", len(rows))
 		return nil
 	}
 	updated, missing, err := d.Store.ImportPronunciation(ctx, *lang, rows)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("updated %d %s dictionary entries\n", updated, *lang)
+	fmt.Fprintf(stdout, "updated %d %s dictionary entries\n", updated, *lang)
 	if len(missing) > 0 {
-		fmt.Printf("%d lemmas have no %s entry (skipped): %s\n", len(missing), *lang, strings.Join(missing, ", "))
+		fmt.Fprintf(stdout, "%d lemmas have no %s entry (skipped): %s\n", len(missing), *lang, strings.Join(missing, ", "))
 	}
 	return nil
 }
@@ -515,7 +596,7 @@ func pronunciationRows(tipsPath, manifestPath, base string) ([]store.PronUpdate,
 // (backfill for videos published before the clips step existed).
 func clips(ctx context.Context, d *app.Deps, args []string) error {
 	if len(args) != 1 {
-		usage()
+		return errUsage
 	}
 	ids := []string{args[0]}
 	if args[0] == "all" {
@@ -531,9 +612,9 @@ func clips(ctx context.Context, d *app.Deps, args []string) error {
 				return err
 			}
 			failed++
-			fmt.Fprintf(os.Stderr, "%s: %v\n", id, err)
+			fmt.Fprintf(stderr, "%s: %v\n", id, err)
 		}
 	}
-	fmt.Printf("clips picked for %d videos (%d failed)\n", len(ids)-failed, failed)
+	fmt.Fprintf(stdout, "clips picked for %d videos (%d failed)\n", len(ids)-failed, failed)
 	return nil
 }

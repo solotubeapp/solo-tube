@@ -12,10 +12,12 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 )
 
-// topicSlugs maps topic slugs to ids (fixed in migration 00001).
+// topicSlugs maps the classifier's topic slugs to ids (fixed in migration 00001).
+// Only active topics: "tv" (7) was retired by migration 00016, so a model that still
+// answers "tv" has that topic dropped like any other unknown slug.
 var topicSlugs = map[string]int16{
 	"business": 1, "tech": 2, "science": 3, "daily": 4, "travel": 5,
-	"food": 6, "tv": 7, "movies": 8, "history": 9, "fun": 10,
+	"food": 6, "movies": 8, "history": 9, "fun": 10,
 }
 
 // Tags is the controlled list of fine-grained tags (used for recommendation, not shown as tabs).
@@ -40,7 +42,7 @@ const classifySystem = `You label English videos for a language-learning app.
 Return JSON: {"topics":[{"slug":"...","weight":0.7}],"tags":[{"slug":"...","weight":0.5}],"level":6.5,"why":"..."}
 - topics: 1 to 3 from this fixed list, weights summing to 1, drop any topic under 0.2:
   business (Business & Startup), tech (Tech & AI), science (Science & Explained), daily (Daily Life & Vlog),
-  travel (Travel), food (Food & Cooking), tv (TV Shows), movies (Movie Reviews), history (History), fun (Entertainment)
+  travel (Travel), food (Food & Cooking), movies (Movie Reviews), history (History), fun (Entertainment)
 - tags: up to 5 from this list only: {{TAGS}}
 - level: listening difficulty for an English learner on this scale (decimals allowed):
   1 A1 a few words / 2 A1+ greetings / 3 A2 simple slow talk / 4 A2+ beginner lessons /
@@ -49,17 +51,39 @@ Return JSON: {"topics":[{"slug":"...","weight":0.7}],"tags":[{"slug":"...","weig
   Judge vocabulary, grammar, idioms, topic density and the speaking rate given.
 - why: one short sentence.`
 
+type weightedSlug struct {
+	Slug   string  `json:"slug"`
+	Weight float64 `json:"weight"`
+}
+
 type classifyOut struct {
-	Topics []struct {
-		Slug   string  `json:"slug"`
-		Weight float64 `json:"weight"`
-	} `json:"topics"`
-	Tags []struct {
-		Slug   string  `json:"slug"`
-		Weight float64 `json:"weight"`
-	} `json:"tags"`
-	Level float64 `json:"level"`
-	Why   string  `json:"why"`
+	Topics []weightedSlug `json:"topics"`
+	Tags   []weightedSlug `json:"tags"`
+	Level  float64        `json:"level"`
+	Why    string         `json:"why"`
+}
+
+// topicWeights keeps the classifier's known topics weighing at least 0.2 and
+// renormalises them to sum to 1. With none left it falls back to the channel's default
+// topic (when that is still active); otherwise the result is empty and the video keeps
+// the topics it had.
+func topicWeights(topics []weightedSlug, defaultTopic *int16) map[int16]float32 {
+	out := map[int16]float32{}
+	var sum float64
+	for _, t := range topics {
+		if id, ok := topicSlugs[t.Slug]; ok && t.Weight >= 0.2 {
+			out[id] += float32(t.Weight)
+			sum += t.Weight
+		}
+	}
+	if len(out) == 0 && defaultTopic != nil && store.ActiveTopic(*defaultTopic) {
+		out[*defaultTopic] = 1
+		sum = 1
+	}
+	for id, w := range out { // renormalise to 1
+		out[id] = float32(float64(w) / sum)
+	}
+	return out
 }
 
 var (
@@ -107,21 +131,7 @@ func (p *Pipeline) Analyze(ctx context.Context, v store.VideoForPipeline, cues [
 		return store.VideoAnalysis{}, usage, fmt.Errorf("decode classify: %w", err)
 	}
 
-	a := store.VideoAnalysis{Topics: map[int16]float32{}, Tags: map[string]float32{}, WPM: float32(st.WordsPerMinute)}
-	var sum float64
-	for _, t := range out.Topics {
-		if id, ok := topicSlugs[t.Slug]; ok && t.Weight >= 0.2 {
-			a.Topics[id] += float32(t.Weight)
-			sum += t.Weight
-		}
-	}
-	if len(a.Topics) == 0 && v.DefaultTopicID != nil {
-		a.Topics[*v.DefaultTopicID] = 1
-		sum = 1
-	}
-	for id, w := range a.Topics { // renormalise to 1
-		a.Topics[id] = float32(float64(w) / sum)
-	}
+	a := store.VideoAnalysis{Topics: topicWeights(out.Topics, v.DefaultTopicID), Tags: map[string]float32{}, WPM: float32(st.WordsPerMinute)}
 	allowed := map[string]bool{}
 	for _, t := range Tags {
 		allowed[t] = true

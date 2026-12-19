@@ -151,14 +151,21 @@ class _ClipLinesState extends State<ClipLines> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showEn)
-          Text.rich(
-            TextSpan(
-              children: [
-                for (final (i, t) in tokenize(cue.en).indexed) ...[if (t.start > 0) const TextSpan(text: ' '), _word(t, i, cue)],
-              ],
+          // The words are links of their own (tap: the word sheet); the whole line is
+          // also read, as the translation is (QA round 8 Android: a screen reader
+          // heard the Vietnamese line but only single English words).
+          Semantics(
+            container: true,
+            label: cue.en,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  for (final (i, t) in tokenize(cue.en).indexed) ...[if (t.start > 0) const TextSpan(text: ' '), _word(t, i, cue)],
+                ],
+              ),
+              key: const ValueKey('clip-en'),
+              style: clipEnStyle(scale),
             ),
-            key: const ValueKey('clip-en'),
-            style: clipEnStyle(scale),
           ),
         if (showEn && showTr) SizedBox(height: 6 * scale),
         if (showTr)

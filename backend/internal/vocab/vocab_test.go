@@ -94,10 +94,36 @@ func TestShortGloss(t *testing.T) {
 			t.Errorf("ShortGloss(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := ChipGloss("chip", "Chip; vi mạch"); got != "" {
-		t.Errorf("a gloss that repeats the word: %q, want none", got)
-	}
 	if got := ChipGloss("ram", "bộ nhớ RAM"); got != "bộ nhớ RAM" {
 		t.Errorf("ChipGloss(ram) = %q", got)
+	}
+}
+
+// QA round 5 M4: two senses when they fit, not only the first ("button -> cúc áo" on a
+// phone channel). The app's static preview has the same cases (channel_vocab_test.dart).
+func TestChipGloss(t *testing.T) {
+	for _, c := range []struct{ lemma, meaning, want string }{
+		{"button", "cúc áo; nút bấm", "cúc áo; nút bấm"},
+		{"accent", "giọng (vùng miền); trọng âm; điểm nhấn", "giọng; trọng âm"},
+		{"commute", "đi lại, đi làm", "đi lại"},
+		{"bear", "mang; chịu đựng; sinh (con); con gấu", "mang; chịu đựng"},
+		{"x", "một nghĩa khá dài ở đây; nghĩa thứ hai", "một nghĩa khá dài ở đây"},
+		{"x", "một nghĩa rất rất dài không có dấu phẩy nào; hai", "một nghĩa rất rất dài không…"},
+		{"x", "đi; đi", "đi"},
+		{"chip", "Chip; vi mạch", "vi mạch"},
+		{"chip", "chip", ""},
+		{"x", " ; ", ""},
+		{"x", "", ""},
+	} {
+		if got := ChipGloss(c.lemma, c.meaning); got != c.want {
+			t.Errorf("ChipGloss(%q, %q) = %q, want %q", c.lemma, c.meaning, got, c.want)
+		}
+	}
+}
+
+func TestRankSkipsTooShortOrLong(t *testing.T) {
+	got := Rank([]Stat{{Lemma: "ox", Videos: 3, Hits: 9, DF: 2}, {Lemma: strings.Repeat("a", 41), Videos: 3, Hits: 9, DF: 2}}, 3, 10)
+	if len(got) != 0 {
+		t.Fatalf("kept %+v", got)
 	}
 }

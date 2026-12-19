@@ -245,12 +245,12 @@ func TestChannelWordsAndClips(t *testing.T) {
 	}
 	// A beginner (level 3) also gets everyday words; with a meaning first.
 	e.do("PATCH", "/v1/me", alice, map[string]any{"level": 3}, nil)
-	if got := str(words(alice, "")); got != "budget=ngân sách commute=đi lại weather=thời tiết fare= " {
+	if got := str(words(alice, "")); got != "budget=ngân sách; dự toán commute=đi lại weather=thời tiết fare= " {
 		t.Fatalf("beginner words: %q", got)
 	}
 	// From B1 the everyday word is left out; names, basic words and one video's topic never show.
 	e.do("PATCH", "/v1/me", alice, map[string]any{"level": 6}, nil)
-	if got := str(words(alice, "?limit=2")); got != "budget=ngân sách commute=đi lại " {
+	if got := str(words(alice, "?limit=2")); got != "budget=ngân sách; dự toán commute=đi lại " {
 		t.Fatalf("B1 words: %q", got)
 	}
 	var cached int
@@ -267,7 +267,7 @@ func TestChannelWordsAndClips(t *testing.T) {
 	}
 	_, err = e.st.Pool.Exec(ctx, `UPDATE videos SET ready_at = now() + interval '1 second' WHERE id = 'vid00000001'`)
 	must(t, err)
-	if got := str(words(alice, "?limit=12")); got != "budget=ngân sách commute=đi lại fare= " {
+	if got := str(words(alice, "?limit=12")); got != "budget=ngân sách; dự toán commute=đi lại fare= " {
 		t.Fatalf("after a new video: %q", got)
 	}
 	for _, q := range []string{"?limit=0", "?limit=13", "?limit=x"} {

@@ -23,14 +23,27 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // Checkpoints whose screenshot is always printed to the log.
 const KEY_SHOTS = /^(before-play|start-1200ms|start-api-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
+// Any call into the page or a frame gives up after `ms`: a hung frame must fail the
+// gate, not hang it.
+const within = (p, ms = 8000, what = 'call') =>
+  Promise.race([p, sleep(ms).then(() => { throw new Error(`${what} timed out after ${ms} ms`); })]);
 const failures = [];
 const notes = [];
 
 async function run(browser, videoId) {
   const ctx = await iphoneContext(browser);
   const page = await ctx.newPage();
-  page.on('pageerror', (e) => notes.push(`${videoId}: page error ${e.message}`));
-  await page.goto(`${BASE}/#/watch/${videoId}`);
+  const seen = new Set();
+  page.on('pageerror', (e) => {
+    const m = `${e.name}: ${e.message} ${(e.stack || '').split('\n').slice(0, 3).join(' | ')}`.slice(0, 400);
+    if (!seen.has(m)) { seen.add(m); notes.push(`${videoId}: page error ${m}`); }
+  });
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    const t = `${m.type()} ${m.text()}`.slice(0, 300);
+    if (!seen.has(t)) { seen.add(t); notes.push(`${videoId}: console ${t}`); }
+  });
+  await page.goto(`${BASE}/#/watch/${videoId}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
 
   const ytFrame = async () => page.frames().find(isYoutubeEmbed);
   let yt;
@@ -43,13 +56,13 @@ async function run(browser, videoId) {
   // The app's srcdoc page that hosts the YouTube iframe, and its YT.Player.
   const host = async () => {
     for (const f of page.frames()) {
-      if (await f.evaluate((id) => !!document.getElementById('youtube_' + id.replaceAll('-', '_')), videoId).catch(() => false)) return f;
+      if (await within(f.evaluate((id) => !!document.getElementById('youtube_' + id.replaceAll('-', '_')), videoId), 4000).catch(() => false)) return f;
     }
     return null;
   };
   const playerCall = async (expr) => {
     const h = await host();
-    return h ? h.evaluate((e) => { try { return Function('player', 'return ' + e)(window.player); } catch (err) { return 'ERR ' + err; } }, expr) : null;
+    return h ? within(h.evaluate((e) => { try { return Function('player', 'return ' + e)(window.player); } catch (err) { return 'ERR ' + err; } }, expr), 6000, 'player call').catch((e) => 'ERR ' + e.message) : null;
   };
   const state = () => playerCall('player.getPlayerState()');
   const box = async () => (await (await yt.frameElement()).boundingBox());
@@ -102,15 +115,18 @@ async function run(browser, videoId) {
   await ctx.close();
 }
 
-const browser = await webkit.launch();
+// Headed on CI macOS (HEADED=1): headless WebKit there has no GPU and Flutter's
+// renderer draws nothing.
+const browser = await webkit.launch({ headless: !process.env.HEADED });
 for (const v of VIDEOS) {
-  try { await run(browser, v); } catch (e) { failures.push(`${v}: test crashed: ${e.stack || e}`); }
+  try { await within(run(browser, v), 8 * 60 * 1000, `${v} run`); } catch (e) { failures.push(`${v}: test crashed: ${e.stack || e}`); }
 }
-await browser.close();
+await within(browser.close(), 20000).catch(() => {});
 for (const n of notes) console.log('note:', n);
 if (failures.length) {
   console.log(`\nFAILED (${failures.length}):`);
   for (const f of failures) console.log(' -', f);
-  process.exit(1);
+  process.exitCode = 1; // not process.exit(): it can cut off buffered log output
+} else {
+  console.log(`\nPASSED: no YouTube UI visible over the player in ${VIDEOS.length} videos.`);
 }
-console.log(`\nPASSED: no YouTube UI visible over the player in ${VIDEOS.length} videos.`);

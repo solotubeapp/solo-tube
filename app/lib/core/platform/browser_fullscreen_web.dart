@@ -29,3 +29,28 @@ void exitBrowserFullscreen() {
     }
   } catch (_) {}
 }
+
+/// Whether the browser can show the page fullscreen (not iPhone browsers).
+bool browserFullscreenSupported() {
+  try {
+    return web.document.fullscreenEnabled;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Calls [onExit] when the browser leaves fullscreen by itself: Android Chrome's
+/// Back, Esc on a computer, a system gesture (QA round 5 Android M3). Returns the
+/// function that stops listening.
+void Function() onBrowserFullscreenExit(void Function() onExit) {
+  var was = web.document.fullscreenElement != null;
+  void onChange(web.Event _) {
+    final now = web.document.fullscreenElement != null;
+    if (was && !now) onExit();
+    was = now;
+  }
+
+  final listener = onChange.toJS;
+  web.document.addEventListener('fullscreenchange', listener);
+  return () => web.document.removeEventListener('fullscreenchange', listener);
+}

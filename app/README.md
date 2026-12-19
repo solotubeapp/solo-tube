@@ -8,6 +8,7 @@ tap-to-translate. UI is English; the native language drives subtitles and the di
 - `lib/core` config (`--dart-define`s), Riverpod providers, event logger
 - `lib/data` repository interface, API client (`ApiRepository`), offline snapshot (`StaticRepository`), on-device store
 - `lib/auth` Firebase auth (guest -> Google / Apple / email code, guest merge) and a local guest-only fallback
+- `lib/l10n` the first run's strings in the learner's native language (`OnboardingStrings`: one class per language, English fallback) and the languages offered; the first run opens the native language picker, then Welcome and the steps in that language. The rest of the UI is English
 - `lib/features` onboarding, home feeds, player (session, subtitle band, transcript, fullscreen overlay), word sheet, words, profile
 - `lib/theme`, `lib/widgets` brand tokens (dark + light palettes), shared widgets
 
@@ -122,14 +123,25 @@ Runner > Info > URL Types, and push needs the Push Notifications capability.
   (`storeFile` is absolute or relative to `android/`.) Enrol in Play App Signing when
   creating the app in Play Console; Play keeps the app signing key, you keep the upload key.
 - Build: `flutter build appbundle --release --dart-define=API_BASE=https://… <Firebase defines>`.
-  Without `key.properties` a release build is signed with the debug key and Gradle prints
-  a loud warning (fine for `flutter run --release` on your own phone; Play rejects it).
-  CI sets `RELEASE_STRICT=1`, which makes the release build fail instead.
+- Release preflight (`android/app/release_preflight.gradle.kts`): before compiling, a
+  release build checks the upload key (`key.properties`), the Firebase config
+  (`google-services.json`, or `FIREBASE_ANDROID_APP_ID`, `FIREBASE_API_KEY_ANDROID`,
+  `FIREBASE_MESSAGING_SENDER_ID`) and Google sign-in (`google-services.json`, or
+  `GOOGLE_SERVER_CLIENT_ID`), the backend (an `https://` `API_BASE`, else the app would
+  call the emulator's `http://10.0.2.2:8080`) and share links (`SHARE_BASE`, https, on the
+  same host as `-Psolotube.linkHost`); `DATA_SOURCE=static` needs no Firebase and no
+  backend. Tests: `android/test/release_preflight_test.sh` (Gradle and a JDK). An **app bundle**
+  fails when anything is missing (it only goes to Play); `RELEASE_STRICT=0` builds it
+  anyway for a local experiment. An **APK** (`flutter run --release` on your own phone)
+  only prints a loud warning and is signed with the debug key, unless `RELEASE_STRICT=1`
+  (CI), which makes it fail too.
 - Backups: Auto Backup and device transfer copy only the learner's preferences
-  (`FlutterSharedPreferences.xml`). The device id/key (`solotube_install.xml`), Firebase
-  Auth's session and FCM data stay on the old phone, so a restored install counts as a
-  new device and signs in again (`res/xml/data_extraction_rules.xml`,
-  `full_backup_content.xml`). Test: `adb shell bmgr backupnow com.solotube.solo_tube`,
+  (`FlutterSharedPreferences.xml`). The device id/key and the guest id of builds without
+  Firebase (`solotube_install.xml`), Firebase Auth's session and FCM data stay on the old
+  phone, so a restored install counts as a new device and signs in again
+  (`res/xml/data_extraction_rules.xml`, `full_backup_content.xml`). An update from a
+  build that kept them in the main preferences moves them over (the same phone:
+  `lastUpdateTime` after `firstInstallTime`, `LocalStore.open`). Test: `adb shell bmgr backupnow com.solotube.solo_tube`,
   reinstall, `adb shell bmgr restore com.solotube.solo_tube`.
 - Large screens: Android 16 ignores the portrait lock at 600 dp and wider; the app shows
   a centered 600 dp column there (`NativeWidthCap` in app.dart) and the players never

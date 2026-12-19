@@ -29,15 +29,15 @@ void main() {
   late _Session session;
   late List<(String, String, int)> words;
 
-  Future<void> pumpPanel(WidgetTester t, {Widget Function(Widget panel)? wrap, int lines = 40}) async {
+  Future<void> pumpPanel(WidgetTester t, {Widget Function(Widget panel)? wrap, int lines = 40, PlayerPrefs prefs = const PlayerPrefs(), List<Cue>? cues}) async {
     t.view.physicalSize = const Size(390 * 3, 844 * 3);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     session = _Session()
-      ..cues = _cues(lines)
+      ..cues = cues ?? _cues(lines)
       ..index = 0;
     words = [];
-    final panel = TranscriptPanel(session: session, prefs: const PlayerPrefs(), onClose: () {}, onWord: (w, line, cue) => words.add((w, line, cue)));
+    final panel = TranscriptPanel(session: session, prefs: prefs, onClose: () {}, onWord: (w, line, cue) => words.add((w, line, cue)));
     await t.pumpWidget(MaterialApp(theme: buildTheme(Brightness.dark), home: Scaffold(body: wrap == null ? panel : wrap(panel))));
     await t.pumpAndSettle();
   }
@@ -52,6 +52,41 @@ void main() {
     await t.tapOnText(find.textRange.ofSubstring('tiny').at(2));
     await t.pump();
     expect(words.last, ('tiny', 'Line 2 says Singapore is tiny.', 2));
+  });
+
+  group('which lines show (QA round 5 Android L3: EN and VI off left bare timestamps)', () {
+    testWidgets('both on: English and Vietnamese', (t) async {
+      await pumpPanel(t, lines: 3);
+      expect(find.text('Line 1 says Singapore is tiny.', findRichText: true), findsOneWidget);
+      expect(find.text('Dòng 1.'), findsOneWidget);
+    });
+
+    testWidgets('English off: Vietnamese only', (t) async {
+      await pumpPanel(t, lines: 3, prefs: const PlayerPrefs(showEn: false));
+      expect(find.text('Line 1 says Singapore is tiny.', findRichText: true), findsNothing);
+      expect(find.text('Dòng 1.'), findsOneWidget);
+    });
+
+    testWidgets('Vietnamese off: English only', (t) async {
+      await pumpPanel(t, lines: 3, prefs: const PlayerPrefs(showNative: false));
+      expect(find.text('Line 1 says Singapore is tiny.', findRichText: true), findsOneWidget);
+      expect(find.text('Dòng 1.'), findsNothing);
+    });
+
+    testWidgets('both off: the English still reads, and its words can be tapped', (t) async {
+      await pumpPanel(t, lines: 3, prefs: const PlayerPrefs(showEn: false, showNative: false));
+      expect(find.text('Line 1 says Singapore is tiny.', findRichText: true), findsOneWidget);
+      expect(find.text('Dòng 1.'), findsNothing);
+      await t.tapOnText(find.textRange.ofSubstring('Singapore').first);
+      await t.pump();
+      expect(words, [('Singapore', 'Line 0 says Singapore is tiny.', 0)]);
+    });
+
+    testWidgets('English off and no Vietnamese for a line: that line shows the English', (t) async {
+      await pumpPanel(t, prefs: const PlayerPrefs(showEn: false), cues: [const Cue(index: 1, start: 0, end: 3, en: 'Only English here.', tr: ''), ..._cues(2)]);
+      expect(find.text('Only English here.', findRichText: true), findsOneWidget);
+      expect(find.text('Line 1 says Singapore is tiny.', findRichText: true), findsNothing);
+    });
   });
 
   testWidgets('130% text on a 360 dp phone: the title stays on one line (round 4 #11)', (t) async {

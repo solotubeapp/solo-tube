@@ -9,9 +9,6 @@ mixin _StaticDiscover {
   VideoCard _withProgress(VideoCard c);
   DateTime Function() get _now;
 
-  /// How recent a video must be to come as a new (unread) alert in the preview.
-  static const _newFor = Duration(days: 30);
-
   /// English words of each video's subtitles, loaded once in the background.
   final Map<String, WordSet> _transcripts = {};
   Future<void>? _transcriptsLoading;
@@ -200,13 +197,14 @@ mixin _StaticDiscover {
     // The snapshot has no "posted after you followed": recent videos stand in for
     // new ones. Older videos are not news: a channel without recent videos shows
     // only its latest, already read.
-    final cutoff = _now().subtract(_newFor);
+    final now = _now();
     final list = (await _videos()).where((v) => follows.contains(v.card.channel.id)).toList()
       ..sort((a, b) => (b.card.publishedAt ?? DateTime(0)).compareTo(a.card.publishedAt ?? DateTime(0)));
     final out = <InboxItem>[];
     for (final v in list) {
       final n = perChannel[v.card.channel.id] = (perChannel[v.card.channel.id] ?? 0) + 1;
-      final recent = v.card.publishedAt?.isAfter(cutoff) ?? false;
+      final published = v.card.publishedAt;
+      final recent = published != null && isNewVideo(published, now: now);
       if (n > 3 || (!recent && n > 1)) continue;
       final id = 'n_${v.card.id}';
       out.add(

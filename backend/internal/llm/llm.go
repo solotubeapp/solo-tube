@@ -87,6 +87,20 @@ type Gemini struct {
 	mu             sync.Mutex
 	exhaustedUntil time.Time
 	exhaustedErr   error
+
+	wait func(ctx context.Context, d time.Duration) error // backoff between attempts (tests); nil: sleep
+}
+
+// sleep waits d, or returns the context's error once it ends first.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // NewGemini returns a Gemini client with retry and timeouts set.
@@ -348,10 +362,12 @@ func (g *Gemini) call(ctx context.Context, path string, body any, out any) error
 				d = hint
 			}
 			d += time.Duration(rand.Int64N(int64(time.Second)))
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(d):
+			wait := g.wait
+			if wait == nil {
+				wait = sleep
+			}
+			if err := wait(ctx, d); err != nil {
+				return err
 			}
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.BaseURL+"/"+path, bytes.NewReader(payload))

@@ -12,6 +12,7 @@ import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/features/explain/explain_button.dart';
 import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/theme/colors.dart';
+import 'package:solo_tube/widgets/sheets.dart';
 
 import '../support/dictation_fakes.dart';
 
@@ -90,7 +91,7 @@ Map<String, Object> _answer(String meaning) => {
 void main() {
   setUpAll(loadAppFonts);
 
-  Future<FakeRepo> pumpButton(WidgetTester tester, {FakeRepo? repo, AuthKind auth = AuthKind.account}) async {
+  Future<FakeRepo> pumpButton(WidgetTester tester, {FakeRepo? repo, AuthKind auth = AuthKind.account, bool routed = false}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -101,6 +102,7 @@ void main() {
         local: local,
         repo: r,
         auth: FakeAuth(kind: auth),
+        routed: routed,
         child: const Scaffold(
           body: Center(
             child: SizedBox(
@@ -274,6 +276,19 @@ void main() {
       await open(tester);
       expect(find.text('Sign in to use AI explain'), findsOneWidget);
       expect(repo.explainCalls, isEmpty);
+    });
+
+    testWidgets('a guest\'s Sign in opens sign-in; Not now just closes', (tester) async {
+      await pumpButton(tester, auth: AuthKind.guest, routed: true);
+      await open(tester);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to use AI explain'), findsNothing);
+      await open(tester);
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to use AI explain'), findsNothing);
+      expect(find.text('route:signin'), findsOneWidget);
     });
 
     testWidgets('busy model: try again', (tester) async {
@@ -456,6 +471,87 @@ void main() {
       await repo.explainFollowup('e1', 'Why?', 'key-2');
       expect(sent[0], {'question': 'Why?', 'idempotency_key': 'key-1', 'focus': 'commute'});
       expect(sent[1], {'question': 'Why?', 'idempotency_key': 'key-2'});
+    });
+  });
+
+  group('a short sheet gives the explanation the room (QA round 7 iPad M2)', () {
+    /// Opens AI explain from a button in a sheet kept to [room] under the player's
+    /// subtitle line ([SheetRoom]; null: none) on a [size] screen.
+    Future<void> openIn(WidgetTester tester, Size size, {double? room, bool followups = false}) async {
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final repo = FakeRepo()
+        ..freeUsed = 1
+        ..followupsSupported = followups;
+      await tester.pumpWidget(
+        harness(
+          local: await freshStore(),
+          repo: repo,
+          auth: FakeAuth(kind: AuthKind.account),
+          child: Scaffold(
+            body: SheetRoom(
+              maxHeight: room,
+              child: const Center(
+                child: SizedBox(
+                  width: 180,
+                  child: AiExplainButton(videoId: 'vid00000001', at: 4, sentence: 'My daily commute costs more than my lunch.', focus: 'commute'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-explain-button')));
+      await tester.pumpAndSettle();
+    }
+
+    Finder inList(Finder f) => find.descendant(of: find.byType(Scrollable), matching: f);
+
+    /// How tall the scrolling part of the sheet is.
+    double listHeight(WidgetTester tester) => tester.getSize(find.descendant(of: find.byKey(const ValueKey('explain-sheet')), matching: find.byType(Scrollable)).first).height;
+
+    for (final size in const [Size(1024, 768), Size(1180, 820)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} under the subtitle line: no quote, the rest scrolls after the answer', (tester) async {
+        await openIn(tester, size, room: 320);
+        expect(tester.getSize(find.byKey(const ValueKey('explain-sheet'))).height, lessThanOrEqualTo(320));
+        expect(find.byKey(const ValueKey('explain-quote')), findsNothing, reason: 'the line is in view above the sheet');
+        expect(inList(find.byKey(const ValueKey('explain-quota'))), findsOneWidget, reason: 'scrolls with the answer');
+        expect(inList(find.byKey(const ValueKey('explain-full-app'))), findsOneWidget);
+        // Most of the sheet is the answer (it was about 130 px: two lines).
+        expect(listHeight(tester), greaterThan(220));
+        final answer = tester.getRect(find.textContaining('commute', findRichText: true).first);
+        final list = tester.getRect(find.descendant(of: find.byKey(const ValueKey('explain-sheet')), matching: find.byType(Scrollable)).first);
+        expect(answer.top, greaterThanOrEqualTo(list.top));
+        expect(answer.bottom, lessThanOrEqualTo(list.bottom), reason: 'the first point is in view without scrolling');
+      });
+    }
+
+    testWidgets('short with follow-ups: the question field stays pinned, the quota row scrolls', (tester) async {
+      await openIn(tester, const Size(1024, 768), room: 320, followups: true);
+      expect(find.byKey(const ValueKey('explain-ask')), findsOneWidget);
+      expect(inList(find.byKey(const ValueKey('explain-ask'))), findsNothing);
+      // At the end of the answer and its suggested questions.
+      final list = find.descendant(of: find.byKey(const ValueKey('explain-sheet')), matching: find.byType(Scrollable)).first;
+      await tester.dragUntilVisible(find.byKey(const ValueKey('explain-quota')), list, const Offset(0, -80));
+      expect(inList(find.byKey(const ValueKey('explain-quota'))), findsOneWidget);
+      expect(listHeight(tester), greaterThan(150));
+    });
+
+    testWidgets('a phone held sideways (short, no subtitle line above): the quote stays', (tester) async {
+      await openIn(tester, const Size(844, 390));
+      expect(find.byKey(const ValueKey('explain-quote')), findsOneWidget);
+      expect(inList(find.byKey(const ValueKey('explain-quota'))), findsOneWidget);
+    });
+
+    testWidgets('a tall sheet keeps the quote, and the quota row and the note pinned', (tester) async {
+      await openIn(tester, const Size(390, 844));
+      expect(find.byKey(const ValueKey('explain-quote')), findsOneWidget);
+      expect(find.byKey(const ValueKey('explain-quota')), findsOneWidget);
+      expect(inList(find.byKey(const ValueKey('explain-quota'))), findsNothing);
+      expect(inList(find.byKey(const ValueKey('explain-full-app'))), findsNothing);
+      expect(find.byKey(const ValueKey('explain-full-app')), findsOneWidget);
     });
   });
 }

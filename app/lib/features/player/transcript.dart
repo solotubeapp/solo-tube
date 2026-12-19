@@ -172,6 +172,11 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   Widget _line(int i, StPalette p) {
     final c = s.cues[i];
     final on = i == s.index;
+    final tr = widget.prefs.showNative && c.tr.isNotEmpty;
+    // The transcript is for reading: with both subtitle lines off (or no Vietnamese
+    // for this line) it shows the English rather than a bare timestamp (QA round 5
+    // Android L3).
+    final en = widget.prefs.showEn || !tr;
     final key = _keys.putIfAbsent(i, GlobalKey.new); // to find the line when following
     return InkWell(
       key: key,
@@ -197,16 +202,13 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (widget.prefs.showEn)
+                  if (en)
                     _TappableLine(
                       text: c.en,
                       style: TextStyle(fontSize: 14, height: 1.4, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? p.text : p.text2),
                       onWord: (word) => widget.onWord(word, c.en, i),
                     ),
-                  if (widget.prefs.showNative && c.tr.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(c.tr, style: TextStyle(fontSize: 13, height: 1.4, color: on ? p.native : p.nativeDim)),
-                  ],
+                  if (tr) ...[if (en) const SizedBox(height: 2), Text(c.tr, style: TextStyle(fontSize: 13, height: 1.4, color: on ? p.native : p.nativeDim))],
                 ],
               ),
             ),

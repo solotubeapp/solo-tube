@@ -94,11 +94,9 @@ type SaveResult struct {
 // unixEpoch is the stored state_signed_at of a state without a signing time.
 var unixEpoch = time.Unix(0, 0).UTC()
 
-// older reports whether the store state (at, signed) is older than the stored one.
+// older reports whether the store state (at, signed) is older than the stored one
+// (saveSubscription has replaced a zero signed by unixEpoch, as stored).
 func older(at, signed, storedAt, storedSigned time.Time) bool {
-	if signed.IsZero() {
-		signed = unixEpoch
-	}
 	return at.Before(storedAt) || (at.Equal(storedAt) && signed.Before(storedSigned))
 }
 
@@ -154,7 +152,7 @@ func (s *Store) SaveNotifiedSubscription(ctx context.Context, platform, id, kind
 // redelivery skip the store API call).
 func (s *Store) NotificationSeen(ctx context.Context, platform, id string) (bool, error) {
 	var seen bool
-	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM iap_notifications WHERE platform = $1 AND id = $2)`, platform, id).Scan(&seen)
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM iap_notifications WHERE platform = $1 AND id = $2)`, platform, id).Scan(&seen)
 	return seen, err
 }
 
@@ -343,7 +341,7 @@ func (s *Store) RecomputePremium(ctx context.Context, user uuid.UUID) (*time.Tim
 // SubscriptionOwner returns the account a stored subscription is linked to.
 func (s *Store) SubscriptionOwner(ctx context.Context, platform, originalID string) (*uuid.UUID, error) {
 	var owner *uuid.UUID
-	err := s.Pool.QueryRow(ctx, `SELECT user_id FROM subscriptions WHERE platform = $1 AND original_id = $2`, platform, originalID).Scan(&owner)
+	err := s.db.QueryRow(ctx, `SELECT user_id FROM subscriptions WHERE platform = $1 AND original_id = $2`, platform, originalID).Scan(&owner)
 	return owner, notFound(err)
 }
 
@@ -351,7 +349,7 @@ func (s *Store) SubscriptionOwner(ctx context.Context, platform, originalID stri
 // one Profile and Settings describe), or ErrNotFound.
 func (s *Store) CurrentSubscription(ctx context.Context, user uuid.UUID) (Subscription, error) {
 	var sub Subscription
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT platform, original_id, product_id, status, expires_at, grace_until, auto_renew, is_trial, revoked_at, environment, state_at
 		FROM subscriptions
 		WHERE user_id = $1 AND status NOT IN ('replaced', 'pending')
@@ -364,7 +362,7 @@ func (s *Store) CurrentSubscription(ctx context.Context, user uuid.UUID) (Subscr
 // PruneIAPNotifications deletes store notification records older than the stores' retry
 // window (they only serve deduplication and a short audit trail).
 func (s *Store) PruneIAPNotifications(ctx context.Context, before time.Time, limit int) (int64, error) {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		DELETE FROM iap_notifications WHERE ctid IN (
 			SELECT ctid FROM iap_notifications WHERE received_at < $1 LIMIT $2)`, before, limit)
 	return tag.RowsAffected(), err

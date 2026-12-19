@@ -412,7 +412,7 @@ class _PlanCard extends StatelessWidget {
 
 /// The web paywall's up-front line: there is no store here.
 const webBuyNote =
-    'On the web, Premium is bought in the Solo Tube app for iPhone or Android (App Store or Google Play), with the same 7-day free trial. '
+    'On the web, Premium is bought in the Solo Tube app for iPhone, iPad or Android (App Store or Google Play), with the same 7-day free trial. '
     'Sign in there with the same account and Premium works here too.';
 
 class _Note extends StatelessWidget {
@@ -526,17 +526,87 @@ Future<void> showGetInAppSheet(BuildContext context, {bool restore = false}) => 
           const SizedBox(height: 8),
           Text(
             restore
-                ? 'Purchases are restored in the Solo Tube app for iPhone or Android: open Premium there and tap Restore purchase. Signed in with the same account, Premium then works here too.'
-                : 'Premium is bought in the Solo Tube app for iPhone or Android, through the App Store or Google Play, with the 7-day free trial. Sign in there with the same account and Premium works here too, on up to 3 devices.',
+                ? 'Purchases are restored in the Solo Tube app for iPhone, iPad or Android: open Premium there and tap Restore purchase. Signed in with the same account, Premium then works here too.'
+                : 'Premium is bought in the Solo Tube app for iPhone, iPad or Android, through the App Store or Google Play, with the 7-day free trial. Sign in there with the same account and Premium works here too, on up to 3 devices.',
             style: TextStyle(fontSize: 15, height: 1.45, color: p.muted),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
+          StoreButtons(appStore: AppConfig.appStoreUrl, playStore: AppConfig.playStoreUrl),
+          const SizedBox(height: 12),
           PrimaryButton(label: 'OK', height: 52, onPressed: () => Navigator.of(context).pop()),
         ],
       ),
     );
   },
 );
+
+/// App Store and Google Play buttons of the "Get Premium in the app" sheet (QA round
+/// 6 iPad L2: OK was its only action). A store without a URL yet (the app isn't
+/// published) shows a disabled "Coming soon" button. The store of the learner's
+/// device comes first: Apple's on an iPhone, an iPad (which may report itself as a
+/// Mac) or a Mac, Google's otherwise.
+class StoreButtons extends StatelessWidget {
+  const StoreButtons({super.key, required this.appStore, required this.playStore, this.platform});
+  final String appStore;
+  final String playStore;
+
+  /// Overrides [defaultTargetPlatform] (tests).
+  final TargetPlatform? platform;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final apple = switch (platform ?? defaultTargetPlatform) {
+      TargetPlatform.iOS || TargetPlatform.macOS => true,
+      _ => false,
+    };
+    Widget store(String name, IconData icon, String url) {
+      final uri = url.isEmpty ? null : Uri.tryParse(url);
+      return Expanded(
+        child: Semantics(
+          label: uri == null ? '$name, coming soon' : 'Open $name',
+          excludeSemantics: true,
+          button: true,
+          enabled: uri != null,
+          child: OutlinedButton(
+            key: ValueKey('store-$name'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 52),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              foregroundColor: p.text,
+              side: BorderSide(color: p.border),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: uri == null ? null : () => openExternal(uri),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 20),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      if (uri == null) Text('Coming soon', style: TextStyle(fontSize: 11, color: p.muted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final stores = [
+      store('App Store', Icons.apple, appStore),
+      store('Google Play', Icons.shop_rounded, playStore),
+    ];
+    return Row(children: [stores[apple ? 0 : 1], const SizedBox(width: 10), stores[apple ? 1 : 0]]);
+  }
+}
 
 /// Premium is on for this device: plan, renewal, manage, devices.
 class _PremiumActive extends ConsumerWidget {

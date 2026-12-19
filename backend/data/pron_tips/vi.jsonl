@@ -172,7 +172,7 @@
 {"lemma": "bursty", "tip": "Nhấn âm 1: BURS-ty; \"ur\" là /ɜː/ như \"ơ\" dài; Mỹ có /r/.", "source": "claude", "version": 1}
 {"lemma": "business", "tip": "Chỉ 2 âm tiết: /ˈbɪznəs/ \"BIZ-nis\"; chữ \"i\" giữa câm.", "source": "claude", "version": 1}
 {"lemma": "but", "tip": "\"u\" đọc /ʌ/ như \"ă\"; trong câu thường yếu /bət/.", "source": "claude", "version": 1}
-{"lemma": "button", "tip": "Mỹ: /t/ chặn ở cổ họng \"BUH-n\"; không đọc \"bút-tông\".", "source": "claude", "version": 1}
+{"lemma": "button", "tip": "Mỹ: /t/ chặn ở cổ họng \"BUH-n\"; không đọc \"bút-tông\".", "meaning": "nút bấm; cúc áo", "source": "claude", "version": 1}
 {"lemma": "buy", "tip": "Đọc /baɪ/ như \"bai\"; giống hệt \"by\" và \"bye\".", "source": "claude", "version": 1}
 {"lemma": "by", "tip": "Đọc /baɪ/ như \"bai\"; đồng âm với \"buy\", \"bye\".", "source": "claude", "version": 1}
 {"lemma": "bye", "tip": "Đọc /baɪ/ như \"bai\"; giống \"buy\" và \"by\".", "source": "claude", "version": 1}

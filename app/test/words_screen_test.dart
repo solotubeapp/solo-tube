@@ -10,6 +10,7 @@ import 'package:solo_tube/features/words/words_pdf.dart';
 import 'package:solo_tube/features/words/word_limit_sheet.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/widgets/sheets.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
@@ -100,6 +101,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('giá cả phải chăng'), findsOneWidget);
     expect(h.words.firstWhere((w) => w.key == 'affordable').flashcard.stability, 5); // card kept
+  });
+
+  testWidgets('the Undo message goes away by itself (QA round 5 M3)', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    await tester.drag(find.text('giá cả phải chăng'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Removed “affordable”'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Removed “affordable”'), findsNothing);
+    expect(find.text('Undo'), findsNothing);
   });
 
   testWidgets('a row opens the word sheet; Watch this moment jumps to the video', (tester) async {
@@ -232,6 +244,16 @@ void main() {
     expect(find.text('Removed 1 mastered word'), findsOneWidget);
     expect(h.words, hasLength(49));
     expect(await h.container.read(savedWordsProvider.notifier).save(word('extra')), SaveResult.saved);
+  });
+
+  testWidgets('the limit sheet opened from the player\'s word sheet keeps its room under the subtitle line (QA round 7 iPad M1)', (tester) async {
+    final full = [for (var i = 0; i < 50; i++) word('w$i', card: reviewCard(now, inDays: 2))];
+    await pumpApp(tester, now: now, words: full);
+    final ctx = tester.element(find.text('My words'));
+    showAppSheet<void>(context: ctx, builder: (_) => const SheetRoom(maxHeight: 300, child: WordLimitSheet()));
+    await tester.pumpAndSettle();
+    final sheet = find.ancestor(of: find.text('Your word list is full'), matching: find.byType(SingleChildScrollView)).first;
+    expect(tester.getSize(sheet).height, lessThanOrEqualTo(300));
   });
 
   testWidgets('full Free list with nothing mastered: still a way to free a place (My words, swipe to remove)', (tester) async {

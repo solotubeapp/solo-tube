@@ -45,6 +45,12 @@ ThemeData _build(StPalette p) {
     colorScheme: scheme,
     dividerColor: b == Brightness.light ? p.border : null,
     splashFactory: splashFactoryFor(web: kIsWeb),
+    // Full-size touch targets everywhere (QA round 5: tap targets). Flutter picks
+    // these from the platform, and a browser it can't place (an iPhone Safari it
+    // reads as desktop, or a desktop window) got compact 40 px buttons with no
+    // padding. The app is a phone app on every platform.
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+    visualDensity: VisualDensity.standard,
     extensions: [p],
   );
   return base.copyWith(

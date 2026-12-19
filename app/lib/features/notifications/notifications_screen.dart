@@ -150,7 +150,10 @@ class _InboxRow extends StatelessWidget {
     final p = context.pal;
     final v = item.video;
     final title = v?.title ?? '';
-    final text = item.read
+    // An old upload is the channel's latest video, not a new post (QA round 5, iPhone L2).
+    final text = !isNewVideo(v?.publishedAt ?? item.createdAt)
+        ? '’s latest video: “$title”'
+        : item.read
         ? ' posted: “$title”'
         : ' posted a new video with EN + ${nativeLang.toUpperCase()} subtitles: “$title”';
     return InkWell(

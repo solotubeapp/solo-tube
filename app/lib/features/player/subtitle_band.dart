@@ -12,13 +12,15 @@ class WordToken {
 }
 
 final _wordRe = RegExp(r"[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*", unicode: true);
+final _letterRe = RegExp(r'\p{L}', unicode: true);
 
 List<WordToken> tokenize(String line) {
   final out = <WordToken>[];
   var pos = 0;
   for (final part in line.split(' ')) {
-    final m = _wordRe.firstMatch(part);
-    out.add(WordToken(part, m?.group(0) ?? '', pos));
+    final w = _wordRe.firstMatch(part)?.group(0) ?? '';
+    // Numbers ("5", "120", "2026") have no dictionary entry: not tappable.
+    out.add(WordToken(part, _letterRe.hasMatch(w) ? w : '', pos));
     pos += part.length + 1;
   }
   return out;
@@ -78,29 +80,37 @@ class _BilingualLineState extends State<BilingualLine> {
   String? get highlight => widget.highlight;
   void Function(String word, String line, int wordIndex)? get onWord => widget.onWord;
 
+  // The tappable words are built once per line and kept across rebuilds: the
+  // player rebuilds this widget on every position tick, and a recognizer
+  // disposed between a finger's down and up would drop the tap.
+  Object? _spanKey;
+  InlineSpan? _enSpan;
+
+  InlineSpan _enLine() {
+    final key = (en, highlight, scale, onWord != null);
+    if (_enSpan != null && key == _spanKey) return _enSpan!;
+    _clear();
+    _spanKey = key;
+    return _enSpan = TextSpan(
+      children: [
+        for (final (i, t) in tokenize(en).indexed) ...[
+          if (t.start > 0) const TextSpan(text: ' '),
+          if (t.word.isEmpty || onWord == null)
+            TextSpan(text: t.text)
+          else
+            _wordSpan(t, i, highlight != null && t.word.toLowerCase() == highlight!.toLowerCase()),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    _clear();
     final enStyle = TextStyle(fontSize: 16 * scale, fontWeight: FontWeight.w700, height: 1.35, color: Colors.white, fontFamily: 'Inter');
     final trStyle = TextStyle(fontSize: 14 * scale, fontWeight: FontWeight.w400, height: 1.35, color: StColors.gold, fontFamily: 'Inter');
     final align = center ? TextAlign.center : TextAlign.start;
     final children = <Widget>[
-      if (showEn && en.isNotEmpty)
-        Text.rich(
-          TextSpan(
-            children: [
-              for (final (i, t) in tokenize(en).indexed) ...[
-                if (t.start > 0) const TextSpan(text: ' '),
-                if (t.word.isEmpty || onWord == null)
-                  TextSpan(text: t.text)
-                else
-                  _wordSpan(t, i, highlight != null && t.word.toLowerCase() == highlight!.toLowerCase()),
-              ],
-            ],
-          ),
-          textAlign: align,
-          style: enStyle,
-        ),
+      if (showEn && en.isNotEmpty) Text.rich(_enLine(), textAlign: align, style: enStyle),
       if (showTr && tr.isNotEmpty) ...[if (showEn && en.isNotEmpty) SizedBox(height: 3 * scale), Text(tr, textAlign: align, style: trStyle)],
     ];
     if (children.isEmpty) return const SizedBox.shrink();
@@ -113,6 +123,8 @@ class _BilingualLineState extends State<BilingualLine> {
   }
 
   InlineSpan _wordSpan(WordToken t, int index, bool hl) {
+    final word = t.word;
+    final line = en;
     final i = t.text.indexOf(t.word);
     final before = i > 0 ? t.text.substring(0, i) : '';
     final after = t.text.substring(i + t.word.length);
@@ -134,7 +146,8 @@ class _BilingualLineState extends State<BilingualLine> {
               )
             : TextSpan(
                 text: t.word,
-                recognizer: (TapGestureRecognizer()..onTap = () => onWord!(t.word, en, index)).also(_recognizers.add),
+                // The span outlives this build: call the current callback, with this line's word.
+                recognizer: (TapGestureRecognizer()..onTap = () => widget.onWord?.call(word, line, index)).also(_recognizers.add),
                 mouseCursor: SystemMouseCursors.click,
               ),
         if (after.isNotEmpty) TextSpan(text: after),

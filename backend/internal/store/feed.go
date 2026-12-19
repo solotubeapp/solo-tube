@@ -65,7 +65,7 @@ type Candidate struct {
 func (s *Store) ForYouCandidates(ctx context.Context, user uuid.UUID, level, band float32, limit int) ([]Candidate, error) {
 	// Each source is a small index-backed scan; features are computed only for the
 	// union, so the cost does not grow with the size of the catalog.
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		WITH ut AS (SELECT topic_id, weight FROM user_topics WHERE user_id = $1),
 		     me AS (SELECT interest FROM users WHERE id = $1),
 		     blocked AS (
@@ -123,7 +123,7 @@ func (s *Store) CardsByIDs(ctx context.Context, user uuid.UUID, ids []string) ([
 	if len(ids) == 0 {
 		return []VideoCard{}, nil
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`
 		FROM unnest($2::text[]) WITH ORDINALITY AS x(id, ord)
 		JOIN videos v ON v.id = x.id AND v.status = 'ready'
@@ -142,7 +142,7 @@ func (s *Store) FollowingFeed(ctx context.Context, user uuid.UUID, beforeTS time
 	if beforeTS.IsZero() {
 		beforeTS = time.Now().Add(24 * time.Hour)
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`
 		FROM follows f
 		JOIN videos v ON v.channel_id = f.channel_id AND v.status = 'ready'
@@ -160,7 +160,7 @@ func (s *Store) FollowingFeed(ctx context.Context, user uuid.UUID, beforeTS time
 // TrendingIDs returns ready video ids ranked by in-app trending score, falling back to
 // recent popular videos while the app has little traffic. Filtered to the user's level band.
 func (s *Store) TrendingIDs(ctx context.Context, user uuid.UUID, level, band float32, limit int) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT v.id FROM videos v
 		LEFT JOIN trending_scores t ON t.video_id = v.id
 		WHERE v.status = 'ready' AND v.level BETWEEN $2::real - $4::real AND $2::real + $4::real
@@ -213,7 +213,7 @@ type VideoDetail struct {
 // GetVideoDetail loads one ready video for the caller.
 func (s *Store) GetVideoDetail(ctx context.Context, user uuid.UUID, id string) (VideoDetail, error) {
 	var d VideoDetail
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT `+cardColumns+`, v.description, v.view_count,
 		       EXISTS (SELECT 1 FROM follows f WHERE f.user_id = $1 AND f.channel_id = v.channel_id),
 		       COALESCE((SELECT array_agg(lang ORDER BY lang) FROM subtitle_tracks st WHERE st.video_id = v.id AND st.status = 'published'), '{}'),
@@ -231,7 +231,7 @@ func (s *Store) GetVideoDetail(ctx context.Context, user uuid.UUID, id string) (
 // RelatedIDs returns the nearest ready videos by content vector, within ±1 level of the user,
 // excluding the source video and completed ones (plan "Video tương tự").
 func (s *Store) RelatedIDs(ctx context.Context, user uuid.UUID, videoID string, level float32, limit int) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		WITH src AS (SELECT embedding, channel_id FROM videos WHERE id = $2)
 		SELECT v.id FROM videos v, src
 		WHERE v.status = 'ready' AND v.id <> $2 AND src.embedding IS NOT NULL AND v.embedding IS NOT NULL
@@ -250,7 +250,7 @@ func (s *Store) RelatedIDs(ctx context.Context, user uuid.UUID, videoID string, 
 		return ids, nil
 	}
 	// Not enough embedded neighbours yet: fill with same-topic videos at the user's level.
-	rows, err = s.Pool.Query(ctx, `
+	rows, err = s.db.Query(ctx, `
 		SELECT v.id FROM videos v
 		WHERE v.status = 'ready' AND v.id <> $1 AND NOT (v.id = ANY($4::text[]))
 		  AND v.level BETWEEN $2 - 1.5 AND $2 + 1.5
@@ -266,7 +266,7 @@ func (s *Store) RelatedIDs(ctx context.Context, user uuid.UUID, videoID string, 
 
 // SaveProgress upserts the watch position. watchedDelta is added to total watched time.
 func (s *Store) SaveProgress(ctx context.Context, user uuid.UUID, videoID string, pos, watchedDelta float32, completed bool) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO watch_progress (user_id, video_id, position_sec, watched_sec, completed)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (user_id, video_id) DO UPDATE SET position_sec = EXCLUDED.position_sec,
@@ -278,7 +278,7 @@ func (s *Store) SaveProgress(ctx context.Context, user uuid.UUID, videoID string
 
 // ContinueWatching returns the most recent unfinished video, if any.
 func (s *Store) ContinueWatching(ctx context.Context, user uuid.UUID) (*VideoCard, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`
 		FROM watch_progress wp
 		JOIN videos v ON v.id = wp.video_id AND v.status = 'ready'
@@ -298,7 +298,7 @@ func (s *Store) ContinueWatching(ctx context.Context, user uuid.UUID) (*VideoCar
 
 // Follow adds a follow. Returns ErrNotFound for an unknown channel.
 func (s *Store) Follow(ctx context.Context, user uuid.UUID, channelID string) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO follows (user_id, channel_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, user, channelID)
+	_, err := s.db.Exec(ctx, `INSERT INTO follows (user_id, channel_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, user, channelID)
 	if IsForeignKeyViolation(err) {
 		return ErrNotFound
 	}
@@ -307,13 +307,13 @@ func (s *Store) Follow(ctx context.Context, user uuid.UUID, channelID string) er
 
 // Unfollow removes a follow.
 func (s *Store) Unfollow(ctx context.Context, user uuid.UUID, channelID string) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM follows WHERE user_id = $1 AND channel_id = $2`, user, channelID)
+	_, err := s.db.Exec(ctx, `DELETE FROM follows WHERE user_id = $1 AND channel_id = $2`, user, channelID)
 	return err
 }
 
 // AddFeedback records like / not interested / block / too hard / too easy.
 func (s *Store) AddFeedback(ctx context.Context, user uuid.UUID, videoID, typ string) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO video_feedback (user_id, video_id, type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+	_, err := s.db.Exec(ctx, `INSERT INTO video_feedback (user_id, video_id, type) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
 		user, videoID, typ)
 	if IsForeignKeyViolation(err) {
 		return ErrNotFound
@@ -325,11 +325,11 @@ func (s *Store) AddFeedback(ctx context.Context, user uuid.UUID, videoID, typ st
 // (exponential moving average; weight grows with the share watched).
 func (s *Store) UpdateInterest(ctx context.Context, user uuid.UUID, videoID string, weight float32) error {
 	var emb *pgvector.Vector
-	if err := s.Pool.QueryRow(ctx, `SELECT embedding FROM videos WHERE id = $1`, videoID).Scan(&emb); err != nil || emb == nil {
+	if err := s.db.QueryRow(ctx, `SELECT embedding FROM videos WHERE id = $1`, videoID).Scan(&emb); err != nil || emb == nil {
 		return notFound(err)
 	}
 	var cur *pgvector.Vector
-	if err := s.Pool.QueryRow(ctx, `SELECT interest FROM users WHERE id = $1`, user).Scan(&cur); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT interest FROM users WHERE id = $1`, user).Scan(&cur); err != nil {
 		return notFound(err)
 	}
 	v := emb.Slice()
@@ -340,13 +340,13 @@ func (s *Store) UpdateInterest(ctx context.Context, user uuid.UUID, videoID stri
 			v[i] = c[i]*(1-a) + v[i]*a
 		}
 	}
-	_, err := s.Pool.Exec(ctx, `UPDATE users SET interest = $2 WHERE id = $1`, user, pgvector.NewVector(v))
+	_, err := s.db.Exec(ctx, `UPDATE users SET interest = $2 WHERE id = $1`, user, pgvector.NewVector(v))
 	return err
 }
 
 // SaveRecRequest logs one served feed (needed to train ranking models later).
 func (s *Store) SaveRecRequest(ctx context.Context, id uuid.UUID, user uuid.UUID, surface, model string, items []byte) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO rec_requests (request_id, user_id, surface, model_version, items) VALUES ($1, $2, $3, $4, $5)`,
+	_, err := s.db.Exec(ctx, `INSERT INTO rec_requests (request_id, user_id, surface, model_version, items) VALUES ($1, $2, $3, $4, $5)`,
 		id, user, surface, model, items)
 	return err
 }

@@ -46,7 +46,12 @@ class PagelessRouteBackTrap extends NavigatorObserver {
   void _arm(Route<dynamic> route, BackTrap trap) {
     trap.arm(() {
       final nav = route.navigator;
-      if (nav == null || !route.isActive) return;
+      if (nav == null || !route.isActive) {
+        // Closed in the app, its entry not dropped yet: this Back (the app's own
+        // navigation, or the user's) is for the page underneath.
+        trap.passThrough();
+        return;
+      }
       if (route.isCurrent) {
         // maybePop: a sheet that must not close yet (an action running) refuses; the
         // Back was used up, so arm again for the next one.

@@ -19,13 +19,25 @@ class LocalStore {
   final InstallSecrets _secrets;
 
   /// [secrets]: a store outside the main preferences (InstallSecrets.forThisDevice).
-  /// Copies of its keys in the main preferences came from a backup of another phone
-  /// (or a build before the move) and are dropped: this install gets its own.
-  static Future<LocalStore> open({InstallSecrets? secrets}) async {
+  /// Its keys found in the main preferences come from a build before the move on this
+  /// same phone (an update): they move over, so the phone stays the same device for
+  /// the server instead of a stale entry counting toward the 3-device limit (QA round 5
+  /// Android L7). On a fresh install they came with a backup of another phone and are
+  /// dropped: this install gets its own. [updatedInPlace] tells the two apart
+  /// ([InstallSecrets.updatedInPlace]).
+  static Future<LocalStore> open({InstallSecrets? secrets, Future<bool> Function()? updatedInPlace}) async {
     final p = await SharedPreferences.getInstance();
     if (secrets != null) {
-      for (final k in InstallSecrets.keys) {
-        if (p.containsKey(k)) await p.remove(k);
+      final found = [
+        for (final k in InstallSecrets.keys)
+          if (p.containsKey(k)) k,
+      ];
+      if (found.isNotEmpty) {
+        final keep = await (updatedInPlace ?? InstallSecrets.updatedInPlace)();
+        for (final k in found) {
+          if (keep && secrets.get(k) == null) await secrets.set(k, p.get(k).toString());
+          await p.remove(k);
+        }
       }
     }
     return LocalStore(p, secrets: secrets);
@@ -36,12 +48,33 @@ class LocalStore {
   Future<void> setOnboarded(bool v) => _p.setBool('onboarded', v);
   String get nativeLang => _p.getString('native_lang') ?? 'vi';
   Future<void> setNativeLang(String v) => _p.setString('native_lang', v);
+
+  /// Whether the learner has confirmed a native language (the first onboarding
+  /// step): until then, the first run opens the language picker.
+  bool get nativeLangChosen => _p.getBool('native_lang_chosen') ?? false;
+  Future<void> setNativeLangChosen(bool v) => _p.setBool('native_lang_chosen', v);
   double get level => _p.getDouble('level') ?? 5;
   Future<void> setLevel(double v) => _p.setDouble('level', v);
-  List<int> get topics => [for (final s in _p.getStringList('topics') ?? const <String>[]) int.parse(s)];
+
+  /// The learner's topics. A retired topic (7, TV Shows) or an unreadable entry saved
+  /// by an older build is dropped here, so nothing downstream ever sees it.
+  List<int> get topics => Topic.activeOnly([for (final s in _p.getStringList('topics') ?? const <String>[]) ?int.tryParse(s)]);
   Future<void> setTopics(List<int> v) => _p.setStringList('topics', [for (final t in v) '$t']);
-  String? get guestId => _p.getString('guest_id');
-  Future<void> setGuestId(String v) => _p.setString('guest_id', v);
+
+  /// Whether Home should ask the learner, once, to pick topics again: their saved
+  /// choice lost a retired topic (TV Shows) and fewer than [Topic.minPicked] remain
+  /// (QA round 6 Android L5: they saw "0 selected" and were never asked).
+  bool get shouldAskToRepickTopics {
+    if (!onboarded || (_p.getBool('topics_repick_asked') ?? false)) return false;
+    final saved = [for (final s in _p.getStringList('topics') ?? const <String>[]) ?int.tryParse(s)];
+    return saved.any((id) => !Topic.isActive(id)) && topics.length < Topic.minPicked;
+  }
+
+  Future<void> setAskedToRepickTopics() => _p.setBool('topics_repick_asked', true);
+
+  /// The guest of builds without Firebase: this install's (never in backups on Android).
+  String? get guestId => _secrets.get('guest_id');
+  Future<void> setGuestId(String v) => _secrets.set('guest_id', v);
 
   // Player settings ----------------------------------------------------------
   Map<String, Object?> get settings {

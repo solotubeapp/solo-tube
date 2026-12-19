@@ -1,18 +1,21 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'install_secrets_stub.dart' if (dart.library.io) 'install_secrets_native.dart' as platform;
 
 /// Values that belong to this app install and must never move to another phone with a
 /// backup or a device-to-device transfer: the device id and key the server counts for
-/// the 3-device Premium limit, and the short-lived guest-merge token.
+/// the 3-device Premium limit, the short-lived guest-merge token, and the guest id of
+/// builds without Firebase (a restored phone starts a new guest, as Firebase's
+/// anonymous session, which is never backed up, does; QA round 5 Android L7).
 ///
 /// On Android they live in their own preferences file (solotube_install.xml), which
 /// res/xml/data_extraction_rules.xml and full_backup_content.xml leave out of backups,
 /// so a restored install generates a new id and key. Elsewhere they stay in the main
 /// preferences ([PrefsInstallSecrets]).
 abstract interface class InstallSecrets {
-  static const keys = {'device_id', 'device_key', 'pending_merge_token', 'pending_merge_at'};
+  static const keys = {'device_id', 'device_key', 'pending_merge_token', 'pending_merge_at', 'guest_id'};
 
   String? get(String key);
 
@@ -23,6 +26,18 @@ abstract interface class InstallSecrets {
   static Future<InstallSecrets?> forThisDevice() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     return platform.openAndroidInstallSecrets();
+  }
+
+  /// Whether this install was updated since it was first installed (Android:
+  /// lastUpdateTime after firstInstallTime). Then values in the main preferences are
+  /// this phone's own, from a build before they moved; on a fresh install they came
+  /// with a backup of another phone. False when it can't tell.
+  static Future<bool> updatedInPlace({MethodChannel channel = const MethodChannel('solotube/install')}) async {
+    try {
+      return await channel.invokeMethod<bool>('updatedInPlace') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 }
 

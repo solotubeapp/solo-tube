@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../theme/colors.dart';
+import '../../widgets/sheets.dart';
 
 /// One choice on a Free-limit sheet.
 class LimitOption {
@@ -42,7 +43,7 @@ class FreeLimitSheet extends StatelessWidget {
     final mq = MediaQuery.of(context);
     return PointerInterceptor(
       child: Container(
-        constraints: BoxConstraints(maxHeight: mq.size.height * 0.85),
+        constraints: BoxConstraints(maxHeight: SheetRoom.limit(context, mq.size.height * 0.85)),
         decoration: BoxDecoration(
           color: p.sheet,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),

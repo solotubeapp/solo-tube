@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers.dart';
+import '../../l10n/onboarding_strings.dart';
 import '../../models/level.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
@@ -16,6 +17,7 @@ class LevelScreen extends ConsumerWidget {
     final p = context.pal;
     final level = ref.watch(profileProvider).level.round().clamp(1, 10);
     final info = LevelInfo.of(level);
+    final s = ref.watch(onboardingStringsProvider);
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -23,14 +25,14 @@ class LevelScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const StepHeader(step: 2),
+              StepHeader(step: 1, total: 2, label: s.stepOf(1, 2), backTooltip: s.back),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.only(top: 24, bottom: 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const ScreenTitle('How good is your English?', subtitle: "Rate yourself from 1 to 10. No test needed: we'll fine-tune it as you watch."),
+                      ScreenTitle(s.levelTitle, subtitle: s.levelSubtitle),
                       const SizedBox(height: 28),
                       GridView.count(
                         crossAxisCount: 5,
@@ -44,6 +46,7 @@ class LevelScreen extends ConsumerWidget {
                             _LevelButton(
                               n: n,
                               current: level,
+                              label: s.levelButton(n),
                               onTap: () {
                                 HapticFeedback.selectionClick();
                                 ref.read(profileProvider.notifier).setLevel(n.toDouble());
@@ -56,11 +59,11 @@ class LevelScreen extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Beginner',
+                            s.levelLow,
                             style: TextStyle(fontSize: 12, color: p.muted, fontWeight: FontWeight.w500),
                           ),
                           Text(
-                            'Fluent',
+                            s.levelHigh,
                             style: TextStyle(fontSize: 12, color: p.muted, fontWeight: FontWeight.w500),
                           ),
                         ],
@@ -91,22 +94,22 @@ class LevelScreen extends ConsumerWidget {
                                   ),
                                   const SizedBox(width: 10),
                                   Flexible(
-                                    child: Text('Level $level · ${info.title}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                                    child: Text(s.levelHeading(level), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              Text(info.desc, style: TextStyle(fontSize: 14, height: 1.5, color: p.text2)),
+                              Text(s.levelDesc(level), style: TextStyle(fontSize: 14, height: 1.5, color: p.text2)),
                               Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 12),
                                 child: Divider(height: 1, color: p.border),
                               ),
                               Text(
-                                'Videos that suit this level',
+                                s.levelSuits,
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.muted),
                               ),
                               const SizedBox(height: 4),
-                              Text(info.sample, style: const TextStyle(fontSize: 14, height: 1.45)),
+                              Text(s.levelSample(level), style: const TextStyle(fontSize: 14, height: 1.45)),
                             ],
                           ),
                         ),
@@ -115,7 +118,7 @@ class LevelScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              PrimaryButton(label: 'Continue', onPressed: () => context.push('/onboarding/topics')),
+              PrimaryButton(label: s.continueLabel, onPressed: () => context.push('/onboarding/topics')),
             ],
           ),
         ),
@@ -125,8 +128,9 @@ class LevelScreen extends ConsumerWidget {
 }
 
 class _LevelButton extends StatelessWidget {
-  const _LevelButton({required this.n, required this.current, required this.onTap});
+  const _LevelButton({required this.n, required this.current, required this.label, required this.onTap});
   final int n, current;
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -136,7 +140,7 @@ class _LevelButton extends StatelessWidget {
     final below = n < current;
     return ChoiceSemantics(
       selected: on,
-      label: 'Level $n',
+      label: label,
       child: Material(
         color: on ? p.text : (below ? p.raised : p.surface),
         shape: RoundedRectangleBorder(

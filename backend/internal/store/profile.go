@@ -32,7 +32,7 @@ func scanListed(row pgx.CollectableRow) (ListedVideo, error) {
 // SaveVideo adds a video to the learner's "Save for later" list (idempotent: saving
 // again keeps the first time). ErrNotFound for an unknown video.
 func (s *Store) SaveVideo(ctx context.Context, user uuid.UUID, videoID string) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO saved_videos (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, user, videoID)
+	_, err := s.db.Exec(ctx, `INSERT INTO saved_videos (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, user, videoID)
 	if IsForeignKeyViolation(err) {
 		return ErrNotFound
 	}
@@ -41,7 +41,7 @@ func (s *Store) SaveVideo(ctx context.Context, user uuid.UUID, videoID string) e
 
 // UnsaveVideo removes a video from the saved list (idempotent).
 func (s *Store) UnsaveVideo(ctx context.Context, user uuid.UUID, videoID string) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM saved_videos WHERE user_id = $1 AND video_id = $2`, user, videoID)
+	_, err := s.db.Exec(ctx, `DELETE FROM saved_videos WHERE user_id = $1 AND video_id = $2`, user, videoID)
 	return err
 }
 
@@ -51,7 +51,7 @@ func (s *Store) SavedVideos(ctx context.Context, user uuid.UUID, beforeTS time.T
 	if beforeTS.IsZero() {
 		beforeTS, beforeID = time.Now().Add(24*time.Hour), ""
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`, sv.saved_at
 		FROM saved_videos sv
 		JOIN videos v ON v.id = sv.video_id AND v.status = 'ready'
@@ -69,7 +69,7 @@ func (s *Store) SavedVideos(ctx context.Context, user uuid.UUID, beforeTS time.T
 // SavedVideoCount counts the learner's saved ready videos (the Profile row badge).
 func (s *Store) SavedVideoCount(ctx context.Context, user uuid.UUID) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT count(*) FROM saved_videos sv JOIN videos v ON v.id = sv.video_id AND v.status = 'ready'
 		WHERE sv.user_id = $1`, user).Scan(&n)
 	return n, err
@@ -81,7 +81,7 @@ func (s *Store) WatchHistory(ctx context.Context, user uuid.UUID, beforeTS time.
 	if beforeTS.IsZero() {
 		beforeTS, beforeID = time.Now().Add(24*time.Hour), ""
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`, wp.updated_at
 		FROM watch_progress wp
 		JOIN videos v ON v.id = wp.video_id AND v.status = 'ready'
@@ -100,7 +100,7 @@ func (s *Store) AddWatchTime(ctx context.Context, user uuid.UUID, day time.Time,
 	if sec <= 0 {
 		return nil
 	}
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO watch_days (user_id, day, watch_sec) VALUES ($1, $2, $3)
 		ON CONFLICT (user_id, day) DO UPDATE SET watch_sec = watch_days.watch_sec + EXCLUDED.watch_sec`,
 		user, day, sec)
@@ -118,7 +118,7 @@ type WatchDay struct {
 // progress saves and the per-device streak totals, so days recorded before watch_days
 // existed (or by an app that only reported streak activity) still show.
 func (s *Store) WatchTime(ctx context.Context, user uuid.UUID, from, to time.Time) ([]WatchDay, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT to_char(d.day, 'YYYY-MM-DD'),
 		       GREATEST(COALESCE(w.watch_sec, 0), COALESCE(a.watch_sec, 0))::int
 		FROM generate_series($2::date, $3::date, interval '1 day') AS d(day)
@@ -143,7 +143,7 @@ func (s *Store) ChannelClips(ctx context.Context, user uuid.UUID, channelID stri
 	if after.PublishedAt.IsZero() {
 		after = ClipKey{PublishedAt: time.Now().Add(24 * time.Hour)}
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+clipColumns+`
 		FROM videos v
 		JOIN clips k ON k.video_id = v.id AND k.status = 'active'
@@ -163,7 +163,7 @@ func (s *Store) ChannelClips(ctx context.Context, user uuid.UUID, channelID stri
 // ChannelLearnerCount counts the learners who follow a channel.
 func (s *Store) ChannelLearnerCount(ctx context.Context, channelID string) (int64, error) {
 	var n int64
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM follows WHERE channel_id = $1`, channelID).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM follows WHERE channel_id = $1`, channelID).Scan(&n)
 	return n, err
 }
 
@@ -191,7 +191,7 @@ func (s *Store) ChannelVocab(ctx context.Context, channelID string) ([]vocab.Wor
 		newest     *time.Time
 		exists     bool
 	)
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT true,
 		       (SELECT max(ready_at) FROM videos WHERE channel_id = c.id AND status = 'ready'),
 		       cv.words, cv.newest_ready_at, cv.computed_at
@@ -213,7 +213,7 @@ func (s *Store) ChannelVocab(ctx context.Context, channelID string) ([]vocab.Wor
 		return nil, err
 	}
 	raw, _ := json.Marshal(words)
-	_, err = s.Pool.Exec(ctx, `
+	_, err = s.db.Exec(ctx, `
 		INSERT INTO channel_vocab (channel_id, words, newest_ready_at, computed_at) VALUES ($1, $2, $3, now())
 		ON CONFLICT (channel_id) DO UPDATE SET words = EXCLUDED.words, newest_ready_at = EXCLUDED.newest_ready_at,
 			computed_at = EXCLUDED.computed_at`, channelID, raw, newest)
@@ -222,7 +222,7 @@ func (s *Store) ChannelVocab(ctx context.Context, channelID string) ([]vocab.Wor
 
 func (s *Store) computeChannelVocab(ctx context.Context, channelID string) ([]vocab.Word, error) {
 	var sampled, catalog int
-	if err := s.Pool.QueryRow(ctx, `
+	if err := s.db.QueryRow(ctx, `
 		SELECT (SELECT count(*) FROM (SELECT 1 FROM videos WHERE channel_id = $1 AND status = 'ready' LIMIT $2) x)::int,
 		       (SELECT count(*) FROM videos WHERE status = 'ready')::int`, channelID, VocabSampleVideos).
 		Scan(&sampled, &catalog); err != nil {
@@ -231,7 +231,7 @@ func (s *Store) computeChannelVocab(ctx context.Context, channelID string) ([]vo
 	if sampled == 0 {
 		return []vocab.Word{}, nil
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		WITH vids AS (
 			SELECT id FROM videos WHERE channel_id = $1 AND status = 'ready'
 			ORDER BY ready_at DESC NULLS LAST, id LIMIT $2),
@@ -265,7 +265,7 @@ func (s *Store) Meanings(ctx context.Context, lang string, lemmas []string) (map
 	if len(lemmas) == 0 {
 		return out, nil
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT lemma, meaning FROM dictionary_entries WHERE lang = $1 AND lemma = ANY($2)`, lang, lemmas)
+	rows, err := s.db.Query(ctx, `SELECT lemma, meaning FROM dictionary_entries WHERE lang = $1 AND lemma = ANY($2)`, lang, lemmas)
 	if err != nil {
 		return nil, err
 	}

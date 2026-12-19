@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,26 +17,98 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 )
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
+func main() { exit(start(context.Background())) }
+
+// start runs until SIGINT/SIGTERM (or parent ends) and returns the exit code.
+func start(parent context.Context) int {
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	d, err := app.Open(ctx, "worker", os.Getenv("MIGRATE_ON_START") != "false")
+	if err := run(ctx); err != nil {
+		app.NewLogger("worker").Error("worker stopped", "err", err)
+		return 1
+	}
+	return 0
+}
+
+// openDeps opens the shared dependencies (a variable so tests can wrap it).
+var openDeps = app.Open
+
+// taskServer and scheduler are the parts of asynq.Server and asynq.Scheduler the worker
+// uses, so tests can make them fail.
+type taskServer interface {
+	Run(asynq.Handler) error
+	Shutdown()
+}
+
+type scheduler interface {
+	Register(cronspec string, task *asynq.Task, opts ...asynq.Option) (string, error)
+	Run() error
+	Shutdown()
+}
+
+var (
+	newServer    = func(r asynq.RedisConnOpt, c asynq.Config) taskServer { return asynq.NewServer(r, c) }
+	newScheduler = func(r asynq.RedisConnOpt, o *asynq.SchedulerOpts) scheduler { return asynq.NewScheduler(r, o) }
+)
+
+// run processes tasks and schedules the periodic jobs until ctx is cancelled (nil) or
+// the worker or scheduler fails (the error).
+func run(ctx context.Context) error {
+	d, err := openDeps(ctx, "worker", os.Getenv("MIGRATE_ON_START") != "false")
 	if err != nil {
-		app.NewLogger("worker").Error("startup failed", "err", err)
-		os.Exit(1)
+		return fmt.Errorf("startup: %w", err)
 	}
 	defer d.Close()
 	log := d.Log
 
-	srv := asynq.NewServer(d.RedisOpt, asynq.Config{
-		Concurrency: 4,
-		Queues:      map[string]int{pipeline.QueueCritical: 6, pipeline.QueueDefault: 3, pipeline.QueueLow: 1},
-		RetryDelayFunc: func(n int, _ error, _ *asynq.Task) time.Duration {
-			return time.Duration(min(1<<n, 60)) * time.Minute // 2m, 4m, 8m ... 1h
-		},
+	srv := newServer(d.RedisOpt, asynq.Config{
+		Concurrency:     4,
+		Queues:          map[string]int{pipeline.QueueCritical: 6, pipeline.QueueDefault: 3, pipeline.QueueLow: 1},
+		RetryDelayFunc:  retryDelay,
 		ShutdownTimeout: 60 * time.Second,
 		Logger:          asynqLogger{log: log},
 	})
+	mux, err := newMux(ctx, d)
+	if err != nil {
+		return err
+	}
+
+	// Periodic jobs. Unique() keeps several worker replicas from scheduling the same run twice.
+	sched := newScheduler(d.RedisOpt, &asynq.SchedulerOpts{Location: time.UTC})
+	for _, p := range periodicJobs() {
+		if _, err := sched.Register(p.spec, asynq.NewTask(p.task, nil), p.opts...); err != nil {
+			return fmt.Errorf("register periodic task %s: %w", p.task, err)
+		}
+	}
+	failed := make(chan error, 2)
+	go func() {
+		if err := sched.Run(); err != nil {
+			failed <- fmt.Errorf("scheduler: %w", err)
+		}
+	}()
+	go func() {
+		if err := srv.Run(mux); err != nil {
+			failed <- fmt.Errorf("worker: %w", err)
+		}
+	}()
+	log.Info("worker started")
+	select {
+	case err = <-failed:
+	case <-ctx.Done():
+	}
+	sched.Shutdown()
+	srv.Shutdown()
+	log.Info("stopped")
+	return err
+}
+
+// newMux registers every task handler: the pipeline, notifications (with the push
+// sender the configuration asks for) and the link-click flush.
+func newMux(ctx context.Context, d *app.Deps) (*asynq.ServeMux, error) {
+	log := d.Log
 	mux := asynq.NewServeMux()
 	d.Pipeline.Register(mux)
 	d.Pipeline.RegisterCatalogUpkeep(mux)
@@ -46,8 +119,7 @@ func main() {
 	case d.Cfg.PushEnabled:
 		fcm, err := notify.NewFCM(ctx, d.Cfg.FirebaseProjectID)
 		if err != nil {
-			log.Error("fcm", "err", err)
-			os.Exit(1)
+			return nil, fmt.Errorf("fcm: %w", err)
 		}
 		d.Notify.Sender = fcm
 	case d.Cfg.Env == "dev":
@@ -60,10 +132,23 @@ func main() {
 	// Share and invite link opens (wave 3): counted in Redis, added to Postgres in batches.
 	clicks := &growth.Clicks{Redis: d.Redis, Store: d.Store}
 	mux.HandleFunc(growth.TaskFlushClicks, func(ctx context.Context, _ *asynq.Task) error { return clicks.Flush(ctx) })
+	return mux, nil
+}
 
-	// Periodic jobs. Unique() keeps several worker replicas from scheduling the same run twice.
-	sched := asynq.NewScheduler(d.RedisOpt, &asynq.SchedulerOpts{Location: time.UTC})
-	periodic := []struct {
+// retryDelay backs failed tasks off exponentially: 2m, 4m, 8m ... at most 1h.
+func retryDelay(n int, _ error, _ *asynq.Task) time.Duration {
+	return time.Duration(min(1<<n, 60)) * time.Minute
+}
+
+type periodicJob struct {
+	spec, task string
+	opts       []asynq.Option
+}
+
+// periodicJobs is the worker's schedule, all on the low queue.
+func periodicJobs() []periodicJob {
+	var jobs []periodicJob
+	for _, p := range []struct {
 		spec, task string
 		unique     time.Duration
 	}{
@@ -75,42 +160,19 @@ func main() {
 		// Resumable DB upkeep (partition indexes, search backfill): a no-op once done.
 		{"41 * * * *", pipeline.TaskDBMaintenance, 55 * time.Minute},
 		{"* * * * *", growth.TaskFlushClicks, 50 * time.Second},
-	}
-	for _, p := range periodic {
+	} {
 		opts := []asynq.Option{asynq.Queue(pipeline.QueueLow), asynq.Unique(p.unique)}
 		if p.task == pipeline.TaskDBMaintenance {
 			opts = append(opts, asynq.Timeout(pipeline.MaintenanceBudget+10*time.Minute), asynq.MaxRetry(2))
 		}
-		if _, err := sched.Register(p.spec, asynq.NewTask(p.task, nil), opts...); err != nil {
-			log.Error("register periodic task", "task", p.task, "err", err)
-			os.Exit(1)
-		}
+		jobs = append(jobs, periodicJob{p.spec, p.task, opts})
 	}
 	// Notification jobs time out before their uniqueness window ends, so runs never overlap.
 	for _, p := range notify.Periodic() {
-		if _, err := sched.Register(p.Spec, asynq.NewTask(p.Task, nil), asynq.Queue(pipeline.QueueLow), asynq.Unique(p.Unique),
-			asynq.Timeout(notify.TaskTimeout)); err != nil {
-			log.Error("register periodic task", "task", p.Task, "err", err)
-			os.Exit(1)
-		}
+		jobs = append(jobs, periodicJob{p.Spec, p.Task, []asynq.Option{asynq.Queue(pipeline.QueueLow), asynq.Unique(p.Unique),
+			asynq.Timeout(notify.TaskTimeout)}})
 	}
-	go func() {
-		if err := sched.Run(); err != nil {
-			log.Error("scheduler", "err", err)
-			stop()
-		}
-	}()
-	go func() {
-		if err := srv.Run(mux); err != nil {
-			log.Error("worker", "err", err)
-			stop()
-		}
-	}()
-	log.Info("worker started")
-	<-ctx.Done()
-	sched.Shutdown()
-	srv.Shutdown()
-	log.Info("stopped")
+	return jobs
 }
 
 type asynqLogger struct {
@@ -126,4 +188,4 @@ func (l asynqLogger) Debug(args ...any) { l.log.Debug("asynq", "msg", args) }
 func (l asynqLogger) Info(args ...any)  { l.log.Info("asynq", "msg", args) }
 func (l asynqLogger) Warn(args ...any)  { l.log.Warn("asynq", "msg", args) }
 func (l asynqLogger) Error(args ...any) { l.log.Error("asynq", "msg", args) }
-func (l asynqLogger) Fatal(args ...any) { l.log.Error("asynq fatal", "msg", args); os.Exit(1) }
+func (l asynqLogger) Fatal(args ...any) { l.log.Error("asynq fatal", "msg", args); exit(1) }

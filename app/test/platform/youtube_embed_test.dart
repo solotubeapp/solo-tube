@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/platform/youtube_embed.dart';
+import 'package:solo_tube/features/player/ad_detector.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 /// Records what reaches the player: direct calls (web), bridge seeks and bridge
@@ -68,11 +69,17 @@ class RawPlayer with ResilientEmbedCommands {
   @override
   Stream<double> get positions => const Stream.empty();
   @override
+  Stream<void> get reloads => const Stream.empty();
+  @override
   void hideCaptions() {}
   @override
   Widget view() => const SizedBox();
   @override
   Future<void> close() async => closed = true;
+  @override
+  Future<AdSample?> readPlayer(Duration at) async => null;
+  @override
+  void setAd(bool ad) {}
 }
 
 void main() {

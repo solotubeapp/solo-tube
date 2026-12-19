@@ -463,19 +463,20 @@ class _LinkBox extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          SizedBox(
-            height: 40,
-            child: FilledButton.icon(
-              onPressed: onCopy,
-              icon: const Icon(Icons.copy_rounded, size: 16),
-              label: const Text('Copy'),
-              style: FilledButton.styleFrom(
-                backgroundColor: p.primaryFill,
-                foregroundColor: p.primaryInk,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-              ),
+          // 40 px to look at, a full-size touch target (QA round 5: 88x40).
+          FilledButton.icon(
+            onPressed: onCopy,
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copy'),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.primaryFill,
+              foregroundColor: p.primaryInk,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              minimumSize: const Size(48, 40),
+              fixedSize: const Size.fromHeight(40),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
             ),
           ),
         ],

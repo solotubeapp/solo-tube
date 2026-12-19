@@ -63,7 +63,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	var topic int16
 	if t := qv.Get("topic"); t != "" {
 		n, err := strconv.Atoi(t)
-		if err != nil || n < 1 || n > 10 {
+		if err != nil || n < 1 || n > store.MaxTopicID || !store.ActiveTopic(int16(n)) { // retired topics are gone
 			writeErr(w, http.StatusBadRequest, "bad_topic", "unknown topic")
 			return
 		}

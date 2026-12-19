@@ -28,6 +28,16 @@ class BackTrap {
   /// Whether Back currently leaves the mode.
   bool get armed => _onBack != null;
 
+  bool _passThrough = false;
+
+  /// Called from the `onBack` callback when the mode is already gone (closed in the
+  /// app a moment ago, its entry not yet dropped): the Back that landed on the
+  /// stale entry was meant for what is underneath, so the trap goes back once
+  /// more for it and stops listening. Without this, "Leave" in a confirm sheet
+  /// that then navigates back would be swallowed by the sheet's entry (QA round 6
+  /// Android N2).
+  void passThrough() => _passThrough = true;
+
   void arm(VoidCallback onBack) {
     final h = _history;
     if (h == null) return;
@@ -108,6 +118,12 @@ class BackTrap {
     if (cb == null) return false;
     _onBack = null;
     cb();
+    if (_passThrough) {
+      _passThrough = false;
+      final h = _history;
+      dispose();
+      h?.back();
+    }
     return true;
   }
 }

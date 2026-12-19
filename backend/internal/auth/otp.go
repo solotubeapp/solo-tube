@@ -128,10 +128,8 @@ func (o *OTP) Request(ctx context.Context, email, ip string) error {
 			return ErrRateLimited
 		}
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-	if err != nil {
-		return err
-	}
+	// crypto/rand.Reader never fails (Go 1.24+ aborts the process instead), so neither can rand.Int.
+	n, _ := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	code := fmt.Sprintf("%06d", n.Int64())
 	if err := o.Store.SaveOTP(ctx, email, o.hash(email, code), time.Now().Add(otpTTL)); err != nil {
 		return err

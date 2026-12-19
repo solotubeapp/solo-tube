@@ -2,12 +2,14 @@ package db
 
 import (
 	"context"
+	"errors"
 	neturl "net/url"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -241,4 +243,186 @@ func TestWave3MigrationsUpDownUp(t *testing.T) {
 		def != "CREATE INDEX user_devices_premium_idx ON public.user_devices USING btree (user_id) WHERE (premium_at IS NOT NULL)" {
 		t.Fatalf("invalid index not rebuilt: %q %v", def, err)
 	}
+}
+
+// 00016 retires topic 7 (TV Shows): channels and suggestions move to fun (10), videos
+// tagged only tv move to their channel's topic (or fun), mixed videos drop tv and are
+// renormalised, learners lose it; a trigger keeps new rows off retired topics; Down
+// un-retires it and drops the guard; Up runs again.
+func TestRetireTVTopicMigration(t *testing.T) {
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	url := scratchDatabase(t, base)
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	sqldb := stdlib.OpenDBFromPool(pool)
+	defer sqldb.Close()
+	goose.SetBaseFS(migrations.FS)
+	goose.SetLogger(goose.NopLogger())
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.UpToContext(ctx, sqldb, ".", 15); err != nil {
+		t.Fatalf("up to 15: %v", err)
+	}
+	exec := func(sql string, args ...any) error {
+		_, err := pool.Exec(ctx, sql, args...)
+		return err
+	}
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if err := exec(sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	// Channels: default tv, default science, no default.
+	mustExec(`INSERT INTO channels (id, title, default_topic_id) VALUES
+		('UCtv', 'TV', 7), ('UCsci', 'Science', 3), ('UCnone', 'None', NULL)`)
+	mustExec(`INSERT INTO videos (id, channel_id, title, published_at, duration_sec, status) VALUES
+		('only_tv_tv', 'UCtv', 'a', now(), 300, 'ready'),
+		('only_tv_sc', 'UCsci', 'b', now(), 300, 'ready'),
+		('only_tv_no', 'UCnone', 'c', now(), 300, 'ready'),
+		('mixed', 'UCsci', 'd', now(), 300, 'ready'),
+		('mixed_two', 'UCnone', 'e', now(), 300, 'ready'),
+		('no_tv', 'UCtv', 'f', now(), 300, 'ready')`)
+	mustExec(`INSERT INTO video_topics (video_id, topic_id, weight) VALUES
+		('only_tv_tv', 7, 1), ('only_tv_sc', 7, 1), ('only_tv_no', 7, 1),
+		('mixed', 7, 0.5), ('mixed', 2, 0.3), ('mixed', 3, 0.2),
+		('mixed_two', 7, 0.6), ('mixed_two', 10, 0.4),
+		('no_tv', 1, 0.7), ('no_tv', 9, 0.3)`)
+	mustExec(`INSERT INTO users (id, firebase_uid) VALUES
+		('00000000-0000-0000-0000-000000000001', 'u1'), ('00000000-0000-0000-0000-000000000002', 'u2')`)
+	mustExec(`INSERT INTO user_topics (user_id, topic_id) VALUES
+		('00000000-0000-0000-0000-000000000001', 7), ('00000000-0000-0000-0000-000000000001', 2),
+		('00000000-0000-0000-0000-000000000001', 3), ('00000000-0000-0000-0000-000000000002', 1)`)
+	mustExec(`INSERT INTO channel_suggestions (ref, input, topic_id) VALUES ('@tvsug', '@tvsug', 7), ('@biz', '@biz', 1)`)
+
+	if err := goose.UpToContext(ctx, sqldb, ".", 16); err != nil {
+		t.Fatalf("up to 16: %v", err)
+	}
+	topicsOf := func(vid string) map[int16]float64 {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT topic_id, weight FROM video_topics WHERE video_id = $1`, vid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		m := map[int16]float64{}
+		for rows.Next() {
+			var id int16
+			var w float32
+			if err := rows.Scan(&id, &w); err != nil {
+				t.Fatal(err)
+			}
+			m[id] = float64(w)
+		}
+		return m
+	}
+	near := func(a, b float64) bool { return a-b < 1e-6 && b-a < 1e-6 }
+	want := map[string]map[int16]float64{
+		"only_tv_tv": {10: 1}, // channel default was tv, now fun
+		"only_tv_sc": {3: 1},  // channel default
+		"only_tv_no": {10: 1}, // no channel default
+		"mixed":      {2: 0.6, 3: 0.4},
+		"mixed_two":  {10: 1},
+		"no_tv":      {1: 0.7, 9: 0.3},
+	}
+	for vid, w := range want {
+		got := topicsOf(vid)
+		if len(got) != len(w) {
+			t.Fatalf("%s topics = %v, want %v", vid, got, w)
+		}
+		for id, x := range w {
+			if !near(got[id], x) {
+				t.Fatalf("%s topics = %v, want %v", vid, got, w)
+			}
+		}
+	}
+	count := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	for q, n := range map[string]int{
+		`SELECT count(*) FROM topics WHERE id = 7 AND slug = 'tv' AND retired_at IS NOT NULL`:                      1,
+		`SELECT count(*) FROM topics WHERE retired_at IS NULL`:                                                     9,
+		`SELECT count(*) FROM video_topics WHERE topic_id = 7`:                                                     0,
+		`SELECT count(*) FROM user_topics WHERE topic_id = 7`:                                                      0,
+		`SELECT count(*) FROM user_topics WHERE user_id = '00000000-0000-0000-0000-000000000001'`:                  2,
+		`SELECT count(*) FROM user_topics WHERE user_id = '00000000-0000-0000-0000-000000000002'`:                  1,
+		`SELECT count(*) FROM channels WHERE id = 'UCtv' AND default_topic_id = 10`:                                1,
+		`SELECT count(*) FROM channels WHERE id = 'UCsci' AND default_topic_id = 3`:                                1,
+		`SELECT count(*) FROM channels WHERE id = 'UCnone' AND default_topic_id IS NULL`:                           1,
+		`SELECT count(*) FROM channel_suggestions WHERE (ref, topic_id) IN (('@tvsug', 10), ('@biz', 1))`:          2,
+		`SELECT count(*) FROM (SELECT video_id FROM video_topics GROUP BY 1 HAVING abs(sum(weight) - 1) > 1e-5) s`: 0,
+	} {
+		if got := count(q); got != n {
+			t.Fatalf("%s = %d, want %d", q, got, n)
+		}
+	}
+
+	// The guard: no new row may point at a retired topic.
+	guarded := func(when string) {
+		t.Helper()
+		for _, q := range []string{
+			`INSERT INTO video_topics (video_id, topic_id, weight) VALUES ('no_tv', 7, 0.1)`,
+			`UPDATE video_topics SET topic_id = 7 WHERE video_id = 'only_tv_sc'`,
+			`INSERT INTO user_topics (user_id, topic_id) VALUES ('00000000-0000-0000-0000-000000000002', 7)`,
+			`UPDATE user_topics SET topic_id = 7 WHERE user_id = '00000000-0000-0000-0000-000000000002'`,
+			`INSERT INTO channels (id, title, default_topic_id) VALUES ('UCnew', 'New', 7)`,
+			`UPDATE channels SET default_topic_id = 7 WHERE id = 'UCsci'`,
+			`INSERT INTO channel_suggestions (ref, input, topic_id) VALUES ('@new', '@new', 7)`,
+			`UPDATE channel_suggestions SET topic_id = 7 WHERE ref = '@biz'`,
+		} {
+			err := exec(q)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23514" || !strings.Contains(pgErr.Message, "topic 7 is retired") {
+				t.Fatalf("%s: %s accepted or wrong error: %v", when, q, err)
+			}
+		}
+		// Active topics and NULLs still go through.
+		mustExec(`INSERT INTO channels (id, title, default_topic_id) VALUES ('UCok', 'OK', 8), ('UCnull', 'Null', NULL)`)
+		mustExec(`UPDATE channels SET default_topic_id = 9 WHERE id = 'UCok'`)
+		mustExec(`INSERT INTO user_topics (user_id, topic_id) VALUES ('00000000-0000-0000-0000-000000000002', 8)`)
+		mustExec(`DELETE FROM channels WHERE id IN ('UCok', 'UCnull')`)
+		mustExec(`DELETE FROM user_topics WHERE topic_id = 8`)
+	}
+	guarded("first up")
+
+	// Rows already on a topic that is retired later are left alone when other columns change.
+	mustExec(`UPDATE topics SET retired_at = now() WHERE id = 9`)
+	mustExec(`UPDATE video_topics SET weight = 0.3 WHERE video_id = 'no_tv' AND topic_id = 9`)
+	mustExec(`UPDATE channels SET title = 'Renamed' WHERE id = 'UCsci'`)
+	mustExec(`UPDATE topics SET retired_at = NULL WHERE id = 9`)
+
+	if err := goose.DownToContext(ctx, sqldb, ".", 15); err != nil {
+		t.Fatalf("down to 15: %v", err)
+	}
+	if n := count(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'topics' AND column_name = 'retired_at'`); n != 0 {
+		t.Fatal("topics.retired_at left after Down")
+	}
+	if n := count(`SELECT count(*) FROM pg_proc WHERE proname = 'topic_not_retired'`); n != 0 {
+		t.Fatal("guard function left after Down")
+	}
+	if n := count(`SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%topic_active'`); n != 0 {
+		t.Fatalf("%d guard triggers left after Down", n)
+	}
+	mustExec(`INSERT INTO user_topics (user_id, topic_id) VALUES ('00000000-0000-0000-0000-000000000002', 7)`)
+
+	if err := goose.UpContext(ctx, sqldb, "."); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	if n := count(`SELECT count(*) FROM user_topics WHERE topic_id = 7`); n != 0 {
+		t.Fatal("second up left learners on tv")
+	}
+	guarded("second up")
 }

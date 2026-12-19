@@ -6,10 +6,11 @@
         "appIDs": ["<APPLE_TEAM_ID>.com.solotube.soloTube"],
         "components": [
           {"/": "/i/*"}, {"/": "/s/*"}, {"/": "/invite"}, {"/": "/watch/*"},
-          {"/": "/clip/*"}, {"/": "/clips"}, {"/": "/channel/*"}, {"/": "/streak"}
+          {"/": "/clip/*"}, {"/": "/clips"}, {"/": "/channel/*"}, {"/": "/streak"},
+          {"/": "/search"}, {"/": "/home"}
         ],
         "appID": "<APPLE_TEAM_ID>.com.solotube.soloTube",
-        "paths": ["/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak"]
+        "paths": ["/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak", "/search", "/home"]
       }
     ]
   }

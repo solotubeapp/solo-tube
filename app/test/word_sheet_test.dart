@@ -12,6 +12,7 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/premium.dart';
 
 import 'support/fake_audio.dart';
+import 'support/small_targets.dart';
 import 'support/touch_area.dart';
 
 class _Repo implements SoloRepository {
@@ -85,6 +86,13 @@ void main() {
     );
     await t.pumpAndSettle();
   }
+
+  testWidgets('every control has a full-size touch target, Share and Close too (QA round 5)', (t) async {
+    final semantics = t.ensureSemantics();
+    await pumpSheet(t, _commute);
+    expect(smallTargets(t), isEmpty);
+    semantics.dispose();
+  }, variant: phones);
 
   testWidgets('pronunciation row: tip with bold stress, preloads US, plays per voice', (t) async {
     await pumpSheet(t, _commute);

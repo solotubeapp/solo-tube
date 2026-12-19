@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,11 +17,11 @@ import (
 // AI explain pre-generation (wave 2).
 
 func logf(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05")+" "+format+"\n", args...)
+	fmt.Fprintf(stderr, time.Now().Format("15:04:05")+" "+format+"\n", args...)
 }
 
 func printStats(label string, st explain.BatchStats) {
-	fmt.Printf("%s: %d explainable lines, %d already done, %d generated, %d failed; tokens in %d, out %d, thinking %d\n",
+	fmt.Fprintf(stdout, "%s: %d explainable lines, %d already done, %d generated, %d failed; tokens in %d, out %d, thinking %d\n",
 		label, st.Lines, st.Cached, st.Generated, st.Failed, st.Usage.Prompt, st.Usage.Output, st.Usage.Thoughts)
 }
 
@@ -37,16 +36,18 @@ func quotaStop(err error) error {
 // videos. Lines that already have a current answer are skipped, so it can be stopped
 // (Ctrl-C) and run again.
 func explainBatch(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("explain-batch", flag.ExitOnError)
+	fs := newFlagSet("explain-batch")
 	video := fs.String("video", "", "video id")
 	all := fs.Bool("all", false, "every ready video")
 	lang := fs.String("lang", "vi", "learner language")
 	batch := fs.Int("batch", 6, "lines per LLM call")
 	conc := fs.Int("concurrency", 4, "LLM calls in flight")
 	force := fs.Bool("force", false, "regenerate lines that already have an answer")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	if (*video == "") == !*all {
-		usage()
+		return errUsage
 	}
 	if d.Cfg.GeminiAPIKey == "" {
 		return errors.New("GEMINI_API_KEY is not set")
@@ -104,7 +105,7 @@ func exportExplain(ctx context.Context, d *app.Deps, videoID, lang, dir string) 
 // subtitle files (data/subs/<id>.<lang>.json), with the same prompt and LLM code as
 // the server, and no database. Resumable: existing answers in -out are kept.
 func explainStatic(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("explain-static", flag.ExitOnError)
+	fs := newFlagSet("explain-static")
 	subs := fs.String("subs", "", "snapshot subtitles directory (data/subs)")
 	out := fs.String("out", "", "output directory (data/explain)")
 	catalog := fs.String("catalog", "", "snapshot catalog.json for video titles (default: <subs>/../catalog.json)")
@@ -113,9 +114,11 @@ func explainStatic(ctx context.Context, args []string) error {
 	batch := fs.Int("batch", 6, "lines per LLM call")
 	conc := fs.Int("concurrency", 4, "LLM calls in flight")
 	force := fs.Bool("force", false, "regenerate lines that already have an answer")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	if *subs == "" || *out == "" {
-		usage()
+		return errUsage
 	}
 	key := os.Getenv("GEMINI_API_KEY")
 	if key == "" {

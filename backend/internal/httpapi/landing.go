@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -30,7 +31,13 @@ import (
 //go:embed landing.html
 var landingHTML string
 
-var landingTmpl = template.Must(template.New("landing").Parse(landingHTML))
+// templateExecutor is what renderLanding needs of a template.
+type templateExecutor interface {
+	Execute(w io.Writer, data any) error
+}
+
+// landingTmpl renders landing pages (a variable so a test can make rendering fail).
+var landingTmpl templateExecutor = template.Must(template.New("landing").Parse(landingHTML))
 
 // logoSVG is the app icon (never recoloured), inlined so the page needs no request for it.
 const logoSVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A2A2A"/><stop offset="1" stop-color="#0E0E0E"/></linearGradient><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5CEB93"/><stop offset="1" stop-color="#11963F"/></linearGradient><radialGradient id="r" cx="0.5" cy="0.45" r="0.5"><stop offset="0" stop-color="#21CA59" stop-opacity="0.22"/><stop offset="1" stop-color="#21CA59" stop-opacity="0"/></radialGradient></defs><rect width="100" height="100" rx="22.5" fill="url(#bg)"/><rect width="100" height="100" rx="22.5" fill="url(#r)"/><rect x="0.6" y="0.6" width="98.8" height="98.8" rx="22" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.2"/><circle cx="50" cy="50" r="27" fill="none" stroke="url(#g)" stroke-width="7.5"/><rect x="36" y="42.5" width="28" height="6.5" rx="3.25" fill="#FAFAFA"/><rect x="36" y="52.5" width="18" height="6.5" rx="3.25" fill="#F2D06B"/><path d="M30 33 A27 27 0 0 1 44 24" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round"/></svg>`
@@ -195,8 +202,10 @@ func firstName(name string) string {
 
 // ---------------------------------------------------------------- universal links / app links
 
-// appLinkPaths are the paths the apps open (everything a share or invite link uses).
-var appLinkPaths = []string{"/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak"}
+// appLinkPaths are the paths the apps open (everything a share or invite link uses,
+// the long-link fallbacks of word and streak cards included: /search, /home). Same
+// list as the Android intent filter and deploy/links/apple-app-site-association.
+var appLinkPaths = []string{"/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak", "/search", "/home"}
 
 // appleAppSiteAssociation serves /.well-known/apple-app-site-association (404 until
 // APPLE_TEAM_ID is set).

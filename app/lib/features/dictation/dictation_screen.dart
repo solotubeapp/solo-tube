@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/entitlements.dart';
 import '../../core/events.dart';
+import '../../core/platform/back_trap.dart';
+import '../../core/platform/browser_history.dart';
 import '../../core/pos.dart';
 import '../../core/providers.dart';
 import '../../core/words.dart';
@@ -23,6 +27,7 @@ import 'dictation_items.dart';
 import 'limit_sheet.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/nav.dart';
+import '../../widgets/tap_target.dart';
 
 /// Opens dictation (all sentences, or one video's), or the "come back tomorrow"
 /// sheet over the current screen when today's Free sentences are used up. Entry
@@ -93,11 +98,14 @@ Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef
 
 /// Dictation: listen to a sentence from a video, type it, see what was right.
 class DictationScreen extends ConsumerStatefulWidget {
-  const DictationScreen({super.key, this.videoId});
+  const DictationScreen({super.key, this.videoId, this.history});
 
   /// Only sentences from this video (opened from a video); null = saved words and
   /// recently watched videos.
   final String? videoId;
+
+  /// The browser's history (tests pass a fake); the platform's by default.
+  final BrowserHistory? history;
 
   @override
   ConsumerState<DictationScreen> createState() => _DictationScreenState();
@@ -108,6 +116,11 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
+  final _cardKey = GlobalKey(debugLabel: 'dictation-card');
+
+  /// The answer field moves between the layouts too: built again, it lost focus and
+  /// the keyboard closed on each turn of the phone (QA round 7 Android L1).
+  final _fieldKey = GlobalKey(debugLabel: 'dictation-field');
   int _index = 0;
   String? _preparedKey;
   DictationResult? _result;
@@ -128,11 +141,59 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   bool _hasText = false;
   void _onInput() {
     final has = _input.text.trim().isNotEmpty;
-    if (has != _hasText) setState(() => _hasText = has);
+    if (has == _hasText) return;
+    setState(() => _hasText = has);
+    _syncBackTrap();
+  }
+
+  /// Web: the browser's Back asks before dropping a typed answer, like the close
+  /// button and the system Back (PopScope, which go_router doesn't consult for the
+  /// browser's history) do (QA round 5 Android M4, round 4 #13).
+  late final BackTrap _backTrap = BackTrap(widget.history);
+
+  void _syncBackTrap() {
+    if (_unchecked && !_backTrap.armed) {
+      _backTrap.arm(() => unawaited(_leave()));
+    } else if (!_unchecked && _backTrap.armed) {
+      _backTrap.release();
+    }
+  }
+
+  Orientation? _orientation;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Turning the phone moves the answer field to the other layout. On the web the
+    // browser's text field is made again there and the keyboard closes (QA round 8
+    // Android M2): if it was being typed in, it is focused again once the new
+    // layout is on screen.
+    final o = MediaQuery.orientationOf(context);
+    final was = _orientation;
+    _orientation = o;
+    if (was == null || was == o || !_focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => refocusAfterTurn());
+  }
+
+  /// See [didChangeDependencies].
+  @visibleForTesting
+  void refocusAfterTurn() {
+    if (!mounted || _result != null || _fieldKey.currentContext == null) return;
+    if (_focus.hasFocus) {
+      if (!kIsWeb) return; // natively the moved field keeps its focus and keyboard
+      // Flutter still has the focus; the browser's field may not: hand it over again.
+      _focus.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _fieldKey.currentContext != null) _focus.requestFocus();
+      });
+    } else {
+      _focus.requestFocus();
+    }
   }
 
   @override
   void dispose() {
+    _backTrap.dispose();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -140,7 +201,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     super.dispose();
   }
 
-  void _close() => popOrGo(context, '/words');
+  void _close() {
+    _backTrap.release(); // its extra entry goes first, then the page
+    popOrGo(context, '/words', history: widget.history);
+  }
 
   /// A typed answer that hasn't been checked yet would be lost by leaving.
   bool get _unchecked => _hasText && _result == null;
@@ -156,7 +220,11 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         confirmLabel: 'Leave',
         confirmKey: const ValueKey('dictation-leave'),
       );
-      if (!ok || !mounted) return;
+      if (!mounted) return;
+      if (!ok) {
+        _syncBackTrap(); // a browser Back used up the trap: the next one asks again
+        return;
+      }
     }
     _close();
   }
@@ -187,6 +255,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
       _result = r;
       _missed = missed;
     });
+    _syncBackTrap();
     // Bring the feedback into view, and the missed-word card once it has loaded,
     // so nothing stays hidden under the pinned Next button.
     _revealResult();
@@ -315,8 +384,12 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
                   Expanded(
                     child: quota.counterText == null
                         ? const SizedBox.shrink()
-                        : GestureDetector(
+                        // The whole height of the row answers the tap (QA round 5: 16 px).
+                        : TapTarget(
                             onTap: () => showDictationLimit(context, ref),
+                            label: quota.counterText,
+                            width: false,
+                            alignment: Alignment.centerRight,
                             child: Text(
                               quota.counterText!,
                               key: const ValueKey('dictation-counter'),
@@ -373,50 +446,100 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   Widget _session(List<DictationItem> items, DictationItem item) {
     final p = context.pal;
     final r = _result;
-    return Column(
+    // A tablet: the exercise in the middle of the page, Check right under it (QA
+    // round 5 iPad L2: pinned to the bottom it was 600 px away from the answer).
+    final tablet = FrameInfo.of(context).tablet;
+    final size = MediaQuery.sizeOf(context);
+    // The card keeps its place in the tree's eyes when the layout changes (a
+    // rotation): the hidden player in it is moved, not loaded again.
+    final card = _AudioCard(key: _cardKey, audio: _audio, item: item, hint: _hint && r == null, onHint: () => setState(() => _hint = !_hint));
+    final intro = Text('Listen to the sentence and type what you hear.', style: TextStyle(fontSize: 15, height: 1.5, color: p.muted));
+    final answer = <Widget>[
+      Text(
+        'Your answer',
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2),
+      ),
+      const SizedBox(height: 8),
+      r == null ? _answerField(item, short: size.height < 480) : _ResultView(result: r),
+      if (r != null) ...[
+        const SizedBox(height: 16),
+        _Feedback(result: r, translation: item.tr, missed: _missed),
+        _MissedWordCard(missed: _missed, item: item),
+      ],
+    ];
+    final button = r == null
+        ? PrimaryButton(label: 'Check', height: 54, onPressed: _hasText ? () => _check(item) : null)
+        : PrimaryButton(label: 'Next sentence', height: 54, onPressed: () => _next(items));
+    if (!tablet && size.width > size.height) {
+      // A phone held sideways (QA round 6 Android N3): the sentence card on the left,
+      // the answer and its button on the right, the button right under the answer
+      // (not pinned under a keyboard that leaves ~160 px), so the field is in view
+      // when typing.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [intro, const SizedBox(height: 12), card]),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              key: const ValueKey('dictation-answer-side'),
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(8, 12, 16, 16),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [...answer, const SizedBox(height: 12), button],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    final column = Column(
+      mainAxisSize: tablet ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
+        Flexible(
+          fit: tablet ? FlexFit.loose : FlexFit.tight,
           child: SingleChildScrollView(
             controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Listen to the sentence and type what you hear.', style: TextStyle(fontSize: 15, height: 1.5, color: p.muted)),
-                const SizedBox(height: 16),
-                _AudioCard(audio: _audio, item: item, hint: _hint && r == null, onHint: () => setState(() => _hint = !_hint)),
-                const SizedBox(height: 16),
-                Text(
-                  'Your answer',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2),
-                ),
-                const SizedBox(height: 8),
-                r == null ? _answerField(item) : _ResultView(result: r),
-                if (r != null) ...[
-                  const SizedBox(height: 16),
-                  _Feedback(result: r, translation: item.tr, missed: _missed),
-                  _MissedWordCard(missed: _missed, item: item),
-                ],
-              ],
+              children: [intro, const SizedBox(height: 16), card, const SizedBox(height: 16), ...answer],
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: r == null
-              ? PrimaryButton(label: 'Check', height: 54, onPressed: _hasText ? () => _check(item) : null)
-              : PrimaryButton(label: 'Next sentence', height: 54, onPressed: () => _next(items)),
-        ),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: button),
       ],
+    );
+    if (!tablet) return column;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: dictationMaxWidth),
+        child: column,
+      ),
     );
   }
 
-  Widget _answerField(DictationItem item) {
+  /// [short]: a short window (a phone held sideways) gets a two-line field.
+  Widget _answerField(DictationItem item, {bool short = false}) {
     final p = context.pal;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 92),
+    // The same field in both layouts (only the box around it changes height): a
+    // field whose settings change is made again by the web engine, which drops
+    // the focus. A tap anywhere in the box types in it.
+    return GestureDetector(
+      key: _fieldKey,
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      onTap: _focus.requestFocus,
+      child: Container(
+      constraints: BoxConstraints(minHeight: short ? 64 : 92),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
         color: p.surface,
@@ -427,7 +550,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         key: const ValueKey('dictation-input'),
         controller: _input,
         focusNode: _focus,
-        minLines: 3,
+        minLines: 2,
         maxLines: 6,
         autocorrect: false,
         enableSuggestions: false,
@@ -444,12 +567,16 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
           hintStyle: TextStyle(fontSize: 17, color: p.muted),
         ),
       ),
+      ),
     );
   }
 }
 
+/// The widest the exercise gets on a tablet.
+const dictationMaxWidth = 640.0;
+
 class _AudioCard extends StatelessWidget {
-  const _AudioCard({required this.audio, required this.item, required this.hint, required this.onHint});
+  const _AudioCard({super.key, required this.audio, required this.item, required this.hint, required this.onHint});
   final SegmentAudio audio;
   final DictationItem item;
   final bool hint;
@@ -509,11 +636,13 @@ class _AudioCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    // The chips' touch targets reach 7 px above and below them (the gaps
+                    // around them make up for it).
+                    const SizedBox(height: 9),
                     Wrap(
                       alignment: WrapAlignment.center,
                       spacing: 8,
-                      runSpacing: 8,
+                      runSpacing: 0,
                       children: [
                         _Chip(label: '0.75x', bold: true, selected: audio.slow, semantics: 'Slow speed', onTap: () => audio.setSlow(!audio.slow)),
                         _Chip(
@@ -529,14 +658,14 @@ class _AudioCard extends StatelessWidget {
                       ],
                     ),
                     if (hint) ...[
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 7),
                       Text(
                         dictationHint(item.en),
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 16, height: 1.5, letterSpacing: 1.2, color: p.text2, fontWeight: FontWeight.w600),
                       ),
                     ],
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 9),
                     Text(
                       audio.failed ? 'This video can’t be played here. Try the next sentence.' : (item.videoTitle.isEmpty ? '' : 'From “${item.videoTitle}”'),
                       textAlign: TextAlign.center,
@@ -567,31 +696,37 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final fg = selected ? context.pal.accent : p.text;
+    // 34 px to look at, a full-size touch target (QA round 5).
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       label: semantics,
-      child: Material(
-        color: p.raised,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: selected ? p.text : Colors.transparent),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Container(
-            height: 34,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 6)],
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: fg),
-                ),
-              ],
+      child: TapTarget(
+        onTap: onTap,
+        width: false,
+        child: Material(
+          color: p.raised,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: selected ? p.text : Colors.transparent),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 6)],
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: fg),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -600,16 +735,17 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Wrong words red (struck through); the right words green, missing ones underlined.
+/// Mistakes are red: struck through in the answer, bold in the sentence. Green means
+/// right everywhere else in the app ("Got it", "Saved"), so it never marks a miss
+/// (QA round 5: missed words were green).
 Color _red(BuildContext context) => context.pal.danger;
-Color _green(BuildContext context) => context.pal.accent;
 
 /// The checked answer as two lines (review #28: one interleaved line was hard to
 /// read): what the learner wrote, wrong and extra words struck through in red; then
-/// the sentence, the words they missed or got wrong in green (missing ones
+/// the sentence, the words they missed or got wrong in bold red (missing ones
 /// underlined). A perfect answer is just the sentence.
 ///
-/// A small spelling slip counts as right, so it isn't green like a miss: it gets a
+/// A small spelling slip counts as right, so it isn't red like a miss: it gets a
 /// wavy gold underline on both lines, and a key under the result says which is
 /// which (QA round 4 #19: "option" for "options" and a left-out "the" looked the
 /// same next to "6 of 7 right").
@@ -621,7 +757,7 @@ class _ResultView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final red = TextStyle(color: _red(context), decoration: TextDecoration.lineThrough, decorationColor: _red(context));
-    final green = TextStyle(color: _green(context), fontWeight: FontWeight.w700);
+    final miss = TextStyle(color: _red(context), fontWeight: FontWeight.w700);
     const slip = TextStyle(decoration: TextDecoration.underline, decorationStyle: TextDecorationStyle.wavy, decorationColor: StColors.gold);
     final hasSlip = result.tokens.any((t) => t.mark == WordMark.typo);
     final hasMiss = result.tokens.any((t) => t.mark == WordMark.wrong || t.mark == WordMark.missing);
@@ -645,10 +781,10 @@ class _ResultView extends StatelessWidget {
             WordMark.correct => (t.text, null),
             WordMark.missing => (
               t.text,
-              green.copyWith(decoration: TextDecoration.underline, decorationColor: _green(context), decorationStyle: TextDecorationStyle.dotted),
+              miss.copyWith(decoration: TextDecoration.underline, decorationColor: _red(context), decorationStyle: TextDecorationStyle.dotted),
             ),
             WordMark.typo => (t.text, slip),
-            _ => (t.text, green),
+            _ => (t.text, miss),
           },
     ]);
     Widget label(String text) => Padding(
@@ -674,11 +810,17 @@ class _ResultView extends StatelessWidget {
         children: [
           if (!result.perfect) ...[
             label('YOU WROTE'),
-            Text.rich(TextSpan(style: style, children: wrote), key: const ValueKey('dictation-wrote')),
+            Text.rich(
+              TextSpan(style: style, children: wrote),
+              key: const ValueKey('dictation-wrote'),
+            ),
             const SizedBox(height: 12),
             label('THE SENTENCE'),
           ],
-          Text.rich(TextSpan(style: style, children: sentence), key: const ValueKey('dictation-sentence')),
+          Text.rich(
+            TextSpan(style: style, children: sentence),
+            key: const ValueKey('dictation-sentence'),
+          ),
           if (hasSlip) ...[
             const SizedBox(height: 10),
             Text.rich(
@@ -686,10 +828,7 @@ class _ResultView extends StatelessWidget {
               TextSpan(
                 style: TextStyle(fontSize: 12, height: 1.4, color: p.muted),
                 children: [
-                  if (hasMiss) ...[
-                    TextSpan(text: 'Green', style: green),
-                    const TextSpan(text: ': missed or wrong. '),
-                  ],
+                  if (hasMiss) ...[TextSpan(text: 'Red', style: miss), const TextSpan(text: ': missed or wrong. ')],
                   const TextSpan(text: 'Wavy', style: slip),
                   const TextSpan(text: ': small spelling slip, counted right.'),
                 ],
@@ -726,7 +865,7 @@ class _Feedback extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(good ? Icons.check_rounded : Icons.hearing_rounded, size: 18, color: good ? _green(context) : p.muted),
+            child: Icon(good ? Icons.check_rounded : Icons.hearing_rounded, size: 18, color: good ? p.accent : p.muted),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -837,26 +976,27 @@ class _MissedWordCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                SizedBox(
-                  height: 32,
-                  child: FilledButton(
-                    onPressed: () async {
-                      HapticFeedback.mediumImpact();
-                      await ref
-                          .read(savedWordsProvider.notifier)
-                          .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
-                      ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
-                      if (!saved && context.mounted) await showGuestPrompt(context, ref);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: saved ? p.raised : p.primaryFill,
-                      foregroundColor: saved ? context.pal.accent : p.primaryInk,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: const StadiumBorder(),
-                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-                    ),
-                    child: Text(saved ? 'Saved' : 'Save word'),
+                // A 32 px pill to look at, 48 px to touch (QA round 7 Android L4: 90x32).
+                FilledButton(
+                  key: const ValueKey('dictation-save-word'),
+                  onPressed: () async {
+                    HapticFeedback.mediumImpact();
+                    await ref
+                        .read(savedWordsProvider.notifier)
+                        .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
+                    ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
+                    if (!saved && context.mounted) await showGuestPrompt(context, ref);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: saved ? p.raised : p.primaryFill,
+                    foregroundColor: saved ? context.pal.accent : p.primaryInk,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
                   ),
+                  child: Text(saved ? 'Saved' : 'Save word'),
                 ),
               ],
             ),

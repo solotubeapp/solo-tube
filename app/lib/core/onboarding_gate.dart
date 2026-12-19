@@ -2,10 +2,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const _public = ['/welcome', '/onboarding', '/signin'];
 
+/// The first screen of the first run: the native language picker. Welcome and the
+/// rest of onboarding then speak that language ([OnboardingStrings]).
+const languagePickerPath = '/onboarding/language';
+
 /// Keeps learners who have not finished onboarding on the public screens, and
 /// onboarded learners out of onboarding. A link opened before onboarding (a shared
 /// /words or /watch/... link) is kept, and the end of onboarding opens it
 /// ([takePending]) instead of Home.
+///
+/// The first run starts on the language picker; once a language is chosen it
+/// starts on Welcome, and Welcome and the steps after it are only open then (they
+/// are written in that language).
 class OnboardingGate {
   String? _pending;
 
@@ -13,15 +21,16 @@ class OnboardingGate {
   String? get pending => _pending;
 
   /// Where to send [location] ([uri] is the full link, with its query), or null to
-  /// stay.
-  String? redirect({required String location, required String uri, required bool onboarded}) {
+  /// stay. [languageChosen]: the learner has picked their native language.
+  String? redirect({required String location, required String uri, required bool onboarded, required bool languageChosen}) {
     if (!onboarded) {
-      if (_public.any(location.startsWith)) return null;
+      if (location == languagePickerPath || location.startsWith('/signin')) return null;
+      if (_public.any(location.startsWith)) return languageChosen ? null : languagePickerPath;
       if (location != '/home' && location != '/') {
         _pending = uri;
         _returnAt = null;
       }
-      return '/welcome';
+      return languageChosen ? '/welcome' : languagePickerPath;
     }
     if (location == '/welcome' || location.startsWith('/onboarding')) return '/home';
     return null;

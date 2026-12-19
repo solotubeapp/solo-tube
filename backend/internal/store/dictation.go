@@ -63,7 +63,7 @@ func readDictationTZ(ctx context.Context, q querier, user uuid.UUID) (dictationT
 // offset, or deviceOffset as RecordDictation would adopt it) and how many sentences
 // they finished on it. It changes nothing.
 func (s *Store) DictationToday(ctx context.Context, user uuid.UUID, now time.Time, deviceOffset int) (day time.Time, used int, err error) {
-	tz, err := readDictationTZ(ctx, s.Pool, user)
+	tz, err := readDictationTZ(ctx, s.db, user)
 	if err != nil {
 		return time.Time{}, 0, err
 	}
@@ -140,14 +140,14 @@ func (s *Store) RecordDictation(ctx context.Context, user uuid.UUID, now time.Ti
 // DictationUsed returns how many sentences the user finished on day.
 func (s *Store) DictationUsed(ctx context.Context, user uuid.UUID, day time.Time) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM dictation_log WHERE user_id = $1 AND day = $2`, user, day).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM dictation_log WHERE user_id = $1 AND day = $2`, user, day).Scan(&n)
 	return n, err
 }
 
 // RecentlyWatched lists the user's most recently watched ready videos (dictation
 // sentences come from them).
 func (s *Store) RecentlyWatched(ctx context.Context, user uuid.UUID, limit int) ([]VideoCard, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`
 		FROM watch_progress wp
 		JOIN videos v ON v.id = wp.video_id AND v.status = 'ready'

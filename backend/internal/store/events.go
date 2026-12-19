@@ -49,7 +49,7 @@ func (s *Store) InsertEvents(ctx context.Context, evs []Event) (int64, error) {
 		rows[i] = []any{e.EventID, e.UserID, anon, e.SessionID, e.EventType, e.VideoID, e.ChannelID, e.RequestID,
 			e.Rank, e.Surface, e.PositionSec, e.ClientTS, now, e.Platform, e.AppVersion, props}
 	}
-	return s.Pool.CopyFrom(ctx, pgx.Identifier{"events"},
+	return s.db.CopyFrom(ctx, pgx.Identifier{"events"},
 		[]string{"event_id", "user_id", "anon_id", "session_id", "event_type", "video_id", "channel_id", "request_id",
 			"rank", "surface", "position_sec", "client_ts", "server_ts", "platform", "app_version", "props"},
 		pgx.CopyFromRows(rows))
@@ -72,7 +72,7 @@ func (s *Store) EnsureMonthlyPartitions(ctx context.Context, parent string, mont
 	if parent != EventsTable && parent != RecRequestsTable {
 		return fmt.Errorf("not a monthly partitioned table: %q", parent)
 	}
-	_, err := s.Pool.Exec(ctx, `SELECT ensure_monthly_partitions($1, $2)`, parent, monthsAhead)
+	_, err := s.db.Exec(ctx, `SELECT ensure_monthly_partitions($1, $2)`, parent, monthsAhead)
 	return err
 }
 
@@ -85,7 +85,7 @@ func (s *Store) DropPartitionsBefore(ctx context.Context, parent string, cutoff 
 	if parent != EventsTable && parent != RecRequestsTable {
 		return nil, fmt.Errorf("not a monthly partitioned table: %q", parent)
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT name FROM (
 			SELECT c.relname AS name,
 			       (regexp_match(pg_get_expr(c.relpartbound, c.oid), 'TO \(''([^'']+)''\)'))[1]::timestamptz AS upper

@@ -114,30 +114,55 @@ List<VocabWord> vocabForLevel(List<VocabWord> words, double level) => [
     if (!(w.tier == 2 && level >= vocabCommonFromLevel)) w,
 ];
 
-/// First meaning of a gloss ("ngân sách; dự toán" -> "ngân sách"), chip-sized.
-/// The meaning shown beside [lemma] on a chip: its [shortGloss], or '' when that only
-/// repeats the word (a loanword such as "chip" = "chip" says nothing).
+/// The longest meaning a chip shows, in characters.
+const chipGlossMaxRunes = 28;
+
+/// The meaning shown beside [lemma] on a chip: its first two senses when they fit
+/// ("button" -> "cúc áo; nút bấm"), else the first. A chip showing only the first
+/// sense taught the wrong one: "button -> cúc áo" (a shirt button) on a phone
+/// channel (QA round 5 M4). A sense that only repeats the word (a loanword such as
+/// "chip" = "Chip") says nothing and is left out; '' when no sense is left.
+/// Same rules as the API (internal/vocab ChipGloss).
 String chipGloss(String lemma, String meaning) {
-  final g = shortGloss(meaning);
-  return g.toLowerCase() == lemma.toLowerCase() ? '' : g;
+  final senses = <String>[];
+  for (final part in meaning.split(';')) {
+    final s = _firstSense(part);
+    if (s.isEmpty || s.toLowerCase() == lemma.toLowerCase() || senses.contains(s)) continue;
+    senses.add(s);
+  }
+  if (senses.isEmpty) return '';
+  if (senses.length > 1) {
+    final two = '${senses[0]}; ${senses[1]}';
+    if (two.runes.length <= chipGlossMaxRunes) return two;
+  }
+  return _chipSized(senses.first);
 }
 
-String shortGloss(String meaning) {
+/// First meaning of a gloss ("ngân sách; dự toán" -> "ngân sách"), chip-sized.
+String shortGloss(String meaning) => _chipSized(_firstSense(meaning));
+
+/// The first sense of a gloss, without a note in brackets ("tiền thuê (nhà)").
+String _firstSense(String meaning) {
   var m = meaning.trim();
   final cut = m.indexOf(RegExp('[;,/]'));
   if (cut > 0) m = m.substring(0, cut).trim();
   final paren = m.indexOf(' (');
   if (paren > 0) m = m.substring(0, paren).trim();
-  final runes = m.runes.toList();
-  if (runes.length > 28) m = '${String.fromCharCodes(runes.take(27)).trim()}…';
   return m;
+}
+
+String _chipSized(String m) {
+  final runes = m.runes.toList();
+  return runes.length > chipGlossMaxRunes ? '${String.fromCharCodes(runes.take(chipGlossMaxRunes - 1)).trim()}…' : m;
 }
 
 /// How a lemma is printed on a chip or a word card. Lemmas are stored lower-case, so
 /// an initialism the dictionary keeps lower-case ("gdp") is shown in capitals ("GDP"):
 /// 2-5 letters with no vowel. Interjections, titles and units without vowels ("hmm",
-/// "mr", "km") are kept.
+/// "mr", "km") are kept. The pronoun "i" and its contractions ("i'm", "i'll", "i've",
+/// "i'd") are written with a capital I (QA round 7 Android L7).
 String displayLemma(String lemma) {
+  if (lemma == 'i' || RegExp(r"^i['’](m|ll|ve|d)$").hasMatch(lemma)) return 'I${lemma.substring(1)}';
   if (!RegExp(r'^[a-z]{2,5}$').hasMatch(lemma) || RegExp('[aeiouy]').hasMatch(lemma)) return lemma;
   return _noVowelWords.contains(lemma) ? lemma : lemma.toUpperCase();
 }

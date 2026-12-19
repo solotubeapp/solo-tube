@@ -25,6 +25,14 @@ String timeAgo(DateTime t, {DateTime? now}) {
   return d.inDays < 730 ? 'last year' : '${d.inDays ~/ 365} years ago';
 }
 
+/// "new video today", "new video 3 days ago"; past [newVideoWindow] it is the
+/// channel's "latest video 6 years ago", not news (QA round 5, iPhone L2).
+String latestVideoMeta(DateTime t, {DateTime? now}) {
+  final ago = timeAgo(t, now: now);
+  if (!isNewVideo(t, now: now)) return 'latest video $ago';
+  return 'new video ${ago == 'just now' ? 'today' : ago}';
+}
+
 /// "12.4K", "1.2M"
 String compactCount(int n) {
   String one(double v) => v >= 100 ? v.toStringAsFixed(0) : v.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
@@ -32,6 +40,14 @@ String compactCount(int n) {
   if (n >= 1000) return '${one(n / 1000)}K';
   return '$n';
 }
+
+/// Room the "⋮" menu takes beside a [VideoRow].
+const videoRowMenuWidth = 48.0;
+
+/// The thumbnail of a [VideoRow] [width] wide (menu included when [menu]): 150 px,
+/// narrower on small phones so the title keeps 132 px and wraps more than one or two
+/// words to a line (QA round 5, iPhone L4: 320 wide). Never under 96 px.
+double videoRowThumbWidth(double width, {bool menu = true}) => (width - (menu ? videoRowMenuWidth : 0) - 12 - 132).clamp(96.0, 150.0);
 
 /// A video as a compact row: 150 px thumbnail with the level badge, title, meta and
 /// (wave 2, Profile) the "⋮" menu with Save for later.
@@ -47,7 +63,9 @@ class VideoRow extends StatelessWidget {
   final bool menu, menuShowsChannel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => _build(context, videoRowThumbWidth(box.maxWidth, menu: menu)));
+
+  Widget _build(BuildContext context, double thumb) {
     final p = context.pal;
     final line = meta ?? [video.channel.title, if (video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · ');
     final row = Semantics(
@@ -63,7 +81,10 @@ class VideoRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 150, child: VideoThumb(video: video, radius: 10, small: true)),
+            SizedBox(
+              width: thumb,
+              child: VideoThumb(video: video, radius: 10, small: true),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -94,8 +115,9 @@ class VideoRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: row),
+        // 48 px to touch, centered where the 44 px one was.
         Transform.translate(
-          offset: const Offset(8, -10),
+          offset: const Offset(10, -12),
           child: VideoMenuButton(video: video, showChannel: menuShowsChannel),
         ),
       ],
@@ -177,33 +199,34 @@ class MuteBellButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
     final on = ref.watch(followControllerProvider.select((s) => s.isMuted(channel.id, fallback: muted)));
-    return Semantics(
-      container: true, // its own button, never merged into the row around it
-      button: true,
-      toggled: on,
+    Future<void> toggle() async {
+      try {
+        await ref.read(followControllerProvider.notifier).setMuted(channel.id, !on);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text(!on ? 'Alerts muted for ${channel.title}' : 'Alerts on for ${channel.title}'), duration: const Duration(seconds: 2)),
+            );
+        }
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
+        }
+      }
+    }
+
+    // [size] to look at, a full-size touch target around it (QA round 5: 36 px).
+    return TapTarget(
+      onTap: toggle,
       label: on ? 'Unmute alerts for ${channel.title}' : 'Mute alerts for ${channel.title}',
-      excludeSemantics: true,
+      toggled: on,
       child: Material(
         color: p.raised,
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: () async {
-            try {
-              await ref.read(followControllerProvider.notifier).setMuted(channel.id, !on);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(content: Text(!on ? 'Alerts muted for ${channel.title}' : 'Alerts on for ${channel.title}'), duration: const Duration(seconds: 2)),
-                  );
-              }
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't update. Check your connection.")));
-              }
-            }
-          },
+          onTap: toggle,
           child: SizedBox(
             width: size,
             height: size,
@@ -217,61 +240,77 @@ class MuteBellButton extends ConsumerWidget {
 
 /// "Suggest a channel": the learner names a YouTube channel for the team to review.
 Future<void> showSuggestChannelSheet(BuildContext context, WidgetRef ref) async {
-  final ctrl = TextEditingController();
-  final sent = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    builder: (ctx) {
-      final p = ctx.pal;
-      return Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.bg,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Suggest a channel', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text('Paste a YouTube channel link or name. We review every suggestion.', style: TextStyle(fontSize: 14, color: p.muted, height: 1.4)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                maxLength: 200,
-                textInputAction: TextInputAction.send,
-                decoration: InputDecoration(
-                  hintText: 'youtube.com/@channel',
-                  counterText: '',
-                  filled: true,
-                  fillColor: p.surface,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                ),
-                onSubmitted: (v) => Navigator.pop(ctx, v.trim().isNotEmpty),
-              ),
-              const SizedBox(height: 16),
-              ValueListenableBuilder(
-                valueListenable: ctrl,
-                builder: (_, v, _) =>
-                    PrimaryButton(label: 'Send suggestion', height: 52, onPressed: v.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true)),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-  final text = ctrl.text.trim();
-  ctrl.dispose();
-  if (sent != true || text.isEmpty) return;
+  final text = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (_) => const _SuggestChannelSheet());
+  if (text == null || text.isEmpty) return;
   ref.read(eventsProvider).log('channel_suggest', surface: 'search', props: {'text': text});
   HapticFeedback.lightImpact();
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Thanks! We'll take a look.")));
+  }
+}
+
+/// The sheet owns its text field's controller: the field is still drawn while the
+/// sheet slides away, so the controller must live as long as the sheet does.
+class _SuggestChannelSheet extends StatefulWidget {
+  const _SuggestChannelSheet();
+
+  @override
+  State<_SuggestChannelSheet> createState() => _SuggestChannelSheetState();
+}
+
+class _SuggestChannelSheetState extends State<_SuggestChannelSheet> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _send() => Navigator.pop(context, _ctrl.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: p.bg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Suggest a channel', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text('Paste a YouTube channel link or name. We review every suggestion.', style: TextStyle(fontSize: 14, color: p.muted, height: 1.4)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              maxLength: 200,
+              textInputAction: TextInputAction.send,
+              decoration: InputDecoration(
+                hintText: 'youtube.com/@channel',
+                counterText: '',
+                filled: true,
+                fillColor: p.surface,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+              onSubmitted: (_) => _send(),
+            ),
+            const SizedBox(height: 16),
+            ValueListenableBuilder(
+              valueListenable: _ctrl,
+              builder: (_, v, _) => PrimaryButton(label: 'Send suggestion', height: 52, onPressed: v.text.trim().isEmpty ? null : _send),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

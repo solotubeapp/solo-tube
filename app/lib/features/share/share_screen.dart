@@ -104,11 +104,23 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
       ..showSnackBar(SnackBar(content: Text(text), margin: EdgeInsets.fromLTRB(16, 0, 16, above)));
   }
 
+  /// Copying failed, but the link is what the learner wanted: show it under the
+  /// buttons, selectable, instead of a message over the card's QR code (QA round 6
+  /// iPhone: "Couldn't copy" covered the QR and the "Hear it in the video" link).
+  String? _linkNote;
+
+  void _showLink(String note) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _linkNote = note);
+  }
+
   Future<bool> _copyLink() async {
     final url = _url;
     if (url == null) return false;
     try {
       await Clipboard.setData(ClipboardData(text: url.url));
+      if (_linkNote != null && mounted) setState(() => _linkNote = null);
       return true;
     } catch (_) {
       return false;
@@ -153,7 +165,11 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
         }
       }
     }
-    _toast(await _copyLink() ? 'Link copied. Save the image to post it as a story.' : "Couldn't share or copy the link on this device.");
+    if (await _copyLink()) {
+      _toast('Link copied. Save the image to post it as a story.');
+    } else {
+      _showLink("Couldn't share or copy the link on this device.");
+    }
   });
 
   /// The picture alone: downloaded in a browser, through the share sheet (Save
@@ -179,7 +195,11 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
   });
 
   Future<void> _copy() => _run('copy', () async {
-    _toast(await _copyLink() ? 'Link copied' : "Couldn't copy the link on this device.");
+    if (await _copyLink()) {
+      _toast('Link copied');
+    } else {
+      _showLink("Couldn't copy the link on this device.");
+    }
   });
 
   @override
@@ -256,6 +276,25 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
                 ],
               ),
             ),
+            if (_linkNote != null && url.value != null)
+              Padding(
+                key: const ValueKey('share-link-note'),
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    children: [
+                      Text('$_linkNote Copy it from here:', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.muted)),
+                      const SizedBox(height: 4),
+                      SelectableText(
+                        url.value!.url,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
       ),

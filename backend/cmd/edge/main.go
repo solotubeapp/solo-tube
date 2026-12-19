@@ -36,6 +36,12 @@ type agent struct {
 	groq             *stt.Groq
 	http             *http.Client
 	log              *slog.Logger
+
+	shortsURL string                                                                 // prefix of the /shorts/ probe
+	tmpRoot   string                                                                 // parent of the per-job temp dir ("" = OS default)
+	idle      time.Duration                                                          // wait after an empty or failed lease
+	sleep     func(ctx context.Context, d time.Duration)                             // waits d or until ctx ends
+	exec      func(ctx context.Context, name string, args ...string) ([]byte, error) // runs yt-dlp / ffmpeg
 }
 
 // permanentError marks failures that retrying will not fix (private video, Short...).
@@ -43,36 +49,57 @@ type permanentError struct{ msg string }
 
 func (e permanentError) Error() string { return e.msg }
 
-func main() {
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
+func main() { exit(run(context.Background(), os.Args[1:], os.Getenv)) }
+
+// run configures the agent from getenv and works until ctx ends (or after one job with
+// -once). It returns the process exit code.
+func run(parent context.Context, args []string, getenv func(string) string) int {
 	log := app.NewLogger("edge")
-	name := os.Getenv("EDGE_NAME")
+	a, err := newAgent(getenv, log)
+	if err != nil {
+		log.Error(err.Error())
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	a.loop(ctx, len(args) > 0 && args[0] == "-once")
+	return 0
+}
+
+func newAgent(getenv func(string) string, log *slog.Logger) (*agent, error) {
+	name := getenv("EDGE_NAME")
 	if name == "" {
 		name, _ = os.Hostname()
 	}
 	a := &agent{
-		api: strings.TrimRight(os.Getenv("SOLOTUBE_API"), "/"), token: os.Getenv("EDGE_TOKEN"), name: name,
-		ytdlp: envOr("YTDLP", "yt-dlp"), ffmpeg: envOr("FFMPEG", "ffmpeg"),
-		groq: stt.NewGroq(os.Getenv("GROQ_API_KEY")), http: &http.Client{Timeout: 2 * time.Minute}, log: log,
+		api: strings.TrimRight(getenv("SOLOTUBE_API"), "/"), token: getenv("EDGE_TOKEN"), name: name,
+		ytdlp: envOr(getenv, "YTDLP", "yt-dlp"), ffmpeg: envOr(getenv, "FFMPEG", "ffmpeg"),
+		groq: stt.NewGroq(getenv("GROQ_API_KEY")), http: &http.Client{Timeout: 2 * time.Minute}, log: log,
+		shortsURL: "https://www.youtube.com/shorts/", idle: 30 * time.Second, sleep: sleep, exec: runCmd,
 	}
-	if a.api == "" || a.token == "" || os.Getenv("GROQ_API_KEY") == "" {
-		log.Error("SOLOTUBE_API, EDGE_TOKEN and GROQ_API_KEY are required")
-		os.Exit(2)
+	if a.api == "" || a.token == "" || a.groq.APIKey == "" {
+		return nil, errors.New("SOLOTUBE_API, EDGE_TOKEN and GROQ_API_KEY are required")
 	}
-	once := len(os.Args) > 1 && os.Args[1] == "-once"
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	idle := 30 * time.Second
+	return a, nil
+}
+
+// loop leases and processes jobs until ctx ends; with once it stops after the first
+// lease that returns a job or nothing.
+func (a *agent) loop(ctx context.Context, once bool) {
 	for ctx.Err() == nil {
 		job, err := a.lease(ctx)
 		switch {
 		case err != nil:
-			log.Error("lease failed", "err", err)
-			sleep(ctx, idle)
+			a.log.Error("lease failed", "err", err)
+			a.sleep(ctx, a.idle)
 		case job == nil:
 			if once {
 				return
 			}
-			sleep(ctx, idle)
+			a.sleep(ctx, a.idle)
 		default:
 			a.run(ctx, job)
 			if once {
@@ -80,6 +107,10 @@ func main() {
 			}
 		}
 	}
+}
+
+func runCmd(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
 func (a *agent) run(ctx context.Context, job *store.LeasedVideo) {
@@ -109,14 +140,14 @@ func (a *agent) transcribe(ctx context.Context, job *store.LeasedVideo) (stt.Tra
 	} else if short {
 		return stt.Transcript{}, permanentError{"served as a YouTube Short"}
 	}
-	dir, err := os.MkdirTemp("", "solotube-"+job.ID+"-")
+	dir, err := os.MkdirTemp(a.tmpRoot, "solotube-"+job.ID+"-")
 	if err != nil {
 		return stt.Transcript{}, err
 	}
 	defer os.RemoveAll(dir) // never keep audio
 	src := filepath.Join(dir, "src")
-	out, err := exec.CommandContext(ctx, a.ytdlp, "--no-playlist", "--no-progress", "-q", "-f", "bestaudio",
-		"-o", src+".%(ext)s", "--", job.ID).CombinedOutput()
+	out, err := a.exec(ctx, a.ytdlp, "--no-playlist", "--no-progress", "-q", "-f", "bestaudio",
+		"-o", src+".%(ext)s", "--", job.ID)
 	if err != nil {
 		msg := string(out)
 		if strings.Contains(msg, "Private video") || strings.Contains(msg, "Video unavailable") || strings.Contains(msg, "members-only") {
@@ -130,8 +161,8 @@ func (a *agent) transcribe(ctx context.Context, job *store.LeasedVideo) (stt.Tra
 	}
 	// 16 kHz mono Opus at 32 kbps: 40 minutes is ~10 MB, under Groq's 25 MB upload limit.
 	audio := filepath.Join(dir, "audio.ogg")
-	if out, err := exec.CommandContext(ctx, a.ffmpeg, "-nostdin", "-loglevel", "error", "-i", matches[0],
-		"-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "32k", audio).CombinedOutput(); err != nil {
+	if out, err := a.exec(ctx, a.ffmpeg, "-nostdin", "-loglevel", "error", "-i", matches[0],
+		"-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "32k", audio); err != nil {
 		return stt.Transcript{}, fmt.Errorf("ffmpeg: %v: %s", err, trim(string(out), 300))
 	}
 	_ = os.Remove(matches[0])
@@ -140,7 +171,7 @@ func (a *agent) transcribe(ctx context.Context, job *store.LeasedVideo) (stt.Tra
 		var rl *stt.RateLimitError
 		if errors.As(err, &rl) && try < 3 && rl.RetryAfter < 10*time.Minute {
 			a.log.Info("groq rate limited, waiting", "wait", rl.RetryAfter)
-			sleep(ctx, rl.RetryAfter)
+			a.sleep(ctx, rl.RetryAfter)
 			continue
 		}
 		if err == nil && t.Language != "" && t.Language != "en" {
@@ -153,7 +184,7 @@ func (a *agent) transcribe(ctx context.Context, job *store.LeasedVideo) (stt.Tra
 // isShort reports whether YouTube serves the video at /shorts/ (Shorts can be up to 3 min,
 // so duration alone is not enough). A Short answers 200; a normal video redirects.
 func (a *agent) isShort(ctx context.Context, id string) (bool, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodHead, "https://www.youtube.com/shorts/"+id, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodHead, a.shortsURL+id, nil)
 	c := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
 	if err != nil {
@@ -218,8 +249,8 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
+func envOr(getenv func(string) string, k, def string) string {
+	if v := getenv(k); v != "" {
 		return v
 	}
 	return def

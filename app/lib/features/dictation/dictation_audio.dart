@@ -42,6 +42,7 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
   YoutubeSegmentAudio({YoutubeEmbed? embed}) : embed = embed ?? IframeYoutubeEmbed(key: 'dictation-${_players++}') {
     _posSub = this.embed.positions.listen(_onTick);
     _valueSub = this.embed.values.listen(_onValue);
+    _reloadSub = this.embed.reloads.listen((_) => unawaited(_recover()));
   }
 
   static int _players = 0; // a unique key per player (it names the player's frame)
@@ -49,6 +50,7 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
   final YoutubeEmbed embed;
   StreamSubscription<double>? _posSub;
   StreamSubscription<YoutubePlayerValue>? _valueSub;
+  StreamSubscription<void>? _reloadSub;
 
   DictationItem? _item;
   String? _cuedVideo;
@@ -159,6 +161,21 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
     }
   }
 
+  // The player's page loaded again, empty (its view was rebuilt elsewhere, e.g. a
+  // rotation changed the layout): cue the sentence's video again; a sentence that
+  // was playing stops (the learner plays it again).
+  Future<void> _recover() async {
+    final item = _item;
+    if (_disposed || item == null) return;
+    _lastState = PlayerState.unknown;
+    _wantPlaying = false;
+    _inWindow = false;
+    _playing = false;
+    _cuedVideo = item.videoId;
+    _notify();
+    await embed.cue(item.videoId, startSeconds: _from);
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -171,6 +188,7 @@ class YoutubeSegmentAudio extends ChangeNotifier implements SegmentAudio {
     _disposed = true;
     _posSub?.cancel();
     _valueSub?.cancel();
+    _reloadSub?.cancel();
     unawaited(embed.close());
     super.dispose();
   }

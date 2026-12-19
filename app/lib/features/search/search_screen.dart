@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import '../../models/discover_models.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tap_target.dart';
 import '../channels/channel_widgets.dart';
 import 'search_controller.dart';
 import '../../widgets/nav.dart';
@@ -146,6 +149,9 @@ class _SearchHeader extends StatelessWidget {
                       style: TextStyle(fontSize: 16, color: p.text),
                       decoration: InputDecoration(
                         isCollapsed: true,
+                        // The field takes the pill's whole height: a touch anywhere
+                        // on it focuses the field (QA round 5: 24 px tall).
+                        contentPadding: const EdgeInsets.symmetric(vertical: 12),
                         border: InputBorder.none,
                         counterText: '',
                         hintText: 'Search videos, channels or words',
@@ -160,7 +166,6 @@ class _SearchHeader extends StatelessWidget {
                       onPressed: onClear,
                       icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
                       tooltip: 'Clear',
-                      visualDensity: VisualDensity.compact,
                     ),
                 ],
               ),
@@ -316,7 +321,9 @@ class _Filters extends ConsumerWidget {
       height: 48,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+        // The chips sit on the bottom edge (14 px below the top); their touch
+        // targets take the whole row (QA round 5: 34-36 px tall).
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
           for (final f in SearchFilter.values)
             if (f != SearchFilter.channels || state.query.isNotEmpty) ...[
@@ -340,28 +347,38 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    void tap() {
+      HapticFeedback.selectionClick();
+      onTap();
+    }
+
     return ChoiceSemantics(
       selected: selected,
-      child: Material(
-        color: selected ? p.text : p.surface,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.bg : p.text),
+      child: TapTarget(
+        onTap: tap,
+        width: false,
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          height: 34,
+          child: Material(
+            color: selected ? p.text : p.surface,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: tap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.bg : p.text),
+                    ),
+                    if (trailing != null) ...[const SizedBox(width: 4), Icon(trailing, size: 14, color: selected ? p.bg : p.text)],
+                  ],
                 ),
-                if (trailing != null) ...[const SizedBox(width: 4), Icon(trailing, size: 14, color: selected ? p.bg : p.text)],
-              ],
+              ),
             ),
           ),
         ),
@@ -446,37 +463,45 @@ class _Topics extends ConsumerWidget {
             'Browse topics',
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.muted),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final t in Topic.all)
-                Material(
-                  color: t.id == selected ? p.text : p.surface,
-                  borderRadius: BorderRadius.circular(999),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      FocusScope.of(context).unfocus();
-                      ref.read(searchControllerProvider.notifier).browseTopic(t.id);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      child: Text(
-                        t.name,
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: t.id == selected ? p.bg : p.text),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          // The chips' touch targets reach 6 px above and below them (QA round 5:
+          // 36 px tall), so the rows need no gap of their own.
+          const SizedBox(height: 4),
+          Wrap(spacing: 8, children: [for (final t in Topic.all) _topic(context, ref, t, on: t.id == selected)]),
         ],
       ),
     );
   }
+}
+
+Widget _topic(BuildContext context, WidgetRef ref, Topic t, {required bool on}) {
+  final p = context.pal;
+  void browse() {
+    HapticFeedback.selectionClick();
+    FocusScope.of(context).unfocus();
+    ref.read(searchControllerProvider.notifier).browseTopic(t.id);
+  }
+
+  return TapTarget(
+    onTap: browse,
+    label: t.name,
+    selected: on,
+    width: false,
+    child: Material(
+      color: on ? p.text : p.surface,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: browse,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            t.name,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: on ? p.bg : p.text),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The search field on Home (design: Home); opens the search screen.
@@ -498,8 +523,10 @@ class HomeSearchBar extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => context.push('/search'),
+            // Full size to touch (QA round 7 Android L4: 42 tall).
             child: SizedBox(
-              height: 42,
+              key: const ValueKey('home-search'),
+              height: math.max(42, minTapTarget(context)),
               child: Row(
                 children: [
                   const SizedBox(width: 14),
@@ -531,24 +558,35 @@ class _SpokenHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Padding(
-      padding: const EdgeInsets.only(left: 162, top: 4),
-      child: Row(
-        children: [
-          Icon(Icons.closed_caption_outlined, size: 14, color: p.muted),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              'Said in the video: “${query.trim()}”',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: p.muted),
-            ),
-          ),
-        ],
-      ),
+    // Under the title beside a full-size thumbnail; on small phones under the whole
+    // row. Either way it may take two lines, so the match is not cut to "Said in the
+    // vide…" (QA round 5, iPhone L4).
+    return LayoutBuilder(
+      builder: (context, box) {
+        final thumb = videoRowThumbWidth(box.maxWidth);
+        return Padding(
+          padding: EdgeInsets.only(left: thumb < 150 ? 0 : thumb + 12, top: 4),
+          child: _line(p),
+        );
+      },
     );
   }
+
+  Widget _line(StPalette p) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(Icons.closed_caption_outlined, size: 14, color: p.muted),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Text(
+          'Said in the video: “${query.trim()}”',
+          maxLines: 2, // a second line rather than "Said in the vide…"
+          style: TextStyle(fontSize: 12, height: 1.3, color: p.muted),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ],
+  );
 }
 
 /// Empty results (design: SearchEmpty): the action button sizes to its label.

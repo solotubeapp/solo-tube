@@ -96,7 +96,7 @@ class _ChannelRow extends ConsumerWidget {
     final latest = channel.latestVideoAt;
     final meta = [
       if (channel.topicName.isNotEmpty) channel.topicName,
-      if (latest != null) 'new video ${timeAgo(latest) == 'just now' ? 'today' : timeAgo(latest)}',
+      if (latest != null) latestVideoMeta(latest),
     ].join(' · ');
     return InkWell(
       onTap: () => context.push('/channel/${channel.id}'),
@@ -128,8 +128,9 @@ class _ChannelRow extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            if (following) ...[MuteBellButton(channel: channel.ref, muted: channel.muted, size: 36), const SizedBox(width: 6)],
+            // The bell's touch target is 6 px wider than the bell on each side: the
+            // gaps to look at stay 8 and 6 px.
+            if (following) ...[const SizedBox(width: 2), MuteBellButton(channel: channel.ref, muted: channel.muted, size: 36)] else const SizedBox(width: 8),
             // Dense, so a name like "Marques Brownlee" stays on one line (review #29).
             FollowPill(channelId: channel.id, title: channel.title, following: true, dense: true),
           ],

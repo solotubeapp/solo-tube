@@ -368,7 +368,47 @@ void main() {
       await pumpScreen(tester, sentence);
       await tester.tap(find.text('Copy link'));
       await tester.pumpAndSettle();
-      expect(find.text("Couldn't copy the link on this device."), findsOneWidget);
+      // Under the buttons with the link to select, not a message over the card's QR
+      // code (QA round 6 iPhone).
+      expect(find.byType(SnackBar), findsNothing);
+      final note = find.byKey(const ValueKey('share-link-note'));
+      expect(find.descendant(of: note, matching: find.text("Couldn't copy the link on this device. Copy it from here:")), findsOneWidget);
+      expect(find.descendant(of: note, matching: find.byType(SelectableText)), findsOneWidget);
+      expect(find.descendant(of: note, matching: find.text('https://solo.test/s/Ab3dE6gH', findRichText: true)), findsOneWidget);
+      final card = tester.getRect(find.byType(AspectRatio).first);
+      expect(tester.getRect(note).top, greaterThanOrEqualTo(tester.getRect(find.text('Copy link')).bottom));
+      expect(tester.getRect(note).overlaps(card), isFalse);
+      expect(tester.getRect(note).bottom, lessThanOrEqualTo(tester.view.physicalSize.height / tester.view.devicePixelRatio));
+    });
+
+    testWidgets('the link note goes once a copy works', (tester) async {
+      final deny = mockClipboard(tester, deny: true);
+      await pumpScreen(tester, sentence);
+      await tester.tap(find.text('Copy link'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-link-note')), findsOneWidget);
+      expect(deny, isEmpty);
+      final copied = mockClipboard(tester);
+      await tester.tap(find.text('Copy link'));
+      await tester.pumpAndSettle();
+      expect(copied, ['https://solo.test/s/Ab3dE6gH']);
+      expect(find.byKey(const ValueKey('share-link-note')), findsNothing);
+      expect(find.text('Link copied'), findsOneWidget);
+    });
+
+    testWidgets('no share sheet and no clipboard: the link is shown to copy by hand', (tester) async {
+      mockShare(tester, fail: true);
+      mockClipboard(tester, deny: true);
+      await pumpScreen(tester, sentence);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Share').last);
+        for (var i = 0; i < 20 && find.byKey(const ValueKey('share-link-note')).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
+      expect(find.text("Couldn't share or copy the link on this device. Copy it from here:"), findsOneWidget);
     });
 
     testWidgets('offline: the card carries the long app link', (tester) async {

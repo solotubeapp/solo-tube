@@ -48,7 +48,7 @@ func (s *Store) UpsertUser(ctx context.Context, id Identity) (uuid.UUID, error) 
 		email = &id.Email
 	}
 	var uid uuid.UUID
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		INSERT INTO users (id, firebase_uid, email, display_name, photo_url, is_anonymous, auth_providers)
 		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 = '' THEN '{}'::text[] ELSE ARRAY[$7] END)
 		ON CONFLICT (firebase_uid) DO UPDATE SET
@@ -68,7 +68,7 @@ func (s *Store) UpsertUser(ctx context.Context, id Identity) (uuid.UUID, error) 
 		// sign-in method (e.g. email code first, Google later on another device, which
 		// Firebase gives a different uid). The auth layer only passes verified emails,
 		// so this is the same person: serve the existing account.
-		err = s.Pool.QueryRow(ctx, `
+		err = s.db.QueryRow(ctx, `
 			UPDATE users SET
 				auth_providers = CASE WHEN $2 = '' OR $2 = ANY(auth_providers) THEN auth_providers
 				                      ELSE array_append(auth_providers, $2) END,
@@ -95,7 +95,7 @@ func (s *Store) ResolveUser(ctx context.Context, id Identity, seenEvery time.Dur
 		providers []string
 		seenAt    time.Time
 	)
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT id, email, display_name, photo_url, is_anonymous, auth_providers, last_seen_at
 		FROM users WHERE firebase_uid = $1 AND deleted_at IS NULL`, id.FirebaseUID).
 		Scan(&uid, &email, &name, &pic, &anon, &providers, &seenAt)
@@ -114,7 +114,7 @@ func (s *Store) ResolveUser(ctx context.Context, id Identity, seenEvery time.Dur
 // GetUser loads a user with their topics.
 func (s *Store) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 	var u User
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT u.id, u.firebase_uid, u.email, u.display_name, u.photo_url, u.is_anonymous, u.auth_providers,
 		       u.native_lang, u.level, u.onboarded_at, u.created_at,
 		       COALESCE((SELECT array_agg(topic_id ORDER BY topic_id) FROM user_topics WHERE user_id = u.id), '{}')
@@ -157,6 +157,7 @@ func (s *Store) UpdateProfile(ctx context.Context, id uuid.UUID, p ProfileUpdate
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO user_topics (user_id, topic_id, weight)
 				SELECT $1, t, 1 FROM unnest($2::smallint[]) AS t
+				WHERE EXISTS (SELECT 1 FROM topics WHERE id = t AND retired_at IS NULL) -- retired topics are dropped
 				ON CONFLICT DO NOTHING`, id, p.Topics); err != nil {
 				return err
 			}
@@ -173,14 +174,14 @@ func (s *Store) AdjustLevel(ctx context.Context, id uuid.UUID, delta float32) er
 	if delta < -0.25 {
 		delta = -0.25
 	}
-	_, err := s.Pool.Exec(ctx, `UPDATE users SET level = LEAST(10, GREATEST(1, level + $2)), updated_at = now() WHERE id = $1`, id, delta)
+	_, err := s.db.Exec(ctx, `UPDATE users SET level = LEAST(10, GREATEST(1, level + $2)), updated_at = now() WHERE id = $1`, id, delta)
 	return err
 }
 
 // GetSettings returns the user's player/app settings document.
 func (s *Store) GetSettings(ctx context.Context, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
-	err := s.Pool.QueryRow(ctx, `SELECT settings FROM user_settings WHERE user_id = $1`, id).Scan(&raw)
+	err := s.db.QueryRow(ctx, `SELECT settings FROM user_settings WHERE user_id = $1`, id).Scan(&raw)
 	if err != nil {
 		if err = notFound(err); err == ErrNotFound {
 			return json.RawMessage(`{}`), nil
@@ -193,7 +194,7 @@ func (s *Store) GetSettings(ctx context.Context, id uuid.UUID) (json.RawMessage,
 // MergeSettings shallow-merges a JSON object into the stored settings.
 func (s *Store) MergeSettings(ctx context.Context, id uuid.UUID, patch json.RawMessage) (json.RawMessage, error) {
 	var out json.RawMessage
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		INSERT INTO user_settings (user_id, settings) VALUES ($1, $2)
 		ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, updated_at = now()
 		RETURNING settings`, id, patch).Scan(&out)
@@ -215,7 +216,7 @@ func (s *Store) TouchDevice(ctx context.Context, user uuid.UUID, deviceID, platf
 // Premium go last, so they keep needing "Use Premium here").
 func (s *Store) SeenDevice(ctx context.Context, user uuid.UUID, deviceID string, keyHash []byte, platform, name, appVersion string) (ok bool, err error) {
 	var inserted bool
-	err = s.Pool.QueryRow(ctx, `
+	err = s.db.QueryRow(ctx, `
 		INSERT INTO user_devices (user_id, device_id, platform, device_name, app_version, key_hash)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, device_id) DO UPDATE SET
@@ -232,7 +233,7 @@ func (s *Store) SeenDevice(ctx context.Context, user uuid.UUID, deviceID string,
 	if err != nil || !inserted {
 		return err == nil, err
 	}
-	_, err = s.Pool.Exec(ctx, `
+	_, err = s.db.Exec(ctx, `
 		DELETE FROM user_devices WHERE user_id = $1 AND device_id IN (
 			SELECT device_id FROM user_devices WHERE user_id = $1 AND premium_at IS NULL
 			ORDER BY premium_removed_reason IS NOT DISTINCT FROM $3 DESC, last_seen_at DESC, device_id DESC OFFSET $2)`,
@@ -352,6 +353,6 @@ func (s *Store) DeleteUser(ctx context.Context, id uuid.UUID) error {
 // UserIDByFirebaseUID looks up a user without creating one.
 func (s *Store) UserIDByFirebaseUID(ctx context.Context, uid string) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := s.Pool.QueryRow(ctx, `SELECT id FROM users WHERE firebase_uid = $1 AND deleted_at IS NULL`, uid).Scan(&id)
+	err := s.db.QueryRow(ctx, `SELECT id FROM users WHERE firebase_uid = $1 AND deleted_at IS NULL`, uid).Scan(&id)
 	return id, notFound(err)
 }

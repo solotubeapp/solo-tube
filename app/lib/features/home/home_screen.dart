@@ -16,6 +16,7 @@ import '../notifications/notifications_screen.dart';
 import '../search/search_screen.dart';
 // Wave 3: seasonal themes + offline.
 import '../offline/offline_view.dart';
+import '../onboarding/topics_repick.dart';
 import '../seasonal/seasonal_controller.dart';
 import '../seasonal/seasonal_home.dart';
 import 'video_card.dart';
@@ -35,6 +36,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Tabs whose list is scrolled: cards then pass under the chip row, which gets a
   /// background and a hairline so a cut-off card never shows between the chips.
   final _scrolled = <FeedTab>{};
+
+  @override
+  void initState() {
+    super.initState();
+    // A learner left with fewer than 3 topics by a retired one is asked once to pick again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) maybeAskToRepickTopics(context, ref);
+    });
+  }
 
   bool _onScroll(ScrollNotification n, FeedTab t) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
@@ -215,26 +225,60 @@ class _FeedList extends ConsumerWidget {
           if (n.metrics.extentAfter < 800) ctrl.loadMore();
           return false;
         },
-        child: ListView.separated(
-          // A small gap under the chips, so the first card never touches them.
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          itemCount: s.items.length + (s.hasMore ? 1 : 0) + headers.length,
-          separatorBuilder: (_, i) => SizedBox(height: i < headers.length ? 16 : 20),
-          itemBuilder: (context, i) {
-            if (i < headers.length) return headers[i];
-            i -= headers.length;
-            if (i >= s.items.length) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-              );
-            }
-            return VideoCardTile(video: s.items[i]);
+        child: LayoutBuilder(
+          builder: (context, c) {
+            // A tablet's wider column shows the cards in a grid (QA round 5 iPad H2).
+            final columns = feedColumns(c.maxWidth, scaler: MediaQuery.textScalerOf(context));
+            final rows = (s.items.length / columns).ceil();
+            return ListView.separated(
+              // A small gap under the chips, so the first card never touches them.
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              itemCount: rows + (s.hasMore ? 1 : 0) + headers.length,
+              separatorBuilder: (_, i) => SizedBox(height: i < headers.length ? 16 : 20),
+              itemBuilder: (context, i) {
+                if (i < headers.length) return headers[i];
+                i -= headers.length;
+                if (i >= rows) {
+                  return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  );
+                }
+                if (columns == 1) return VideoCardTile(video: s.items[i]);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var k = 0; k < columns; k++) ...[
+                      if (k > 0) const SizedBox(width: _gridGap),
+                      Expanded(child: i * columns + k < s.items.length ? VideoCardTile(video: s.items[i * columns + k], titleLines: 3) : const SizedBox.shrink()),
+                    ],
+                  ],
+                );
+              },
+            );
           },
         ),
       ),
     );
   }
+}
+
+const _gridGap = 16.0;
+
+/// The narrowest a video card of the two-column grid may be (at 100% text): a
+/// narrower one cut titles and channel names with "…" (QA round 6 iPad L3, split
+/// view at 640: 290 px cards), and 315-336 px ones still cut the channel line
+/// ("Veritasium · Science & Explaine…", QA round 7 iPad L1, split view at 678-720).
+/// Two columns start at 748 px, which keeps them on an iPad in portrait (768); a
+/// grid card's title may take a third line.
+const minGridCardWidth = 350.0;
+
+/// Video cards per row in a feed [width] wide (with its 16 px padding each side):
+/// two where each card gets [minGridCardWidth] at the text size in use, else one.
+@visibleForTesting
+int feedColumns(double width, {TextScaler scaler = TextScaler.noScaling}) {
+  final card = (width - 32 - _gridGap) / 2;
+  return card >= scaler.scale(minGridCardWidth) ? 2 : 1;
 }
 
 class _Skeleton extends StatelessWidget {

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../auth/auth_service.dart';
 import '../../core/onboarding_gate.dart';
 import '../../core/providers.dart';
+import '../../l10n/onboarding_strings.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/legal_line.dart';
@@ -26,7 +27,8 @@ Future<void> afterSignIn(BuildContext context, WidgetRef ref) async {
   if (ref.read(profileProvider).onboarded) {
     context.go(ref.read(onboardingGateProvider).takePending());
   } else {
-    context.go('/onboarding/language');
+    // The level step (the gate opens the language picker first if none is chosen).
+    context.go('/onboarding/level');
   }
 }
 
@@ -59,7 +61,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = 'Something went wrong. Please try again.');
+      setState(() => _error = ref.read(signInStringsProvider).somethingWentWrong);
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -68,7 +70,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Future<void> _sendCode() async {
     final email = _email.text.trim();
     if (!_emailRe.hasMatch(email)) {
-      setState(() => _error = 'Please enter a valid email address.');
+      setState(() => _error = ref.read(signInStringsProvider).invalidEmail);
       return;
     }
     await _run('email', () async {
@@ -82,13 +84,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     if (!mounted) return;
     // Opened from a screen (Profile, a save prompt): go back there.
     if (ref.read(profileProvider).onboarded && context.canPop()) return popOrGo(context, '/home');
-    context.go(ref.read(profileProvider).onboarded ? ref.read(onboardingGateProvider).takePending() : '/onboarding/language');
+    context.go(ref.read(profileProvider).onboarded ? ref.read(onboardingGateProvider).takePending() : '/onboarding/level');
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final auth = ref.watch(authServiceProvider);
+    // Opened from Welcome: the learner's language; after onboarding: English.
+    final s = ref.watch(signInStringsProvider);
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -107,16 +111,16 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         child: IconButton(
                           onPressed: () => popOrGo(context, '/welcome'),
                           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-                          tooltip: 'Back',
+                          tooltip: s.back,
                         ),
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const ScreenTitle('Save your progress', subtitle: 'Sign in to keep your saved words, streak and history on every device.'),
+                    ScreenTitle(s.signInTitle, subtitle: s.signInSubtitle),
                     const SizedBox(height: 32),
                     if (auth.supportsApple) ...[
                       _ProviderButton(
-                        label: 'Continue with Apple',
+                        label: s.continueWithApple,
                         icon: const Icon(Icons.apple, size: 22),
                         filled: true,
                         busy: _busy == 'apple',
@@ -126,7 +130,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ],
                     if (auth.supportsGoogle)
                       _ProviderButton(
-                        label: 'Continue with Google',
+                        label: s.continueWithGoogle,
                         icon: const _GoogleG(),
                         busy: _busy == 'google',
                         onPressed: _busy == null ? () => _run('google', auth.signInWithGoogle) : null,
@@ -139,14 +143,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             Expanded(child: Divider(color: p.border)),
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 12),
-                              child: Text('or use your email', style: TextStyle(fontSize: 13, color: p.muted)),
+                              child: Text(s.orUseEmail, style: TextStyle(fontSize: 13, color: p.muted)),
                             ),
                             Expanded(child: Divider(color: p.border)),
                           ],
                         ),
                       ),
                       Text(
-                        'Email',
+                        s.emailLabel,
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2),
                       ),
                       const SizedBox(height: 8),
@@ -174,7 +178,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      PrimaryButton(label: 'Send me a 6-digit code', height: 54, loading: _busy == 'email', onPressed: _busy == null ? _sendCode : null),
+                      PrimaryButton(label: s.sendCode, height: 54, loading: _busy == 'email', onPressed: _busy == null ? _sendCode : null),
                     ],
                     if (!auth.supportsGoogle && !auth.supportsEmail)
                       Container(
@@ -185,7 +189,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           border: Border.all(color: p.border),
                         ),
                         child: Text(
-                          'Sign-in is not available in this preview. Continue as a guest: everything works, and it stays on this device.',
+                          s.signInUnavailable,
                           style: TextStyle(fontSize: 14, height: 1.5, color: p.text2),
                         ),
                       ),
@@ -195,10 +199,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     TextButton(
                       onPressed: _busy == null ? _guest : null,
                       style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
-                      child: const Text('Continue as guest', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      child: Text(s.continueAsGuest, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                     ),
                     const SizedBox(height: 8),
-                    const LegalConsentLine(),
+                    LegalConsentLine.of(s),
                   ],
                 ),
               ),
@@ -233,7 +237,15 @@ class _ProviderButton extends StatelessWidget {
         ),
         child: busy
             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : Row(mainAxisAlignment: MainAxisAlignment.center, children: [icon, const SizedBox(width: 10), Text(label)]),
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                // A long label (Vietnamese at large text on a narrow phone) shrinks to fit.
+                children: [
+                  icon,
+                  const SizedBox(width: 10),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))),
+                ],
+              ),
       ),
     );
   }

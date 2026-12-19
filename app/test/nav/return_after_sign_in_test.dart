@@ -22,7 +22,7 @@ void main() {
       var now = DateTime(2026, 12, 19, 10);
       final gate = OnboardingGate()..clock = () => now;
       gate.returnAfterSignIn('/premium?buy=p6');
-      gate.redirect(location: '/watch/abc', uri: '/watch/abc', onboarded: false);
+      gate.redirect(location: '/watch/abc', uri: '/watch/abc', onboarded: false, languageChosen: true);
       now = now.add(const Duration(hours: 2));
       expect(gate.takePending(), '/watch/abc');
     });

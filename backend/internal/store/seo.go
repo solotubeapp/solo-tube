@@ -11,17 +11,17 @@ import (
 // Public, user-independent catalog reads for the web site (server-rendered SEO pages and
 // the sitemap). They pass uuid.Nil as the user, so progress and follow fields are zero.
 
-// TopicBySlug loads one topic by its URL slug.
+// TopicBySlug loads one active topic by its URL slug (a retired topic is not found).
 func (s *Store) TopicBySlug(ctx context.Context, slug string) (Topic, error) {
 	var t Topic
-	err := s.Pool.QueryRow(ctx, `SELECT id, slug, name FROM topics WHERE slug = $1`, slug).Scan(&t.ID, &t.Slug, &t.Name)
+	err := s.db.QueryRow(ctx, `SELECT id, slug, name FROM topics WHERE slug = $1 AND retired_at IS NULL`, slug).Scan(&t.ID, &t.Slug, &t.Name)
 	return t, notFound(err)
 }
 
 // TopicVideos lists a topic's ready videos from active channels, most popular first
 // (video_topics_topic_idx narrows to the topic before the join).
 func (s *Store) TopicVideos(ctx context.Context, topicID int16, limit int) ([]VideoCard, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`
 		FROM video_topics vt
 		JOIN videos v ON v.id = vt.video_id AND v.status = 'ready'
@@ -49,7 +49,7 @@ func (s *Store) PublicVideoDetail(ctx context.Context, id string) (VideoDetail, 
 		return d, err
 	}
 	var active bool
-	if err := s.Pool.QueryRow(ctx, `SELECT status = 'active' FROM channels WHERE id = $1`, d.Channel.ID).Scan(&active); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT status = 'active' FROM channels WHERE id = $1`, d.Channel.ID).Scan(&active); err != nil {
 		return d, notFound(err)
 	}
 	if !active {
@@ -73,7 +73,7 @@ type SitemapVideo struct {
 // SitemapVideos lists ready videos of active channels, most recently published to the
 // app first (videos_ready_at_idx), capped at limit (a sitemap file holds 50,000 URLs).
 func (s *Store) SitemapVideos(ctx context.Context, limit int) ([]SitemapVideo, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT v.id, v.channel_id, GREATEST(COALESCE(v.ready_at, v.updated_at), v.updated_at)
 		FROM videos v JOIN channels c ON c.id = v.channel_id AND c.status = 'active'
 		WHERE v.status = 'ready'

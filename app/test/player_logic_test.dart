@@ -6,10 +6,10 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/data/static_repository.dart';
 
 List<Cue> cues() => const [
-      Cue(index: 1, start: 1.0, end: 3.0, en: 'Hello there.', tr: 'Xin chào.'),
-      Cue(index: 2, start: 3.0, end: 6.0, en: 'How are you today?', tr: 'Hôm nay bạn thế nào?'),
-      Cue(index: 3, start: 7.0, end: 9.0, en: "I'm fine.", tr: 'Tôi khỏe.'),
-    ];
+  Cue(index: 1, start: 1.0, end: 3.0, en: 'Hello there.', tr: 'Xin chào.'),
+  Cue(index: 2, start: 3.0, end: 6.0, en: 'How are you today?', tr: 'Hôm nay bạn thế nào?'),
+  Cue(index: 3, start: 7.0, end: 9.0, en: "I'm fine.", tr: 'Tôi khỏe.'),
+];
 
 void main() {
   group('cueIndexAt', () {
@@ -59,6 +59,35 @@ void main() {
       expect(r.onPosition(cues(), 5.95, playing: true).pauses, isTrue);
     });
 
+    test('loop and auto-pause together: loop jumps back without pausing', () {
+      final r = SentenceRules()
+        ..loop = true
+        ..autoPause = true;
+      r.onPosition(cues(), 3.5, playing: true); // inside cue 2 (3.0-6.0)
+      for (final t in [5.90, 5.93, 5.94]) {
+        expect(r.onPosition(cues(), t, playing: true).pauses, isFalse, reason: 't=$t');
+      }
+      final a = r.onPosition(cues(), 5.96, playing: true);
+      expect(a.pauses, isFalse);
+      expect(a.seeks, isTrue);
+      expect(a.to, 3.0);
+      // A long cue gap that skips past the end: still a jump back, no pause.
+      r.resetAfterSeek();
+      r.onPosition(cues(), 3.5, playing: true);
+      final b = r.onPosition(cues(), 7.2, playing: true);
+      expect(b.pauses, isFalse);
+      expect(b.to, 3.0);
+    });
+
+    test('auto-pause alone still pauses after loop is turned off', () {
+      final r = SentenceRules()
+        ..loop = true
+        ..autoPause = true;
+      r.onPosition(cues(), 1.5, playing: true);
+      r.loop = false;
+      expect(r.onPosition(cues(), 2.95, playing: true).pauses, isTrue);
+    });
+
     test('paused player is left alone', () {
       final r = SentenceRules()
         ..autoPause = true
@@ -74,6 +103,10 @@ void main() {
       expect(t.map((e) => e.word).toList(), ['Well', "it's", 'the', 'U', 'economy']);
     });
     test('pure punctuation has no word', () => expect(tokenize('— hi').first.word, ''));
+    test('numbers are not tappable', () {
+      expect(tokenize('5 120, 2026').map((t) => t.word), ['', '', '']);
+      expect(tokenize('COVID-19 3D').map((t) => t.word), ['COVID-19', '3D']);
+    });
   });
 
   test('normalizeWord matches the server rules', () {

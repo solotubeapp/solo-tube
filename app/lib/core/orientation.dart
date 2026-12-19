@@ -17,7 +17,7 @@ abstract final class AppOrientation {
   static bool get _appControls => appControlsOverride ?? !kIsWeb;
 
   /// True while the native player is in fullscreen: the app then uses the whole
-  /// window even on a tablet (app.dart caps the width of everything else).
+  /// window even on a tablet (AppFrame caps the width of everything else).
   static final videoFullscreen = ValueNotifier<bool>(false);
 
   /// The normal state: portrait, drawn edge to edge behind transparent system bars

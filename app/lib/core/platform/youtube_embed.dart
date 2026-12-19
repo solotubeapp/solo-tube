@@ -6,10 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../theme/colors.dart';
+import '../../features/player/ad_detector.dart';
+import '../../features/player/cropped_player.dart';
 import 'yt_direct.dart' as direct;
 
-/// The player package's page template, which it loads on first use.
-const playerHtmlAsset = 'packages/youtube_player_iframe/assets/player.html';
+/// The player page template the app's players load on first use (see
+/// CroppedYoutubePlayerController).
+const playerHtmlAsset = playerPageAsset;
 
 /// Reads [playerHtmlAsset] once at start (web): the bundle keeps it, so a player
 /// opened later while offline doesn't throw an uncaught "asset does not exist" error
@@ -111,6 +114,20 @@ abstract interface class YoutubeEmbed {
   /// The video surface (16:9, black background).
   Widget view();
   Future<void> close();
+
+  /// One reading of the player for an [AdDetector], taken at [at]; null while the
+  /// player can't be read. Never throws.
+  Future<AdSample?> readPlayer(Duration at);
+
+  /// An ad plays ([ad] true): YouTube's UI shows (the crop is lifted) and taps
+  /// reach the player, so its Skip button works; false puts both back.
+  void setAd(bool ad);
+
+  /// The player's page was loaded again, empty: its [view] was built anew in
+  /// another place of the tree, which reloads the page (an iframe on the web).
+  /// Fired once the new page's player takes commands; the owner cues its video
+  /// again (where it was) and resumes it if it was playing.
+  Stream<void> get reloads;
 }
 
 /// The commands of [YoutubeEmbed] made safe to fire and forget: a player that
@@ -206,8 +223,16 @@ mixin ResilientEmbedCommands implements YoutubeEmbed {
 /// overlay sits on top).
 class IframeYoutubeEmbed with ResilientEmbedCommands {
   /// [key] must be unique among the players on screen (it names the player's frame).
-  IframeYoutubeEmbed({required String key}) {
-    controller = YoutubePlayerController(params: params, key: key);
+  /// [playerReady] and [playerView] replace the real page check and player widget
+  /// in tests.
+  IframeYoutubeEmbed({
+    required String key,
+    @visibleForTesting Future<bool> Function()? playerReady,
+    @visibleForTesting this._playerView,
+  }) : _key = key {
+    _playerReady = playerReady ?? _defaultPlayerReady;
+    // Keeps YouTube's own UI out of sight without covering the video.
+    controller = CroppedYoutubePlayerController(params: params, key: key);
     commands = YtCommands(
       key: key,
       bridgeSeek: (t) => controller.seekTo(seconds: t, allowSeekAhead: true),
@@ -234,8 +259,57 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
     interfaceLanguage: 'en',
   );
 
+  final String _key;
+  final Widget Function()? _playerView;
   late final YoutubePlayerController controller;
   late final YtCommands commands;
+  late final Future<bool> Function() _playerReady;
+  final _reloads = StreamController<void>.broadcast();
+  int _mounts = 0;
+  int _reloadWatch = 0;
+
+  /// How often, and how long, a reloaded page is checked for a ready player.
+  @visibleForTesting
+  static Duration reloadPoll = const Duration(milliseconds: 250);
+  static const _reloadChecks = 80; // 20 s
+
+  @override
+  Stream<void> get reloads => _reloads.stream;
+
+  // The player's view was mounted. The first time is the page's first load; after
+  // that, the plugin has loaded the page again (YoutubePlayer.initState), and the
+  // video it had is gone.
+  void _viewMounted() {
+    if (_mounts++ == 0 || _closed) return;
+    unawaited(_watchReload(++_reloadWatch));
+  }
+
+  Future<void> _watchReload(int watch) async {
+    for (var i = 0; i < _reloadChecks; i++) {
+      await Future<void>.delayed(reloadPoll);
+      if (_closed || watch != _reloadWatch) return;
+      if (await _playerReady()) {
+        if (!_closed && watch == _reloadWatch) _reloads.add(null);
+        return;
+      }
+    }
+  }
+
+  // Whether the (new) page's player takes commands.
+  Future<bool> _defaultPlayerReady() async {
+    if (kIsWeb) {
+      final r = direct.ytDirectRead(_key);
+      return r != null && r.state != -2; // -2: getPlayerState not there yet
+    }
+    try {
+      final r = await controller.webViewController.runJavaScriptReturningResult(
+        "(typeof player!=='undefined'&&player&&typeof player.getPlayerState==='function')?1:0",
+      );
+      return '$r' == '1' || r == true;
+    } catch (_) {
+      return false;
+    }
+  }
   StreamSubscription<YoutubePlayerValue>? _lockSub;
   PlayerState _state = PlayerState.unknown;
   final _timers = <Timer>[];
@@ -283,9 +357,43 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
   }
 
   @override
+  Future<AdSample?> readPlayer(Duration at) async {
+    if (_closed) return null;
+    if (kIsWeb) {
+      final r = direct.ytDirectRead(_key);
+      if (r == null) return null;
+      return AdSample(at: at, state: PlayerState.fromCode(r.state), time: r.time, duration: r.duration, videoId: r.videoId);
+    }
+    try {
+      final result = await controller.webViewController.runJavaScriptReturningResult(nativeAdProbe).timeout(const Duration(seconds: 2));
+      return parseNativeAdProbe(at, result);
+    } catch (_) {
+      return null; // the page or the player isn't ready yet
+    }
+  }
+
+  @override
+  void setAd(bool ad) {
+    if (_closed) return;
+    if (kIsWeb) {
+      direct.ytSetInputLocked(_key, !ad);
+      direct.ytSetAd(_key, ad);
+      return;
+    }
+    // The player page sets pointer-events on <html> (the player's iframe inherits it).
+    unawaited(
+      controller.webViewController
+          .runJavaScript("document.documentElement.style.pointerEvents='${ad ? 'auto' : 'none'}';${adScript(ad)}")
+          .catchError((Object _) {}),
+    );
+  }
+
+  @override
   // autoFullScreen off: a landscape window (tablet, foldable) must not turn clips fullscreen.
-  Widget view() =>
-      YoutubePlayer(controller: controller, aspectRatio: 16 / 9, backgroundColor: StColors.black, enableFullScreenOnVerticalDrag: false, autoFullScreen: false);
+  Widget view() => _EmbedView(
+    onMount: _viewMounted,
+    child: _playerView?.call() ?? YoutubePlayer(controller: controller, aspectRatio: 16 / 9, backgroundColor: StColors.black, enableFullScreenOnVerticalDrag: false, autoFullScreen: false),
+  );
 
   @override
   Future<void> close() async {
@@ -294,6 +402,28 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
       t.cancel();
     }
     await _lockSub?.cancel();
+    await _reloads.close();
     await controller.close();
   }
+}
+
+/// Tells its embed each time the player's view is mounted (see [IframeYoutubeEmbed.reloads]).
+class _EmbedView extends StatefulWidget {
+  const _EmbedView({required this.onMount, required this.child});
+  final VoidCallback onMount;
+  final Widget child;
+
+  @override
+  State<_EmbedView> createState() => _EmbedViewState();
+}
+
+class _EmbedViewState extends State<_EmbedView> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

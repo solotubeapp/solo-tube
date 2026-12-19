@@ -17,12 +17,15 @@ abstract final class SitePages {
 @visibleForTesting
 Future<bool> Function(Uri uri) externalUrlOpener = (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
-/// Opens a page of the public site ([SitePages]) in the browser. Never throws.
-Future<void> openSite(String path) async {
+/// Opens [uri] outside the app (the browser, a store). Never throws.
+Future<void> openExternal(Uri uri) async {
   try {
-    await externalUrlOpener(SitePages.uri(path));
+    await externalUrlOpener(uri);
   } catch (_) {}
 }
+
+/// Opens a page of the public site ([SitePages]) in the browser. Never throws.
+Future<void> openSite(String path) => openExternal(SitePages.uri(path));
 
 /// The app's version as shown in Settings, e.g. "0.1.0 (1)". Release builds pass
 /// the store version with `--dart-define=APP_VERSION=1.2.0+34`; the default is
