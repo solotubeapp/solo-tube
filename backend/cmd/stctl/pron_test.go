@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -40,5 +41,22 @@ func TestPronunciationRows(t *testing.T) {
 	}
 	if rows, _, err := pronunciationRows("testdata/tips.jsonl", "", ""); err != nil || len(rows) != 2 {
 		t.Fatalf("tips only: %d %v", len(rows), err)
+	}
+}
+
+func TestPronunciationRowsBadFiles(t *testing.T) {
+	dir := t.TempDir()
+	bad := dir + "/bad.jsonl"
+	if err := os.WriteFile(bad, []byte("{not json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pronunciationRows(bad, "", ""); err == nil || !strings.Contains(err.Error(), "bad.jsonl") {
+		t.Fatalf("bad tips: %v", err)
+	}
+	if _, _, err := pronunciationRows("testdata/tips.jsonl", dir+"/none.json", "https://x"); err == nil {
+		t.Fatal("missing manifest accepted")
+	}
+	if _, _, err := pronunciationRows("testdata/tips.jsonl", bad, "https://x"); err == nil || !strings.Contains(err.Error(), "bad.jsonl") {
+		t.Fatalf("bad manifest: %v", err)
 	}
 }

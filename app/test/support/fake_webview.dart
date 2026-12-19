@@ -52,6 +52,8 @@ class FakeWebViewController extends PlatformWebViewController {
   @override
   Future<Object> runJavaScriptReturningResult(String javaScript) async {
     scripts.add(javaScript);
+    // The player's ad probe (PlayerSession): what the player reports, if set.
+    if (javaScript.contains('getPlayerState()')) return probe ?? '';
     if (javaScript.contains('getVideoData')) return '{"video_id": "", "author": "", "title": ""}';
     if (javaScript.contains('getDuration')) return duration;
     return 0;
@@ -60,8 +62,21 @@ class FakeWebViewController extends PlatformWebViewController {
   /// What the player reports as the video's length.
   double duration = 300;
 
+  /// The ad probe's answer: a JSON string ({"s": state, "t": time, "d": duration,
+  /// "v": video id}), as Android's webview returns it; null: unreadable.
+  String? probe;
+
+  /// How many times the ad probe has read the player.
+  int get probes => scripts.where((s) => s.contains('getPlayerState()')).length;
+
+  /// Whether the player page has been loaded.
+  bool loaded = false;
+
   @override
-  Future<void> loadHtmlString(String html, {String? baseUrl}) async {}
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async => loaded = true;
+
+  @override
+  Future<void> reload() async => scripts.add('reload()');
   @override
   Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {}
   @override

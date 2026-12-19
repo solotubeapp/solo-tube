@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -116,6 +117,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _cardKey = GlobalKey(debugLabel: 'dictation-card');
+
+  /// The answer field moves between the layouts too: built again, it lost focus and
+  /// the keyboard closed on each turn of the phone (QA round 7 Android L1).
+  final _fieldKey = GlobalKey(debugLabel: 'dictation-field');
   int _index = 0;
   String? _preparedKey;
   DictationResult? _result;
@@ -151,6 +156,38 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
       _backTrap.arm(() => unawaited(_leave()));
     } else if (!_unchecked && _backTrap.armed) {
       _backTrap.release();
+    }
+  }
+
+  Orientation? _orientation;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Turning the phone moves the answer field to the other layout. On the web the
+    // browser's text field is made again there and the keyboard closes (QA round 8
+    // Android M2): if it was being typed in, it is focused again once the new
+    // layout is on screen.
+    final o = MediaQuery.orientationOf(context);
+    final was = _orientation;
+    _orientation = o;
+    if (was == null || was == o || !_focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => refocusAfterTurn());
+  }
+
+  /// See [didChangeDependencies].
+  @visibleForTesting
+  void refocusAfterTurn() {
+    if (!mounted || _result != null || _fieldKey.currentContext == null) return;
+    if (_focus.hasFocus) {
+      if (!kIsWeb) return; // natively the moved field keeps its focus and keyboard
+      // Flutter still has the focus; the browser's field may not: hand it over again.
+      _focus.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _fieldKey.currentContext != null) _focus.requestFocus();
+      });
+    } else {
+      _focus.requestFocus();
     }
   }
 
@@ -493,7 +530,15 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   /// [short]: a short window (a phone held sideways) gets a two-line field.
   Widget _answerField(DictationItem item, {bool short = false}) {
     final p = context.pal;
-    return Container(
+    // The same field in both layouts (only the box around it changes height): a
+    // field whose settings change is made again by the web engine, which drops
+    // the focus. A tap anywhere in the box types in it.
+    return GestureDetector(
+      key: _fieldKey,
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      onTap: _focus.requestFocus,
+      child: Container(
       constraints: BoxConstraints(minHeight: short ? 64 : 92),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
@@ -505,7 +550,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         key: const ValueKey('dictation-input'),
         controller: _input,
         focusNode: _focus,
-        minLines: short ? 2 : 3,
+        minLines: 2,
         maxLines: 6,
         autocorrect: false,
         enableSuggestions: false,
@@ -521,6 +566,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
           hintText: 'Type what you hear',
           hintStyle: TextStyle(fontSize: 17, color: p.muted),
         ),
+      ),
       ),
     );
   }
@@ -930,26 +976,27 @@ class _MissedWordCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                SizedBox(
-                  height: 32,
-                  child: FilledButton(
-                    onPressed: () async {
-                      HapticFeedback.mediumImpact();
-                      await ref
-                          .read(savedWordsProvider.notifier)
-                          .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
-                      ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
-                      if (!saved && context.mounted) await showGuestPrompt(context, ref);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: saved ? p.raised : p.primaryFill,
-                      foregroundColor: saved ? context.pal.accent : p.primaryInk,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: const StadiumBorder(),
-                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-                    ),
-                    child: Text(saved ? 'Saved' : 'Save word'),
+                // A 32 px pill to look at, 48 px to touch (QA round 7 Android L4: 90x32).
+                FilledButton(
+                  key: const ValueKey('dictation-save-word'),
+                  onPressed: () async {
+                    HapticFeedback.mediumImpact();
+                    await ref
+                        .read(savedWordsProvider.notifier)
+                        .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
+                    ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
+                    if (!saved && context.mounted) await showGuestPrompt(context, ref);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: saved ? p.raised : p.primaryFill,
+                    foregroundColor: saved ? context.pal.accent : p.primaryInk,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
                   ),
+                  child: Text(saved ? 'Saved' : 'Save word'),
                 ),
               ],
             ),

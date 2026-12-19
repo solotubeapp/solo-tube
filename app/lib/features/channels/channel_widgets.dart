@@ -240,61 +240,77 @@ class MuteBellButton extends ConsumerWidget {
 
 /// "Suggest a channel": the learner names a YouTube channel for the team to review.
 Future<void> showSuggestChannelSheet(BuildContext context, WidgetRef ref) async {
-  final ctrl = TextEditingController();
-  final sent = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    builder: (ctx) {
-      final p = ctx.pal;
-      return Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.bg,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Suggest a channel', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text('Paste a YouTube channel link or name. We review every suggestion.', style: TextStyle(fontSize: 14, color: p.muted, height: 1.4)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                maxLength: 200,
-                textInputAction: TextInputAction.send,
-                decoration: InputDecoration(
-                  hintText: 'youtube.com/@channel',
-                  counterText: '',
-                  filled: true,
-                  fillColor: p.surface,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                ),
-                onSubmitted: (v) => Navigator.pop(ctx, v.trim().isNotEmpty),
-              ),
-              const SizedBox(height: 16),
-              ValueListenableBuilder(
-                valueListenable: ctrl,
-                builder: (_, v, _) =>
-                    PrimaryButton(label: 'Send suggestion', height: 52, onPressed: v.text.trim().isEmpty ? null : () => Navigator.pop(ctx, true)),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-  final text = ctrl.text.trim();
-  ctrl.dispose();
-  if (sent != true || text.isEmpty) return;
+  final text = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (_) => const _SuggestChannelSheet());
+  if (text == null || text.isEmpty) return;
   ref.read(eventsProvider).log('channel_suggest', surface: 'search', props: {'text': text});
   HapticFeedback.lightImpact();
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Thanks! We'll take a look.")));
+  }
+}
+
+/// The sheet owns its text field's controller: the field is still drawn while the
+/// sheet slides away, so the controller must live as long as the sheet does.
+class _SuggestChannelSheet extends StatefulWidget {
+  const _SuggestChannelSheet();
+
+  @override
+  State<_SuggestChannelSheet> createState() => _SuggestChannelSheetState();
+}
+
+class _SuggestChannelSheetState extends State<_SuggestChannelSheet> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _send() => Navigator.pop(context, _ctrl.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: p.bg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Suggest a channel', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text('Paste a YouTube channel link or name. We review every suggestion.', style: TextStyle(fontSize: 14, color: p.muted, height: 1.4)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              maxLength: 200,
+              textInputAction: TextInputAction.send,
+              decoration: InputDecoration(
+                hintText: 'youtube.com/@channel',
+                counterText: '',
+                filled: true,
+                fillColor: p.surface,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+              onSubmitted: (_) => _send(),
+            ),
+            const SizedBox(height: 16),
+            ValueListenableBuilder(
+              valueListenable: _ctrl,
+              builder: (_, v, _) => PrimaryButton(label: 'Send suggestion', height: 52, onPressed: v.text.trim().isEmpty ? null : _send),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

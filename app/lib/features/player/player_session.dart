@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/events.dart';
@@ -155,9 +155,51 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     // read is a direct, synchronous call into the player's frame; natively it is one
     // script in the webview.
     _clock.start();
-    _adTimer = Timer.periodic(Duration(milliseconds: kIsWeb ? 250 : 500), (_) => _probeAd());
+    _startAdProbe();
+    // In the background (natively each reading is a script in the webview) the
+    // readings stop, and start again when the app is back (QA round 7 Android L8).
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     _load();
   }
+
+  late final AppLifecycleListener _lifecycle;
+
+  void _onLifecycle(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startAdProbe();
+    } else if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      _adTimer?.cancel();
+      _adTimer = null;
+    }
+  }
+
+  void _startAdProbe() {
+    if (_disposed || (_adTimer?.isActive ?? false)) return;
+    _adTimer = Timer.periodic(adProbeInterval, (_) => _probeTick());
+  }
+
+  /// How often the player is read for the ad detector.
+  static Duration get adProbeInterval => Duration(milliseconds: kIsWeb ? 250 : 500);
+
+  /// Whether the player is being read for the ad detector (not in the background).
+  @visibleForTesting
+  bool get adProbeRunning => _adTimer?.isActive ?? false;
+
+  /// A timer tick: a player at rest (paused, cued, ended, not loaded yet) is not
+  /// read unless an ad is suspected; an ad starts with a state change, which reads
+  /// the player at once (see _onValue).
+  void _probeTick() {
+    if (!ads.suspect && playerResting) return;
+    _probeAd();
+  }
+
+  /// Whether YouTube's player is at rest: nothing plays, so no ad can start
+  /// without a state change first.
+  @visibleForTesting
+  bool get playerResting => switch (playerState) {
+    PlayerState.paused || PlayerState.cued || PlayerState.ended || PlayerState.unknown || PlayerState.unStarted => true,
+    _ => false,
+  };
 
   final String videoId;
   final SoloRepository repo;
@@ -253,6 +295,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   // The plugin gives up on a player that is not ready within 30 s. The first
   // time, the player's page is loaded again; after that the screen says so.
   Future<void> _cue({bool reloaded = false}) async {
+    _noteOwnSeek(); // the clock starts again at the resume point
     try {
       await controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null);
     } on TimeoutException {
@@ -287,10 +330,22 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   /// Whether playback has started at least once in this session.
   bool started = false;
 
+  /// Whether YouTube's loading cover (the plugin's: the thumbnail on a plain
+  /// background, which takes taps) is over the player: the video is not cued yet,
+  /// or YouTube is (re)loading it. Our controls under it can be neither seen nor
+  /// tapped, so the screen draws its own loading sign, Back and messages above it.
+  bool get playerLoading => playerState == PlayerState.unknown || playerState == PlayerState.unStarted;
+
   void _onValue(YoutubePlayerValue v) {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
       _probeAd(); // an ad starts and ends with a state change: read the player now
+      _stallGrace?.cancel();
+      if (v.playerState == PlayerState.buffering) {
+        _stallGrace = Timer(stallAfter, () {
+          if (!_disposed) notifyListeners();
+        });
+      }
       // An ad's start is not ours: that is marked when the ad ends (_onAdChanged).
       if (nowPlaying && !ads.suspect) {
         started = true;
@@ -362,7 +417,10 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
 
   void _onVideoState(YoutubeVideoState s) {
     final t = s.position.inMilliseconds / 1000;
-    if (ads.suspect) {
+    // On the web the player is read at once (a synchronous call): an ad that has
+    // just started is suspected before its clock reaches the screen.
+    if (kIsWeb) _probeAd();
+    if (ads.suspect || _unexplainedJump(t)) {
       // The clock may be the ad's: subtitles, progress and the sentence rules wait.
       _lastTick = -1;
       return;
@@ -386,7 +444,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     final action = rules.onPosition(cues, t, playing: playing);
     if (!action.isNone) {
       if (action.pauses) controller.pauseVideo();
-      if (action.seeks) _seek(action.to);
+      if (action.seeks) _seek(action.to, loop: !action.pauses);
     }
     final i = cueIndexAt(cues, t);
     if (duration > 0 && t >= duration * 0.9) _logEnd();
@@ -397,6 +455,44 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     }
   }
 
+  /// A jump back that none of our seeks explains: a mid-roll ad starting at 0:00
+  /// before the detector has caught it (natively it reads the player twice a
+  /// second). The time shown, the subtitles and the sentence rules keep our
+  /// video's position until the detector decides, or for [jumpHold] if it never
+  /// does: then the jump is taken as real (QA round 7 iPhone L1: "0:00" during an
+  /// ad).
+  bool _unexplainedJump(double t) {
+    // Before the first play the clock may read 0:00 under the resume point we show.
+    if (!started || (_ownSeek?.isActive ?? false) || t >= position - jumpTolerance) {
+      _jumpHold?.cancel();
+      _jumpHold = null;
+      return false;
+    }
+    final hold = _jumpHold;
+    if (hold == null) {
+      _jumpHold = Timer(jumpHold, () {});
+      return true;
+    }
+    if (hold.isActive) return true;
+    _jumpHold = null;
+    return false;
+  }
+
+  /// Runs for [AdDetector.seekGrace] after each of our own seeks (and cues).
+  Timer? _ownSeek;
+  Timer? _jumpHold;
+
+  void _noteOwnSeek() {
+    _ownSeek?.cancel();
+    _ownSeek = Timer(AdDetector.seekGrace, () {});
+  }
+
+  /// A backward step in the player's clock smaller than this is not a jump.
+  static const jumpTolerance = 2.0;
+
+  /// How long an unexplained jump back is held before it is believed.
+  static const jumpHold = Duration(milliseconds: 1500);
+
   void _logEnd() {
     if (_endLogged) return;
     _endLogged = true;
@@ -406,7 +502,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   // Controls -----------------------------------------------------------------
 
   Future<void> togglePlay() async {
-    if (playing) {
+    if (playingOrBuffering) {
       await controller.pauseVideo();
     } else {
       if (ended) await _seek(0);
@@ -429,8 +525,9 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
 
   /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
   /// (see ytDirectCall), so the player is called directly there.
-  Future<void> _seek(double t) async {
-    _markYoutubeCentre();
+  Future<void> _seek(double t, {bool loop = false}) async {
+    _markYoutubeCentre(loop: loop);
+    _noteOwnSeek();
     ads.noteSeek(_clock.elapsed);
     if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
     await controller.seekTo(seconds: t, allowSeekAhead: true);
@@ -443,17 +540,62 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   /// player then shows its own, larger and opaque, play/pause button in the same
   /// place. In the app YouTube's UI is turned off, so this is always false there.
   bool get youtubeCentreUp =>
-      kIsWeb && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
+      web && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
   Timer? _centreTimer;
 
-  void _markYoutubeCentre() {
-    if (!kIsWeb) return;
+  /// Whether YouTube's frame is cross-origin, so its UI is cropped, not turned off
+  /// (the web). Tests set it.
+  @visibleForTesting
+  static bool web = kIsWeb;
+
+  /// How long YouTube's centre control may show after a start, resume or seek.
+  /// Measured: up for 3-5 s; a margin on top.
+  static const centreShow = Duration(milliseconds: 5500);
+
+  /// The longest the cover stays up without a break while only the sentence loop
+  /// keeps seeking (QA round 8 iPhone L1: a 2-4 s sentence looped re-armed it
+  /// before it ran out, so the middle of the picture stayed behind a black disc
+  /// for the whole loop). After that the loop's seeks stop re-arming it until it
+  /// has gone down once; the learner's own actions always re-arm it.
+  static const loopCoverLimit = Duration(seconds: 8);
+
+  Timer? _centreChain; // runs for loopCoverLimit from the start of an unbroken cover
+
+  /// [loop]: the seek is the sentence loop's own jump back, not the learner's.
+  void _markYoutubeCentre({bool loop = false}) {
+    if (!web) return;
+    final up = _centreTimer?.isActive ?? false;
+    if (!up) {
+      _centreChain?.cancel();
+      _centreChain = Timer(loopCoverLimit, () {});
+    }
+    if (loop && up && !(_centreChain?.isActive ?? false)) return;
     _centreTimer?.cancel();
-    // Measured: up for 3-5 s after a start, resume or seek; a margin on top.
-    _centreTimer = Timer(const Duration(milliseconds: 5500), () {
+    _centreTimer = Timer(centreShow, () {
       if (!_disposed) notifyListeners();
     });
   }
+
+  /// Web: whether the middle of the picture needs our opaque play/pause over it:
+  /// YouTube's centre control may be up after a start or seek ([youtubeCentreUp]),
+  /// and it is up while the video is paused or not started (its play button). The
+  /// player draws its play/pause there, whatever the layout (QA round 8 iPhone M1:
+  /// a sideways phone had it in the bottom bar and nothing over the middle).
+  bool get centreCovered => web && !adShowing && (youtubeCentreUp || !playingOrBuffering);
+
+  /// YouTube is buffering our video (a seek, a loop jump, a slow network): the
+  /// play/pause cover shows a loading ring rather than "Play" (QA round 8 iPad M1,
+  /// iPhone L2). A short buffer (every seek has one) keeps the Pause icon, so a loop
+  /// jump never flickers Pause, Play, Pause.
+  bool get stalled => !adShowing && playerState == PlayerState.buffering && !(_stallGrace?.isActive ?? false);
+  Timer? _stallGrace;
+
+  /// How long a buffer lasts before the cover shows the loading ring.
+  static const stallAfter = Duration(milliseconds: 600);
+
+  /// Playback is wanted: playing, or buffering on the way to playing. The cover
+  /// shows Pause (or the loading ring), and a tap on it pauses.
+  bool get playingOrBuffering => playing || (!adShowing && playerState == PlayerState.buffering);
 
   // Ads ---------------------------------------------------------------------
 
@@ -484,7 +626,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
       _probing = true;
       try {
         final result = await controller.webViewController
-            .runJavaScriptReturningResult(_nativeProbe)
+            .runJavaScriptReturningResult(nativeAdProbe)
             .timeout(const Duration(seconds: 2));
         sample = parseNativeAdProbe(at, result);
       } catch (_) {
@@ -497,10 +639,6 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     if (ads.add(sample)) _onAdChanged();
   }
 
-  /// One script for the native webview: the same four readings as ytDirectRead.
-  static const _nativeProbe =
-      '(function(){try{var d=player.getVideoData()||{};return JSON.stringify({s:player.getPlayerState(),'
-      "t:player.getCurrentTime(),d:player.getDuration(),v:d.video_id||''});}catch(e){return '';}})()";
 
   void _onAdChanged() {
     final ad = adShowing;
@@ -630,6 +768,29 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
 
   bool _wasPlaying = false;
 
+  /// Whether closing the open lookup resumes the video (it was playing when the
+  /// lookup began).
+  bool get resumesAfterLookup => _wasPlaying;
+
+  bool _suspended = false;
+
+  /// Another page covers the player (the notification prompt after a first
+  /// Follow): a playing video pauses, and [resume] plays it again (QA round 7
+  /// iPhone L6). A video the learner had paused stays paused.
+  Future<void> suspend() async {
+    if (_suspended || !playing) return;
+    _suspended = true;
+    await controller.pauseVideo();
+  }
+
+  /// The page over the player has gone: plays again what [suspend] paused.
+  Future<void> resume() async {
+    if (!_suspended) return;
+    _suspended = false;
+    if (_disposed) return;
+    await controller.playVideo();
+  }
+
   /// Pause for a word lookup; [endLookup] resumes only if the video was playing.
   Future<void> beginLookup() async {
     _wasPlaying = playing;
@@ -669,8 +830,13 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   @override
   void dispose() {
     _centreTimer?.cancel();
+    _centreChain?.cancel();
+    _stallGrace?.cancel();
     _disposed = true;
+    _lifecycle.dispose();
     _adTimer?.cancel();
+    _ownSeek?.cancel();
+    _jumpHold?.cancel();
     _stopExitListener?.call();
     if (pseudoFullscreen) _web?.exit();
     _saveTimer?.cancel();
@@ -680,25 +846,5 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     unawaited(controller.close());
     positionListenable.dispose();
     super.dispose();
-  }
-}
-
-/// Parses the native probe's result (see PlayerSession._nativeProbe): a JSON
-/// string, which Android's webview returns quoted once more. Null if unreadable.
-AdSample? parseNativeAdProbe(Duration at, Object? result) {
-  try {
-    Object? v = result;
-    if (v is String && v.startsWith('"')) v = jsonDecode(v);
-    if (v is! String || v.isEmpty) return null;
-    final m = jsonDecode(v) as Map<String, dynamic>;
-    return AdSample(
-      at: at,
-      state: PlayerState.fromCode((m['s'] as num?)?.toInt() ?? -2),
-      time: (m['t'] as num?)?.toDouble() ?? 0,
-      duration: (m['d'] as num?)?.toDouble() ?? 0,
-      videoId: m['v'] as String? ?? '',
-    );
-  } catch (_) {
-    return null;
   }
 }

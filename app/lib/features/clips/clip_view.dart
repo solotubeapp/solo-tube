@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,8 +18,11 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheet_or_panel.dart' show sidePanelWidth;
+import '../../widgets/sheets.dart' show SheetRoom;
 import '../../widgets/speed_choices.dart';
 import '../../widgets/tap_target.dart';
+import '../player/player_screen.dart' show centreCoverSize;
 import 'clip_logic.dart';
 import 'clip_player.dart';
 import 'clip_text.dart';
@@ -40,9 +48,15 @@ class ClipActions {
 /// and a thin progress bar, the previous / current / next lines with the Vietnamese
 /// line in gold, the controls row, then channel, title and "Watch full video".
 class ClipView extends ConsumerStatefulWidget {
-  const ClipView({super.key, required this.clip, required this.playback, required this.actions, this.highlight});
+  const ClipView({super.key, required this.clip, required this.playback, required this.actions, this.highlight, this.linesRoom});
 
   final Clip clip;
+
+  /// The current clip's page: told the room under its lines on a landscape page
+  /// whose lines are under the video (a tablet held sideways), null otherwise. The
+  /// feed's sheets (speed, word) stay below the lines there, as the player's do
+  /// (QA round 8 iPad M2, L1).
+  final ValueNotifier<double?>? linesRoom;
 
   /// Null while this page has no player (only the current and next clips do).
   final ClipPlayback? playback;
@@ -58,6 +72,43 @@ class _ClipViewState extends ConsumerState<ClipView> {
   // the key moves it there whole, so turning the phone never re-creates the player
   // (its frame would load again, empty: QA round 6 iPhone H1, Android N1).
   final _videoKey = GlobalKey(debugLabel: 'clip-video');
+
+  /// A tablet held sideways with a word open: how much the video gives up so the
+  /// word sheet below the lines has its least height (SheetRoom.minHeight; QA round
+  /// 8 iPad L1). Grows from the measured room until it fits; back to 0 on close.
+  double _shrink = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.linesRoom?.addListener(_onRoom);
+  }
+
+  @override
+  void didUpdateWidget(ClipView old) {
+    super.didUpdateWidget(old);
+    if (old.linesRoom != widget.linesRoom) {
+      old.linesRoom?.removeListener(_onRoom);
+      widget.linesRoom?.addListener(_onRoom);
+    }
+    // A word opened: the room already measured may be short.
+    if (old.highlight == null && widget.highlight != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onRoom());
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.linesRoom?.removeListener(_onRoom);
+    super.dispose();
+  }
+
+  void _onRoom() {
+    final room = widget.linesRoom?.value;
+    if (room == null || highlight == null || !mounted) return;
+    final short = SheetRoom.minHeight - room;
+    if (short > 0.5) setState(() => _shrink += short);
+  }
 
   Clip get clip => widget.clip;
   ClipActions get actions => widget.actions;
@@ -82,8 +133,15 @@ class _ClipViewState extends ConsumerState<ClipView> {
           showEn: prefs.showEn,
           showTr: prefs.showNative,
         );
-        final layout = ClipLayout.of(context, box.biggest, captions);
+        final keepsRoom = !ClipLayout.isSideBySide(box.biggest) && box.biggest.width > box.biggest.height;
+        if (highlight == null || !keepsRoom) _shrink = 0;
+        final layout = ClipLayout.of(context, box.biggest, captions, shrink: _shrink);
         final compact = layout.compact;
+        // Side by side with a word open: the word panel slides in from the left over
+        // the paused video, and is wider than it on a phone; the lines start right of
+        // it, so the one with the word is whole (QA round 7 iPhone L3).
+        final padding = compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding;
+        final clearOfPanel = side && highlight != null ? ClipLayout.panelOverlap(MediaQuery.sizeOf(context).width, layout.videoWidth) : 0.0;
         final video = SizedBox(
           key: _videoKey,
           height: layout.videoHeight,
@@ -91,7 +149,7 @@ class _ClipViewState extends ConsumerState<ClipView> {
           child: _ClipVideo(clip: clip, playback: pb, window: window),
         );
         final lines = Padding(
-          padding: compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding,
+          padding: padding.copyWith(left: padding.left + clearOfPanel),
           child: ClipRect(
             child: Align(
               // A tablet's page has room to spare under the lines: they sit in the
@@ -103,7 +161,14 @@ class _ClipViewState extends ConsumerState<ClipView> {
                   : Consumer(
                       builder: (context, ref, _) {
                         final saved = savedWordKeys(ref.watch(savedWordsProvider));
-                        return ClipLines(
+                        final room = widget.linesRoom;
+                        if (room != null && !keepsRoom && room.value != null) {
+                          SchedulerBinding.instance.addPostFrameCallback((_) => room.value = null);
+                        }
+                        final screenHeight = MediaQuery.sizeOf(context).height;
+                        return _ReportBottom(
+                          onBottom: room == null || !keepsRoom ? null : (bottom) => room.value = math.max(0, screenHeight - bottom),
+                          child: ClipLines(
                           window: window,
                           position: position,
                           showEn: prefs.showEn,
@@ -112,6 +177,7 @@ class _ClipViewState extends ConsumerState<ClipView> {
                           highlight: highlight,
                           scale: prefs.subSize,
                           onWord: (w, cue, i) => actions.onWord(clip, w, cue, i),
+                          ),
                         );
                       },
                     ),
@@ -134,6 +200,9 @@ class _ClipViewState extends ConsumerState<ClipView> {
                 width: layout.videoWidth,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
+                  // The progress bar runs the video's width from its left edge, not
+                  // out from the middle (QA round 8 Android L2).
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ColoredBox(color: StColors.black, child: video),
                     ClipProgressBar(window: window, position: position),
@@ -228,12 +297,21 @@ class ClipLayout {
 
   static bool isSideBySide(Size size) => size.height.isFinite && size.width >= size.height * sideBySideAspect;
 
+  /// Side by side, how far the word panel (opened from the left of a [window]
+  /// wide screen) reaches past a [videoWidth] wide video column: the lines move
+  /// right by that much while it is open.
+  static double panelOverlap(double window, double videoWidth) => math.max(0, sidePanelWidth(window) - videoWidth);
+
   /// The width the caption lines get on a page of [size].
   static double captionWidth(Size size) => (isSideBySide(size) ? size.width / 2 : size.width) - captionPadding.horizontal;
 
   /// The page's layout for its [size], when the current lines need [captions]
   /// pixels.
-  static ClipLayout of(BuildContext context, Size size, double captions) {
+  ///
+  /// [shrink]: how much shorter the video is made (upright layouts only, never below
+  /// half its full height), so the lines move up: a word sheet kept below them has
+  /// room (see ClipView.linesRoom).
+  static ClipLayout of(BuildContext context, Size size, double captions, {double shrink = 0}) {
     final scaler = MediaQuery.textScalerOf(context);
     final tap = minTapTarget(context);
     final titleLine = scaler.scale(14) * 1.4;
@@ -250,10 +328,11 @@ class ClipLayout {
     }
     final full = size.width * 9 / 16;
     final normal = full + progress + captionPadding.vertical + captions + tap + infoGap + info(2, 8) + bottom;
-    if (!size.height.isFinite || size.height >= normal) return ClipLayout._(full, false, 2);
+    double shrunk(double video) => shrink <= 0 ? video : math.max(math.min(video, full * minVideoFactor), video - shrink);
+    if (!size.height.isFinite || size.height >= normal) return ClipLayout._(shrunk(full), false, 2);
     final lines = size.height - progress - rest(1) >= full * minVideoFactor ? 1 : 0;
     final video = (size.height - progress - rest(lines)).clamp(full * minVideoFactor, full);
-    return ClipLayout._(video.toDouble(), true, lines);
+    return ClipLayout._(shrunk(video.toDouble()), true, lines);
   }
 
   /// Where the video is drawn on a page of [size] (side by side, the video, its
@@ -284,40 +363,62 @@ class _ClipVideo extends StatelessWidget {
               listenable: pb ?? const AlwaysStoppedAnimation<double>(0),
               builder: (context, _) => _Mask(clip: clip, playback: pb),
             ),
-            Positioned(
-              left: 10,
-              top: 10,
-              child: IgnorePointer(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(6)),
-                  child: pb == null
-                      ? Text(clipChipLabel(0, clip.duration), style: _chipStyle)
-                      : ValueListenableBuilder<double>(
-                          valueListenable: pb.position,
-                          builder: (context, t, _) => Text(clipChipLabel(window.elapsed(t), clip.duration), style: _chipStyle),
+            if (pb != null) _AdAnnouncer(playback: pb),
+            ListenableBuilder(
+              listenable: pb ?? const AlwaysStoppedAnimation<double>(0),
+              builder: (context, _) {
+                final ad = pb != null && pb.adShowing;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      left: 10,
+                      top: 10,
+                      child: IgnorePointer(
+                        // During an ad: "Ad" in place of the clip's time, which stands
+                        // still. Not in the semantics tree (a node over the picture takes
+                        // the ad's taps on the web): the ad is announced instead.
+                        child: ExcludeSemantics(
+                          excluding: ad,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(6)),
+                            child: ad
+                                ? const Text('Ad · Your clip continues after it', key: ValueKey('clip-ad-label'), style: _chipStyle)
+                                : pb == null
+                                ? Text(clipChipLabel(0, clip.duration), style: _chipStyle)
+                                : ValueListenableBuilder<double>(
+                                    valueListenable: pb.position,
+                                    builder: (context, t, _) => Text(clipChipLabel(window.elapsed(t), clip.duration), style: _chipStyle),
+                                  ),
+                          ),
                         ),
-                ),
-              ),
-            ),
-            // On the web the YouTube iframe would swallow taps and drags: the
-            // interceptor keeps them in Flutter (tap = play/pause, drag = next clip).
-            Positioned.fill(
-              child: PointerInterceptor(
-                child: Semantics(
-                  button: true,
-                  label: 'Play or pause the clip',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: pb == null
-                        ? null
-                        : () {
-                            HapticFeedback.selectionClick();
-                            pb.togglePlay();
-                          },
-                  ),
-                ),
-              ),
+                      ),
+                    ),
+                    // On the web the YouTube iframe would swallow taps and drags: the
+                    // interceptor keeps them in Flutter (tap = play/pause, drag = next
+                    // clip). During an ad the taps are YouTube's (its Skip button).
+                    if (!ad)
+                      Positioned.fill(
+                        child: PointerInterceptor(
+                          child: Semantics(
+                            button: true,
+                            label: 'Play or pause the clip',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: pb == null
+                                  ? null
+                                  : () {
+                                      HapticFeedback.selectionClick();
+                                      pb.togglePlay();
+                                    },
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -344,13 +445,20 @@ class _Mask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pb = playback;
+    // An ad: YouTube's own UI must show, and nothing of ours over it.
+    if (pb != null && pb.adShowing) return const SizedBox.shrink();
     final poster = pb == null || !pb.started || pb.failed;
     final paused = pb != null && pb.started && !pb.playing && !pb.failed;
     final playing = pb != null && pb.playing;
     final centre = pb != null && playing && pb.youtubeCentreUp;
     if (playing && !centre) return const SizedBox.shrink();
-    // On the web the button stands over YouTube's own centre disc: opaque, larger.
+    // On the web the button stands over YouTube's own centre disc: opaque, and as
+    // big as that disc is in a player this wide (QA round 8 iPad M3).
     final web = ClipPlayback.web;
+    return LayoutBuilder(builder: (context, box) => _build(pb, poster, paused, centre, web, clipCentreSize(box.maxWidth)));
+  }
+
+  Widget _build(ClipPlayback? pb, bool poster, bool paused, bool centre, bool web, double size) {
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
@@ -374,8 +482,8 @@ class _Mask extends StatelessWidget {
                 children: [
                   Container(
                     key: const ValueKey('clip-centre-button'),
-                    width: web ? 72 : 60,
-                    height: web ? 72 : 60,
+                    width: size,
+                    height: size,
                     decoration: BoxDecoration(
                       color: web ? Colors.black : Colors.black.withValues(alpha: 0.55),
                       shape: BoxShape.circle,
@@ -383,7 +491,7 @@ class _Mask extends StatelessWidget {
                     child: Icon(
                       centre ? Icons.pause_rounded : Icons.play_arrow_rounded,
                       color: Colors.white,
-                      size: web ? 40 : 36,
+                      size: web ? size * 0.55 : 36,
                     ),
                   ),
                   if (pb.needsTap) ...[
@@ -405,6 +513,98 @@ class _Mask extends StatelessWidget {
     );
   }
 }
+
+/// The clip's centre button in a [videoWidth] wide video: on the web the size of
+/// the cover over YouTube's centre control (see centreCoverSize), else 60.
+double clipCentreSize(double videoWidth) => ClipPlayback.web ? centreCoverSize(videoWidth) : 60;
+
+/// Tells a screen reader when an ad starts in place of the clip.
+class _AdAnnouncer extends StatefulWidget {
+  const _AdAnnouncer({required this.playback});
+  final ClipPlayback playback;
+
+  @override
+  State<_AdAnnouncer> createState() => _AdAnnouncerState();
+}
+
+class _AdAnnouncerState extends State<_AdAnnouncer> {
+  bool _ad = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ad = widget.playback.adShowing;
+    widget.playback.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(_AdAnnouncer old) {
+    super.didUpdateWidget(old);
+    if (old.playback != widget.playback) {
+      old.playback.removeListener(_changed);
+      widget.playback.addListener(_changed);
+    }
+  }
+
+  void _changed() {
+    if (widget.playback.disposed) return;
+    final ad = widget.playback.adShowing;
+    if (ad == _ad) return;
+    _ad = ad;
+    if (ad && mounted) unawaited(SemanticsService.sendAnnouncement(View.of(context), clipAdNotice, TextDirection.ltr));
+  }
+
+  @override
+  void dispose() {
+    widget.playback.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// Tells [onBottom] where its child's bottom edge is on screen, after each frame
+/// that moved it.
+class _ReportBottom extends SingleChildRenderObjectWidget {
+  const _ReportBottom({required this.onBottom, required super.child});
+  final void Function(double bottom)? onBottom;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderReportBottom(onBottom);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderReportBottom renderObject) => renderObject.onBottom = onBottom;
+}
+
+class _RenderReportBottom extends RenderProxyBox {
+  _RenderReportBottom(this._onBottom);
+  void Function(double bottom)? _onBottom;
+  double? _last;
+
+  set onBottom(void Function(double bottom)? f) {
+    if (f == _onBottom) return;
+    _onBottom = f;
+    _last = null;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    final f = _onBottom;
+    if (f == null) return;
+    final bottom = localToGlobal(Offset(0, size.height)).dy;
+    if (bottom == _last) return;
+    _last = bottom;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (attached && _onBottom == f) f(bottom);
+    });
+  }
+}
+
+/// What a screen reader hears when an ad starts in place of a clip.
+const clipAdNotice = 'Ad playing. Your clip continues after it.';
 
 class _ControlsRow extends ConsumerWidget {
   const _ControlsRow({required this.clip, required this.playback, required this.actions});

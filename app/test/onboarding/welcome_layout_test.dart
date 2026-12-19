@@ -47,4 +47,19 @@ void main() {
     await pump(t, const Size(393, 659));
     expect(t.getRect(find.textContaining('Tap any word')).bottom, lessThanOrEqualTo(t.getRect(find.text('Get started')).top));
   });
+
+  for (final size in const [Size(320, 568), Size(320, 658), Size(360, 640)]) {
+    testWidgets('${size.width.toInt()}x${size.height.toInt()} at 130%: the word card clears the badge and the subtitle (QA round 8 Android)', (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(t, size);
+      expect(t.takeException(), isNull);
+      final popup = t.getRect(find.byKey(const ValueKey('demo-word-popup')));
+      final save = t.getRect(find.text('+ Save word'));
+      final subtitle = t.getRect(find.textContaining('costs more than my lunch'));
+      expect(save.bottom, lessThanOrEqualTo(subtitle.top), reason: '"+ Save word" clear of the sentence');
+      expect(popup.bottom, lessThanOrEqualTo(subtitle.top));
+      expect(popup.top, greaterThanOrEqualTo(t.getRect(find.text('B1 · Just right')).bottom));
+    });
+  }
 }

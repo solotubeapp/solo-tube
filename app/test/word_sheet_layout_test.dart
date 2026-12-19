@@ -12,6 +12,7 @@ import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/premium.dart';
 import 'package:solo_tube/theme/app_theme.dart';
+import 'package:solo_tube/widgets/sheet_or_panel.dart';
 import 'package:solo_tube/widgets/sheets.dart';
 
 import 'support/fake_audio.dart';
@@ -47,8 +48,9 @@ final _country = DictEntry.fromJson({
   'tip': 'Nhấn âm 1: COUN-try; "ou" như "ă" /ʌ/, không phải /aʊ/.',
 });
 
-/// Opens the word sheet the way the player and Clips do, on a screen of [size].
-Future<void> openSheet(WidgetTester t, Size size) async {
+/// Opens the word sheet the way the player and Clips do, on a screen of [size]:
+/// a bottom sheet, or with [side] a side panel on that edge.
+Future<void> openSheet(WidgetTester t, Size size, {PanelSide? side, bool resumes = true}) async {
   await t.runAsync(loadFonts);
   t.view.physicalSize = size * 3;
   t.view.devicePixelRatio = 3;
@@ -68,11 +70,21 @@ Future<void> openSheet(WidgetTester t, Size size) async {
           builder: (context) => Scaffold(
             body: Center(
               child: TextButton(
-                onPressed: () => showAppSheet<void>(
-                  context: context,
-                  builder: (_) =>
-                      WordSheet(word: 'country', sentence: 'Singapore is a tiny country, with no natural resources.', videoId: 'v1', at: 3, onReplay: () {}),
-                ),
+                onPressed: () {
+                  Widget sheet(BuildContext _) => WordSheet(
+                    word: 'country',
+                    sentence: 'Singapore is a tiny country, with no natural resources.',
+                    videoId: 'v1',
+                    at: 3,
+                    onReplay: () {},
+                    resumesVideo: resumes,
+                  );
+                  if (side == null) {
+                    showAppSheet<void>(context: context, builder: sheet);
+                  } else {
+                    showSheetOrPanel<void>(context: context, builder: sheet, panel: (_) => true, side: side);
+                  }
+                },
                 child: const Text('open'),
               ),
             ),
@@ -135,5 +147,50 @@ void main() {
     expect(t.getRect(find.byKey(const ValueKey('save-word-button'))).top, saveTop, reason: 'buttons stay put');
     expect(find.textContaining('IN THIS VIDEO'), findsOneWidget);
     expect(t.getRect(find.textContaining('IN THIS VIDEO')).bottom, lessThan(saveTop));
+  });
+
+  group('as a side panel (QA round 7 Android L6, iPhone L4)', () {
+    for (final (name, size) in [('640x360', const Size(640, 360)), ('844x390', const Size(844, 390)), ('667x375', const Size(667, 375))]) {
+      for (final side in PanelSide.values) {
+        testWidgets('$name, ${side.name}: the whole height, no drag handle, the buttons at the bottom', (t) async {
+          await openSheet(t, size, side: side);
+          final panel = t.getRect(find.byKey(const ValueKey('side-panel')));
+          final body = t.getRect(find.byKey(const ValueKey('word-sheet-body')));
+          expect(body.top, 0);
+          expect(body.bottom, size.height, reason: 'nothing shows through under it');
+          expect(body.width, panel.width);
+          expect(side == PanelSide.right ? panel.right : panel.left, side == PanelSide.right ? size.width : 0);
+          // No bottom-sheet handle (a 40x5 bar) in a panel.
+          expect(find.byWidgetPredicate((w) => w is Container && w.constraints?.maxWidth == 40 && w.constraints?.maxHeight == 5), findsNothing);
+          final actions = t.getRect(find.byKey(const ValueKey('word-actions')));
+          expect(actions.bottom, size.height, reason: 'pinned to the bottom');
+          // The details go on below the buttons: a hairline over them says so.
+          final details = find.ancestor(of: find.text('TIẾNG VIỆT'), matching: find.byType(Scrollable)).first;
+          final pos = t.state<ScrollableState>(details).position;
+          expect(pos.maxScrollExtent, greaterThan(0));
+          final bar = t.widget<Container>(find.byKey(const ValueKey('word-actions')));
+          expect((bar.decoration! as BoxDecoration).border, isNotNull);
+          expect((bar.decoration! as BoxDecoration).color, isNotNull, reason: 'its own background over the list');
+          // Scrolled to the end, nothing is left under the buttons: no hairline.
+          pos.jumpTo(pos.maxScrollExtent);
+          await t.pumpAndSettle();
+          final end = t.widget<Container>(find.byKey(const ValueKey('word-actions')));
+          expect((end.decoration! as BoxDecoration).border, isNull);
+          expect(t.getRect(find.byTooltip('Replay this sentence')).bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('word-actions'))).top));
+        });
+      }
+    }
+
+    testWidgets('a bottom sheet with room for everything has no hairline', (t) async {
+      await openSheet(t, const Size(430, 932));
+      final bar = t.widget<Container>(find.byKey(const ValueKey('word-actions')));
+      expect((bar.decoration! as BoxDecoration).border, isNull);
+    });
+  });
+
+  testWidgets('the close button says whether the video resumes (QA round 7 iPhone L7)', (t) async {
+    await openSheet(t, const Size(390, 844), resumes: false);
+    expect(find.byTooltip('Close'), findsOneWidget);
+    expect(find.byTooltip('Close and resume video'), findsNothing);
   });
 }

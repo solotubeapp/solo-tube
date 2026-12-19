@@ -175,6 +175,13 @@ class ExplainSheet extends ConsumerStatefulWidget {
   final int? cue;
   final double? at;
 
+  /// Below this height the sheet gives the explanation the room: the Free uses
+  /// row and the "full app" note scroll with it instead of staying pinned, and a
+  /// sheet kept under the player's subtitle line leaves out the quoted sentence,
+  /// which is in view right above it (QA round 7 iPad M2: two lines of the
+  /// answer were left in landscape).
+  static const shortHeight = 480.0;
+
   @override
   ConsumerState<ExplainSheet> createState() => _ExplainSheetState();
 }
@@ -310,13 +317,19 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
     final r = _r;
     final quota = r?.quota ?? ref.watch(explainQuotaProvider).value;
     final free = quota != null && !quota.premium;
+    // Sized to its content (a one-line answer is a short sheet, review #16), up to
+    // 84% of the screen; longer answers scroll.
+    final maxHeight = SheetRoom.limit(context, mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5);
+    final short = maxHeight < ExplainSheet.shortHeight;
+    final lineInView = short && SheetRoom.maybeOf(context) != null;
+    final quotaRow = free && r != null ? _quotaRow(quota) : null;
+    final fullAppOnly = r != null && !r.followupsSupported;
     return PointerInterceptor(
       child: Padding(
         padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
         child: Container(
-          // Sized to its content (a one-line answer is a short sheet, review #16),
-          // up to 84% of the screen; longer answers scroll.
-          constraints: BoxConstraints(maxHeight: SheetRoom.limit(context, mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5)),
+          key: const ValueKey('explain-sheet'),
+          constraints: BoxConstraints(maxHeight: maxHeight),
           decoration: BoxDecoration(
             color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -341,55 +354,71 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14)),
-                      child: Text(
-                        '“${r?.sentence.isNotEmpty == true ? r!.sentence : widget.sentence}”',
-                        style: TextStyle(fontSize: 15, height: 1.45, fontWeight: FontWeight.w600, color: p.text),
+                    if (!lineInView) ...[
+                      Container(
+                        key: const ValueKey('explain-quote'),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14)),
+                        child: Text(
+                          '“${r?.sentence.isNotEmpty == true ? r!.sentence : widget.sentence}”',
+                          style: TextStyle(fontSize: 15, height: 1.45, fontWeight: FontWeight.w600, color: p.text),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
+                      const SizedBox(height: 14),
+                    ],
                     if (r != null) ..._answer(r) else if (_error != null) _errorView(_error!) else const _Thinking(lines: 4),
+                    // A short sheet: the rest scrolls after the explanation.
+                    if (short && quotaRow != null) Padding(padding: const EdgeInsets.only(top: 4), child: quotaRow),
+                    if (short && fullAppOnly) Padding(padding: const EdgeInsets.only(top: 12), child: _fullAppNote()),
                   ],
                 ),
               ),
-              if (free && r != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: Material(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => showPremium(context, feature: 'AI explain'),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        child: Row(
-                          children: [
-                            Icon(Icons.workspace_premium_outlined, size: 18, color: p.text),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                // How many are left, not only the allowance (QA round 4 #18).
-                                '${quota.freeLeft} of ${quota.freeLimit} free left (1 sentence + 2 follow-ups each). Premium: unlimited.',
-                                style: TextStyle(fontSize: 13, height: 1.4, color: p.text2),
-                              ),
-                            ),
-                            Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              _inputBar(r),
+              if (!short && quotaRow != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: quotaRow),
+              if (short && fullAppOnly) SizedBox(height: 12 + mq.padding.bottom) else _inputBar(r, short: short),
             ],
           ),
         ),
       ),
     );
   }
+
+  /// "3 of 5 free left …", which opens Premium.
+  Widget _quotaRow(ExplainQuota quota) {
+    final p = context.pal;
+    return Material(
+      key: const ValueKey('explain-quota'),
+      color: p.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => showPremium(context, feature: 'AI explain'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(Icons.workspace_premium_outlined, size: 18, color: p.text),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  // How many are left, not only the allowance (QA round 4 #18).
+                  '${quota.freeLeft} of ${quota.freeLimit} free left (1 sentence + 2 follow-ups each). Premium: unlimited.',
+                  style: TextStyle(fontSize: 13, height: 1.4, color: p.text2),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _fullAppNote() => Text(
+    'Follow-up questions work in the full app.',
+    key: const ValueKey('explain-full-app'),
+    textAlign: TextAlign.center,
+    style: TextStyle(fontSize: 13, color: context.pal.muted),
+  );
 
   Widget _header(ExplainQuota? q) {
     final p = context.pal;
@@ -604,10 +633,10 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
     _ => 'AI explain is busy right now. Try again in a moment.',
   };
 
-  Widget _inputBar(ExplainResult? r) {
+  Widget _inputBar(ExplainResult? r, {bool short = false}) {
     final p = context.pal;
     final mq = MediaQuery.of(context);
-    final bottom = (mq.viewInsets.bottom > 0 ? 12 : 30 + mq.padding.bottom * 0.3).toDouble();
+    final bottom = (mq.viewInsets.bottom > 0 || short ? 12 : 30 + mq.padding.bottom * 0.3).toDouble();
     // Nothing to ask about when the sentence couldn't be explained.
     if (r == null && _error != null) return SizedBox(height: bottom);
     if (r != null && !r.followupsSupported) {
@@ -616,11 +645,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: p.border)),
         ),
-        child: Text(
-          'Follow-up questions work in the full app.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: p.muted),
-        ),
+        child: _fullAppNote(),
       );
     }
     final enabled = r != null && r.followupsLeft > 0 && _pending == null;

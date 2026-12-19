@@ -9,15 +9,18 @@ import '../../widgets/common.dart';
 import '../profile/video_menu.dart';
 
 class VideoCardTile extends ConsumerWidget {
-  const VideoCardTile({super.key, required this.video, this.onOpen});
+  const VideoCardTile({super.key, required this.video, this.onOpen, this.titleLines = 2});
   final VideoCard video;
   final VoidCallback? onOpen;
+
+  /// Lines the title may take before "…": the narrower cards of the tablet grid
+  /// allow three (QA round 7 iPad L1).
+  final int titleLines;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
     final level = ref.watch(profileProvider.select((s) => s.level));
-    final meta = [video.channel.title, if (video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · ');
     return Semantics(
       button: true,
       label: '${video.title}, ${video.channel.title}, ${formatDuration(video.durationSec)}',
@@ -45,16 +48,21 @@ class VideoCardTile extends ConsumerWidget {
                       children: [
                         Text(
                           video.title,
-                          maxLines: 2,
+                          maxLines: titleLines,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.35),
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          meta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: p.muted),
+                        LayoutBuilder(
+                          builder: (context, c) {
+                            final style = DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: 13, color: p.muted));
+                            return Text(
+                              cardMeta(video, maxWidth: c.maxWidth, style: style, scaler: MediaQuery.textScalerOf(context)),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: style,
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -131,4 +139,18 @@ class ContinueBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The line under a card's title: channel · topic · duration. When that doesn't fit
+/// [maxWidth], the topic is left out so the channel and the duration stay whole
+/// ("Veritasium · Science & Explaine…", QA round 7 iPad L1).
+@visibleForTesting
+String cardMeta(VideoCard video, {required double maxWidth, required TextStyle style, TextScaler scaler = TextScaler.noScaling}) {
+  String line(bool topic) => [video.channel.title, if (topic && video.topicName.isNotEmpty) video.topicName, formatDuration(video.durationSec)].join(' · ');
+  final full = line(true);
+  if (video.topicName.isEmpty || !maxWidth.isFinite) return full;
+  final painter = TextPainter(text: TextSpan(text: full, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout();
+  final fits = painter.width <= maxWidth;
+  painter.dispose();
+  return fits ? full : line(false);
 }

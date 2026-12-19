@@ -83,8 +83,8 @@ void main() {
         ),
       );
       await t.pump(const Duration(seconds: 1));
-      // Terms and Privacy Policy are links inside a sentence.
-      expect(smallTargets(t, ignore: {'Terms', 'Privacy Policy'}), isEmpty);
+      // Terms and Privacy Policy too: full-size targets over their words (QA round 7 iPhone L5).
+      expect(smallTargets(t), isEmpty);
       semantics.dispose();
     }, variant: phones);
   }

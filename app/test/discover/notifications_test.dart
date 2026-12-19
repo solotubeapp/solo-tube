@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/features/channels/follow_controller.dart';
 import 'package:solo_tube/features/notifications/notifications_controller.dart';
@@ -71,6 +72,76 @@ void main() {
       push.foregrounds.add({'type': 'new_video', 'video_id': 'abcdefghijk'});
       await settle();
       expect(c.read(unreadCountProvider), 4);
+    });
+  });
+
+  group('inbox paging and opened pushes', () {
+    test('Load more appends the next page once, skipping items already shown; errors keep the list', () async {
+      final repo = _PagedRepo();
+      final c = discoverContainer(await memoryStore(), repo);
+      addTearDown(c.dispose);
+      c.listen(inboxProvider, (_, _) {});
+      await settle();
+      final inbox = c.read(inboxProvider.notifier);
+      expect(c.read(inboxProvider).items.map((i) => i.id), ['1', '2']);
+      expect(c.read(inboxProvider).hasMore, isTrue);
+
+      repo.failNext = true;
+      await inbox.loadMore();
+      expect(c.read(inboxProvider).error, isNotNull);
+      expect(c.read(inboxProvider).items, hasLength(2));
+      expect(c.read(inboxProvider).hasMore, isTrue, reason: 'the cursor is kept to try again');
+
+      final first = inbox.loadMore();
+      await inbox.loadMore(); // already loading: ignored
+      await first;
+      expect(repo.cursors, ['p2', 'p2']);
+      expect(c.read(inboxProvider).items.map((i) => i.id), ['1', '2', '3']);
+      expect(c.read(inboxProvider).hasMore, isFalse);
+      await inbox.loadMore(); // nothing more
+      expect(repo.cursors, hasLength(2));
+    });
+
+    test('a failed first load is an error with nothing listed', () async {
+      final repo = _PagedRepo()..failNext = true;
+      final c = discoverContainer(await memoryStore(), repo);
+      addTearDown(c.dispose);
+      c.listen(inboxProvider, (_, _) {});
+      await settle();
+      expect(c.read(inboxProvider).error, isNotNull);
+      expect(c.read(inboxProvider).loadedOnce, isTrue);
+    });
+
+    test('a tapped notification opens its page (also the one that launched the app); unknown ones are ignored', () async {
+      final repo = FakeRepo()..unread = 1;
+      final push = FakePush()..initial = {'route': '/notifications'};
+      final c = discoverContainer(await memoryStore(), repo, push: push);
+      addTearDown(c.dispose);
+      c.listen(unreadCountProvider, (_, _) {});
+      final router = _RecordingRouter();
+      final opened = router.pushed;
+      final ctrl = c.read(pushControllerProvider.notifier)..router = router;
+      await ctrl.start();
+      await settle();
+      expect(opened.last, '/notifications');
+      expect(c.read(unreadCountProvider), 1);
+
+      push.opens.add({'video_id': 'abcdefghijk'});
+      await settle();
+      expect(opened.last, '/watch/abcdefghijk');
+      final n = opened.length;
+      push.opens.add({'route': 'https://evil.example'});
+      await settle();
+      expect(opened, hasLength(n));
+    });
+
+    test('a token that cannot be read is logged, not thrown', () async {
+      final repo = FakeRepo();
+      final c = discoverContainer(await memoryStore(), repo, push: _NoTokenPush(permitted: true));
+      addTearDown(c.dispose);
+      await c.read(pushControllerProvider.notifier).start();
+      expect(c.read(pushControllerProvider), PushPermission.granted);
+      expect(repo.pushTokens, isEmpty);
     });
   });
 
@@ -343,4 +414,33 @@ class _FailingRepo extends FakeRepo {
 class _NamedRepo extends FakeRepo {
   @override
   Future<ChannelSummary> channel(String id) async => ChannelSummary(id: id, title: 'Rail Stories', thumbnailUrl: '', videoCount: 3, levelMin: 4, levelMax: 6);
+}
+
+class _PagedRepo extends FakeRepo {
+  bool failNext = false;
+  final cursors = <String?>[];
+  @override
+  Future<InboxPage> notifications({String? cursor}) async {
+    if (cursor != null) cursors.add(cursor);
+    if (failNext) {
+      failNext = false;
+      throw Exception('offline');
+    }
+    return cursor == null ? InboxPage([inboxItem('1'), inboxItem('2')], 'p2', 0) : InboxPage([inboxItem('2'), inboxItem('3')], null, 0);
+  }
+}
+
+class _NoTokenPush extends FakePush {
+  _NoTokenPush({super.permitted});
+  @override
+  Future<String?> token() async => throw Exception('no APNs token yet');
+}
+
+class _RecordingRouter extends Fake implements GoRouter {
+  final pushed = <String>[];
+  @override
+  Future<T?> push<T extends Object?>(String location, {Object? extra}) async {
+    pushed.add(location);
+    return null;
+  }
 }

@@ -253,6 +253,60 @@ void main() {
         });
       }
 
+      testWidgets('turning the phone with the keyboard up keeps the field focused (QA round 7 Android L1)', (tester) async {
+        await pumpScreen(tester, videoId: 'vid00000001', size: const Size(412, 915));
+        final input = find.byKey(const ValueKey('dictation-input'));
+        await tester.tap(input);
+        await tester.enterText(input, 'history first');
+        await tester.pump();
+        bool focused() => tester.widget<EditableText>(find.descendant(of: input, matching: find.byType(EditableText))).focusNode.hasFocus;
+        expect(focused(), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        for (final size in const [Size(915, 412), Size(412, 915)]) {
+          tester.view.physicalSize = size * 3;
+          await tester.pumpAndSettle();
+          expect(find.text('history first'), findsOneWidget, reason: '$size: the text is kept');
+          expect(focused(), isTrue, reason: '$size: the field keeps focus');
+          expect(tester.testTextInput.isVisible, isTrue, reason: '$size: the keyboard stays up');
+        }
+        // Not focused before the turn: not focused after it.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        tester.view.physicalSize = const Size(915, 412) * 3;
+        await tester.pumpAndSettle();
+        expect(focused(), isFalse);
+      });
+
+      testWidgets('the field is the same in both layouts, and focus lost in the turn comes back (QA round 8 Android M2)', (tester) async {
+        await pumpScreen(tester, videoId: 'vid00000001', size: const Size(412, 915));
+        final input = find.byKey(const ValueKey('dictation-input'));
+        TextField field() => tester.widget<TextField>(input);
+        final upright = (field().minLines, field().maxLines);
+        await tester.tap(input);
+        await tester.enterText(input, 'history first');
+        await tester.pump();
+        tester.view.physicalSize = const Size(915, 412) * 3;
+        await tester.pumpAndSettle();
+        expect((field().minLines, field().maxLines), upright, reason: 'a field whose settings change is made again on the web, unfocused');
+        bool focused() => tester.widget<EditableText>(find.descendant(of: input, matching: find.byType(EditableText))).focusNode.hasFocus;
+        // The browser dropped the focus in the turn (the web engine): it is asked for again.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        expect(focused(), isFalse);
+        (tester.state(find.byType(DictationScreen)) as dynamic).refocusAfterTurn();
+        await tester.pump();
+        expect(focused(), isTrue);
+        expect(find.text('history first'), findsOneWidget);
+        // A tap in the box under the two lines types in the field too.
+        FocusManager.instance.primaryFocus?.unfocus();
+        tester.view.physicalSize = const Size(412, 915) * 3;
+        await tester.pumpAndSettle();
+        final box = tester.getRect(find.ancestor(of: input, matching: find.byType(GestureDetector)).first);
+        await tester.tapAt(Offset(box.center.dx, box.bottom - 4));
+        await tester.pump();
+        expect(focused(), isTrue);
+      });
+
       testWidgets('turning the phone moves the card (and its hidden player), it is not built again', (tester) async {
         await pumpScreen(tester, videoId: 'vid00000001');
         final player = tester.element(find.byKey(const ValueKey('dictation-video')));
@@ -329,6 +383,13 @@ void main() {
       expect(find.textContaining('“second” here means'), findsOneWidget);
       expect(find.text('Tàu ở đây chạy đúng giờ, đến từng giây.'), findsOneWidget);
       expect(find.text('Hide hint'), findsNothing, reason: 'hint goes away once checked');
+      // A 32 px pill, 48 px to touch (QA round 7 Android L4: 90x32).
+      final save = find.byKey(const ValueKey('dictation-save-word'));
+      final pill = find.descendant(of: save, matching: find.byType(Material));
+      expect(tester.getSize(pill).height, 32);
+      expect(tester.getSize(save).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(save).width, greaterThanOrEqualTo(48));
+      expectTouchArea(tester, pill, save);
       await tester.tap(find.text('Save word'));
       await tester.pumpAndSettle();
       expect(find.text('Saved'), findsOneWidget);

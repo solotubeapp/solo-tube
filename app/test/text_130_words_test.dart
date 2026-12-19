@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/core/providers.dart';
+import 'package:solo_tube/core/site_links.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/onboarding/topics_screen.dart';
 import 'package:solo_tube/features/profile/settings_screen.dart';
@@ -101,7 +102,7 @@ void main() {
       expect(b.left, greaterThan(a.right));
     });
 
-    const titles = ['Subscription', 'Devices', 'Native language', 'English level', 'Flashcard front side', 'Subtitle size'];
+    const titles = ['Subscription', 'Devices', 'Native language', 'English level', 'Flashcard front side', 'Subtitle size', 'Version'];
 
     for (final light in [false, true]) {
       testWidgets('Settings: titles whole, values under them (${light ? 'light' : 'dark'})', (tester) async {
@@ -130,6 +131,13 @@ void main() {
         final sizes = tester.getRect(find.byType(SegmentedButton<double>));
         expect(sizes.top, greaterThanOrEqualTo(label.bottom - 1));
         expect(sizes.right, lessThanOrEqualTo(320));
+        // The version number sits under "Version" (QA round 7 Android L5: "Ve / rsi / on").
+        final version = find.byKey(const ValueKey('settings-version'));
+        await tester.scrollUntilVisible(version, 120, scrollable: scrollable);
+        await tester.pumpAndSettle();
+        final vTitle = tester.getRect(find.descendant(of: version, matching: find.text('Version')));
+        final vValue = tester.getRect(find.descendant(of: version, matching: find.textContaining(appVersionLabel)));
+        expect(vValue.top, greaterThanOrEqualTo(vTitle.bottom - 1));
         expect(tester.takeException(), isNull);
       });
     }
@@ -142,6 +150,12 @@ void main() {
       final free = tester.getRect(find.text('Free'));
       expect(free.left, greaterThan(sub.right));
       expect((free.center.dy - sub.center.dy).abs(), lessThan(4));
+      final version = find.byKey(const ValueKey('settings-version'));
+      await tester.scrollUntilVisible(version, 120, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      final vTitle = tester.getRect(find.descendant(of: version, matching: find.text('Version')));
+      final vValue = tester.getRect(find.descendant(of: version, matching: find.textContaining(appVersionLabel)));
+      expect(vValue.left, greaterThan(vTitle.right));
     });
   });
 }

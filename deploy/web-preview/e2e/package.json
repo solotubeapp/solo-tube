@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node sim-gate.mjs",
     "test:webkit": "node yt-chrome.mjs && node yt-features.mjs",
-    "test:fake": "E2E_FAKE_YOUTUBE=1 node yt-features.mjs"
+    "test:fake": "E2E_FAKE_YOUTUBE=1 node yt-features.mjs",
+    "test:unit": "node --test fake-youtube.test.mjs"
   },
   "dependencies": {
     "bplist-creator": "0.7.0",

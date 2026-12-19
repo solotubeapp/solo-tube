@@ -250,7 +250,7 @@ class _FeedList extends ConsumerWidget {
                   children: [
                     for (var k = 0; k < columns; k++) ...[
                       if (k > 0) const SizedBox(width: _gridGap),
-                      Expanded(child: i * columns + k < s.items.length ? VideoCardTile(video: s.items[i * columns + k]) : const SizedBox.shrink()),
+                      Expanded(child: i * columns + k < s.items.length ? VideoCardTile(video: s.items[i * columns + k], titleLines: 3) : const SizedBox.shrink()),
                     ],
                   ],
                 );
@@ -267,8 +267,11 @@ const _gridGap = 16.0;
 
 /// The narrowest a video card of the two-column grid may be (at 100% text): a
 /// narrower one cut titles and channel names with "…" (QA round 6 iPad L3, split
-/// view at 640: 290 px cards).
-const minGridCardWidth = 300.0;
+/// view at 640: 290 px cards), and 315-336 px ones still cut the channel line
+/// ("Veritasium · Science & Explaine…", QA round 7 iPad L1, split view at 678-720).
+/// Two columns start at 748 px, which keeps them on an iPad in portrait (768); a
+/// grid card's title may take a third line.
+const minGridCardWidth = 350.0;
 
 /// Video cards per row in a feed [width] wide (with its 16 px padding each side):
 /// two where each card gets [minGridCardWidth] at the text size in use, else one.

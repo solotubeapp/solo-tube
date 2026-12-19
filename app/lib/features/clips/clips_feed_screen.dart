@@ -154,16 +154,21 @@ class _TabLabel extends StatelessWidget {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Container(
-          padding: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+      // 48 px to touch on every platform (QA round 7 Android L4: 61x47 and 76x47).
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Container(
+            padding: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+            ),
           ),
         ),
       ),
@@ -193,6 +198,10 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
   bool _sheetOpen = false;
   String? _lookupWord;
   bool _hint = false;
+
+  /// The room under the current clip's lines, where its sheets keep it (see
+  /// [ClipView.linesRoom]).
+  final _linesRoom = ValueNotifier<double?>(null);
   Timer? _hintTimer;
 
   /// The player of the clip on screen, kept here because dispose() cannot read providers.
@@ -243,6 +252,7 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     }
     _pool.clear();
     _pages.dispose();
+    _linesRoom.dispose();
     super.dispose();
   }
 
@@ -350,13 +360,23 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     // slides in over the (paused) video from the left, so the line with the word
     // stays in view (QA round 6 iPhone M1); otherwise a bottom sheet. Chosen again
     // when the phone is turned while it is open.
+    // The Watch page opens its panel on the right instead, on purpose: there the
+    // subtitles are over the picture and move left of the panel, while here the
+    // lines are the right-hand column, which a panel on the right would cover.
+    // The lines move right of the panel where it is wider than the video
+    // (ClipLayout.panelOverlap, QA round 7 iPhone L3).
     await showSheetOrPanel<void>(
       context: context,
       panel: (c) => FrameInfo.of(c).phoneLandscape || ClipLayout.isSideBySide(MediaQuery.sizeOf(c)),
       side: PanelSide.left,
       panelTheme: buildTheme(Brightness.dark),
+      // A tablet held sideways: the sheet stays below the clip's lines (QA round 8
+      // iPad L1).
+      room: _linesRoom,
       builder: (_) => WordSheet(
         word: word,
+        // Closing resumes the clip unless the learner had paused it themselves.
+        resumesVideo: wasPlaying || !(pb?.userPaused ?? true),
         sentence: cue.en,
         wordIndex: wordIndex,
         videoId: clip.videoId,
@@ -384,8 +404,12 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     final current = ref.read(playerPrefsProvider).rate;
     final r = await showAppSheet<double>(
       context: context,
+      // A tablet held sideways: below the clip's lines, which a list of speeds
+      // would cover; the speeds are a row of chips there (QA round 8 iPad M2).
       // A Material (not a decorated box) so the rows' ink shows.
-      builder: (ctx) => Material(
+      builder: (ctx) => LiveSheetRoom(
+        room: _linesRoom,
+        child: Material(
         color: StColors.sheet,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         child: Padding(
@@ -410,6 +434,7 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
             ],
           ),
         ),
+      ),
       ),
     );
     if (r == null || !mounted) return;
@@ -579,7 +604,14 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
                     : const Center(child: CircularProgressIndicator(color: StColors.text, strokeWidth: 2.5));
               }
               final clip = s.items[i];
-              return ClipView(key: ValueKey(clip.id), clip: clip, playback: _pool[clip.id], actions: actions, highlight: i == _current ? _lookupWord : null);
+              return ClipView(
+                key: ValueKey(clip.id),
+                clip: clip,
+                playback: _pool[clip.id],
+                actions: actions,
+                highlight: i == _current ? _lookupWord : null,
+                linesRoom: i == _current ? _linesRoom : null,
+              );
             },
           ),
           // Over the bottom of the video, clear of the subtitle and control rows.
@@ -587,11 +619,15 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
             Builder(
               builder: (context) {
                 final video = _videoRect(context, box, s.items[_current.clamp(0, s.items.length - 1)]);
+                final place = swipeHintPlace(video);
+                if (place == null) return const SizedBox.shrink();
                 return Positioned(
                   left: video.left,
                   width: video.width,
-                  top: video.bottom - _SwipeHint.height - 12,
-                  child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
+                  top: place.top,
+                  child: IgnorePointer(
+                    child: _SwipeHint(compact: place.compact, onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint)),
+                  ),
                 );
               },
             ),
@@ -619,12 +655,30 @@ Rect _videoRect(BuildContext context, BoxConstraints box, Clip clip) {
   return ClipLayout.of(context, box.biggest, captions).videoRect(box.biggest);
 }
 
+/// Where the swipe hint goes over a [video] (its top, and whether it is the
+/// compact one): over the bottom of the video, under the clip's centre button, so
+/// it never covers it (QA round 8 iPhone L3, Android L3: a short video box at small
+/// heights or large text). Null when even the compact hint doesn't fit there: it
+/// isn't shown then (swiping is how a vertical feed works anyway).
+@visibleForTesting
+({double top, bool compact})? swipeHintPlace(Rect video) {
+  final belowButton = video.center.dy + clipCentreSize(video.width) / 2 + 6;
+  final top = video.bottom - _SwipeHint.height - 12;
+  if (top >= belowButton) return (top: top, compact: false);
+  final compactTop = video.bottom - _SwipeHint.compactHeight - 4;
+  if (compactTop >= belowButton) return (top: compactTop, compact: true);
+  return null;
+}
+
 /// "Swipe up for next", shown on the first visit until the learner swipes.
 class _SwipeHint extends StatefulWidget {
-  const _SwipeHint({required this.onShown});
+  const _SwipeHint({required this.onShown, this.compact = false});
   final VoidCallback onShown;
 
-  static const height = 34.0;
+  /// Smaller, for a short video.
+  final bool compact;
+
+  static const height = 34.0, compactHeight = 26.0;
 
   @override
   State<_SwipeHint> createState() => _SwipeHintState();
@@ -651,17 +705,18 @@ class _SwipeHintState extends State<_SwipeHint> with SingleTickerProviderStateMi
       animation: _a,
       builder: (context, child) => Transform.translate(offset: Offset(0, -6 * Curves.easeInOut.transform(_a.value)), child: child),
       child: Container(
-        height: _SwipeHint.height,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        height: widget.compact ? _SwipeHint.compactHeight : _SwipeHint.height,
+        padding: EdgeInsets.symmetric(horizontal: widget.compact ? 10 : 14),
         decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(999)),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 18),
-            SizedBox(width: 4),
+            Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: widget.compact ? 16 : 18),
+            const SizedBox(width: 4),
             Text(
               'Swipe up for next',
-              style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+              maxLines: 1,
+              style: TextStyle(color: Colors.white, fontSize: widget.compact ? 12 : 13, fontWeight: FontWeight.w600),
             ),
           ],
         ),

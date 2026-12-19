@@ -236,4 +236,90 @@ void main() {
       });
     });
   });
+
+  group('ads (QA round 8 iPhone M2, Android M1)', () {
+    /// Plays the clip with the player reporting our video, then an ad.
+    YoutubeClipPlayback playThenAd(FakeAsync async, {bool web = false}) {
+      ClipPlayback.web = web;
+      addTearDown(() => ClipPlayback.web = kIsWeb);
+      final pb = make();
+      embed.now = () => async.elapsed;
+      embed.reportedVideoId = 'vid00000001';
+      embed.reportedDuration = 860;
+      pb.play();
+      async.flushMicrotasks();
+      for (var t = 10.0; t < 14; t += 0.5) {
+        embed.tick(t);
+        async.elapse(const Duration(milliseconds: 500));
+      }
+      expect(pb.adShowing, isFalse);
+      expect(pb.position.value, closeTo(13.5, 0.01));
+      // A mid-roll ad: another video, its own clock from 0.
+      embed.reportedVideoId = 'adVideo0001';
+      embed.reportedDuration = 30;
+      return pb;
+    }
+
+    test('during an ad: the crop lifts and taps reach YouTube; the clip stands still; then it starts again', () {
+      fakeAsync((async) {
+        final pb = playThenAd(async);
+        events.clear();
+        embed.log.clear();
+        for (var t = 0.0; t < 3; t += 0.25) {
+          embed.tick(t);
+          async.elapse(const Duration(milliseconds: 250));
+        }
+        expect(pb.adShowing, isTrue);
+        expect(embed.log, contains('ad true'));
+        expect(pb.position.value, closeTo(13.5, 0.01), reason: 'counter, lines and progress stand still');
+        expect(pb.youtubeCentreUp, isFalse, reason: 'nothing over YouTube\'s ad UI');
+        // A long ad reaches the clip's end time: no loop, no events.
+        for (var t = 40.0; t < 53; t += 0.5) {
+          embed.tick(t);
+          async.elapse(const Duration(milliseconds: 250));
+        }
+        expect(embed.seeks, isEmpty, reason: 'no loop during the ad');
+        expect(events, isEmpty);
+        // The speed waits for the clip.
+        pb.setRate(1.5);
+        async.flushMicrotasks();
+        expect(embed.log.where((l) => l.startsWith('rate')), isEmpty);
+        // Our video is back.
+        embed.reportedVideoId = 'vid00000001';
+        embed.reportedDuration = 860;
+        embed.tick(13.6);
+        async.elapse(const Duration(milliseconds: 600));
+        expect(pb.adShowing, isFalse);
+        expect(embed.log, containsAllInOrder(['ad false', 'seek 10.0']));
+        expect(embed.log, contains('rate 1.5'));
+        expect(pb.position.value, closeTo(10, 0.7), reason: 'from the clip start');
+        pb.dispose();
+      });
+    });
+
+    test('on the web the player is read before each tick: the ad\'s first tick never moves the clip', () {
+      fakeAsync((async) {
+        final pb = playThenAd(async, web: true);
+        embed.tick(0.1);
+        async.flushMicrotasks();
+        expect(pb.position.value, closeTo(13.5, 0.01));
+        async.elapse(const Duration(seconds: 1));
+        embed.tick(0.6);
+        async.flushMicrotasks();
+        expect(pb.adShowing, isTrue);
+        expect(pb.position.value, closeTo(13.5, 0.01));
+        pb.dispose();
+      });
+    });
+
+    test('a clip at rest is not read', () {
+      fakeAsync((async) {
+        make();
+        embed.now = () => async.elapsed;
+        final before = embed.readings;
+        async.elapse(const Duration(seconds: 3));
+        expect(embed.readings, before, reason: 'cued, not playing');
+      });
+    });
+  });
 }
