@@ -55,7 +55,7 @@ function run(cmd, args, ms) {
 async function simPng() {
   const f = `${OUT}/_screen.png`;
   for (let i = 1; ; i++) {
-    try { await run('xcrun', ['simctl', 'io', UDID, 'screenshot', '--type=png', f], 30000); return fs.readFileSync(f); }
+    try { await run('xcrun', ['simctl', 'io', UDID, 'screenshot', '--type=png', f], 45000); return fs.readFileSync(f); }
     catch (e) { if (i >= 2) throw e; log(`screenshot failed (${e.message}), retrying`); }
   }
 }
@@ -94,6 +94,20 @@ async function simShot(name, bottomPx) {
   catch (e) { log(`screenshot ${name} failed: ${e.message}`); }
 }
 
+// Turns the simulator to landscape (AXe, like Simulator's Rotate menu) and waits
+// until Safari's page is wider than tall.
+async function toLandscape() {
+  for (let i = 1; i <= 3; i++) {
+    try { await run('axe', ['rotate', 'left', '--udid', UDID], 40000); } catch (e) { log(`rotate attempt ${i}: ${e.message.slice(0, 200)}`); }
+    for (let k = 0; k < 15; k++) {
+      const wide = await soft(js('return innerWidth > innerHeight'));
+      if (wide) { log('landscape'); await sleep(2000); return; }
+      await sleep(1000);
+    }
+  }
+  throw new Error('the simulator did not turn to landscape');
+}
+
 // ---- Web Inspector connection, reopened when it stops answering. ----
 let insp = null;
 let ytCtx = null;
@@ -108,7 +122,7 @@ async function connect() {
 }
 let stuck = 0;
 // Runs JavaScript in the app page (or, with yt, inside the YouTube frame).
-async function js(expr, { yt = false, ms = 10000 } = {}) {
+async function js(expr, { yt = false, ms = 15000 } = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
       let opts = { ms };
@@ -233,6 +247,8 @@ async function calibrate() {
 const R3 = (n) => Math.round(n * 1000) / 1000;
 const KEY_SHOTS = /^(before-play|start-1200ms|playing-6000ms|tap-while-playing-800ms|paused-1500ms|seek-paused-1500ms|seek-playing-800ms|ending-3000ms)$/;
 const adsSeen = [];
+let botCheck = '';
+let playbackSkipped = '';
 const summary = [];
 
 async function main() {
@@ -250,6 +266,7 @@ async function main() {
   }
   if (!ready) { fail('the YouTube player never became ready'); await simShot('noplayer'); return; }
   log('player ready');
+  if (ORIENT === 'landscape') await toLandscape();
   await sleep(2500);
 
   const cal = await calibrate();
@@ -300,6 +317,7 @@ async function main() {
     const st = await state(), t = await time();
     if (!ui) fail(`${name}: could not inspect the YouTube frame, so this checkpoint is not verified`);
     if (ui && ui.ad) adsSeen.push(`${name} (${ui.adCls})`);
+    if (ui && /not a bot|sign in to confirm/i.test(ui.err || '')) botCheck = ui.err;
     const els = ui ? ui.els : [];
     const leakSet = new Set();
     if (els.length && fb) {
@@ -338,8 +356,26 @@ async function main() {
   }
   const tr = await tapReport('tap on the play button');
   log(`TOUCH TAP ON THE APP'S PLAY BUTTON ${started ? 'STARTED' : 'DID NOT START'} PLAYBACK (state ${await state()}, t=${await time()})`);
+  if (!started && !botCheck) {
+    const u = await soft(js(SHOWN_UI, { yt: true }));
+    if (u && /not a bot|sign in to confirm/i.test(u.err || '')) botCheck = u.err;
+  }
   if (!started) {
-    fail(`a touch tap on the app's play button did not start the video (state ${await state()}; tap ${tr && tr.ev.length ? 'reached the page' : 'did NOT reach the page'}; app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'no player method'})`);
+    const touched = !!(tr && tr.ev.some((e) => e.startsWith('touchend') && !e.includes('UNTRUSTED')));
+    const called = !!(tr && tr.calls.some((c) => c.startsWith('playVideo(') && c.includes('top active')));
+    if (botCheck) {
+      // Quoc (2026-12-19): YouTube's bot check on a CI machine is not an app bug.
+      // Playback is marked SKIPPED (checked by hand from a home connection); what
+      // can still be checked here must pass: the real touch reached the app, the
+      // app asked YouTube to play inside that touch, and no YouTube UI showed.
+      playbackSkipped = botCheck;
+      log(`PLAYBACK SKIPPED: YouTube blocked this test machine ("${botCheck}")`);
+      if (!touched) fail('the touch tap on the play button never reached the app');
+      if (!called) fail(`the app did not call playVideo() during the tap's user gesture (app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'nothing'})`);
+      await at('blocked', 3000);
+      return;
+    }
+    fail(`a touch tap on the app's play button did not start the video (state ${await state()}; tap ${touched ? 'reached the page' : 'did NOT reach the page'}; app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'no player method'})`);
     await simShot('tap-did-not-start', shotBottom);
     return; // nothing after this can be checked without playback
   }
@@ -375,10 +411,20 @@ if (insp) insp.close();
 console.log('\nCHECKPOINTS (state: 1 playing, 2 paused, 3 buffering, 5 cued, 0 ended, -1 unstarted):');
 for (const s of summary) console.log(`  ${s.name.padEnd(40)} state ${String(s.st).padEnd(4)} t=${String(s.t).padEnd(7)} ad=${String(s.ad).padEnd(5)} shown=${String(s.n).padEnd(3)} visible=${s.leaks}${s.frame ? '' : '  (NO FRAME CHECK)'}`);
 console.log(adsSeen.length ? `ADS SHOWN at: ${adsSeen.join(', ')}` : 'NO AD was shown in any checkpoint.');
+function summaryLine(m) {
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**Safari ${DEVICE} ${ORIENT}, ${VIDEO}**: ${m}\n\n`);
+}
 if (failures.length) {
+  summaryLine(`❌ failed:\n${failures.map((f) => `- ${f}`).join('\n')}`);
   console.log(`\nFAILED (${failures.length}):`);
   for (const f of failures) console.log(' -', f);
   process.exit(1);
 }
-console.log(`\nPASSED: ${VIDEO} on ${DEVICE} ${ORIENT}: a tap starts the video and no YouTube UI is visible over the player (Safari, iOS Simulator).`);
+if (playbackSkipped) {
+  console.log(`\nPASSED, PLAYBACK SKIPPED: ${VIDEO} on ${DEVICE} ${ORIENT}: YouTube blocked this test machine ("${playbackSkipped}"). The real tap reached the app, the app asked YouTube to play inside the tap, and no YouTube UI showed. Check playback by hand from a home connection.`);
+  summaryLine('⚠️ passed, playback skipped (YouTube blocked the CI machine): check playback by hand');
+} else {
+  console.log(`\nPASSED: ${VIDEO} on ${DEVICE} ${ORIENT}: a tap starts the video and no YouTube UI is visible over the player (Safari, iOS Simulator).`);
+  summaryLine('✅ passed: tap starts the video, no YouTube UI over the player');
+}
 process.exit(0);

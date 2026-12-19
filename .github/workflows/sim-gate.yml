@@ -32,7 +32,7 @@ permissions:
   contents: read
   actions: read
 env:
-  SITE_RUN_ID: "50421142530"
+  SITE_RUN_ID: "50429545020"
 jobs:
   safari:
     name: ${{ matrix.target }} Safari ${{ matrix.video }}
@@ -82,23 +82,27 @@ jobs:
         if: github.workflow == 'sim-gate'
         uses: actions/download-artifact@v4
         with: {name: site, path: deploy/web-preview/public, run-id: "${{ env.SITE_RUN_ID }}", github-token: "${{ github.token }}"}
+      # AXe builds from source (~4 min on these runners): keep the built keg.
+      - name: Cached AXe
+        id: axe
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/Cellar/axe
+          key: axe-2.3.0-${{ runner.os }}-${{ runner.arch }}
       - name: Install AXe (simulator touches) and the gate
-        timeout-minutes: 8
+        timeout-minutes: 10
         working-directory: deploy/web-preview/e2e
         env: {HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1", HOMEBREW_NO_ENV_HINTS: "1"}
         run: |
-          brew install cameroncooke/axe/axe
-          axe --version || true
-          npm install --no-audit --no-fund --omit=optional
-      - name: Wait for the simulator, set the orientation
-        timeout-minutes: 8
-        env: {UDID: "${{ steps.sim.outputs.udid }}"}
-        run: |
-          xcrun simctl bootstatus "$UDID" -b >/dev/null
-          perl -e 'alarm shift; exec @ARGV' 60 axe displays --udid "$UDID" || true
-          if [ "${{ matrix.target }}" = ipad-landscape ]; then
-            perl -e 'alarm shift; exec @ARGV' 60 axe rotate left --udid "$UDID"
+          if [ "${{ steps.axe.outputs.cache-hit }}" = true ] && ls -d /usr/local/Cellar/axe/*/bin >/dev/null 2>&1; then
+            dirname "$(ls /usr/local/Cellar/axe/*/bin/axe | head -n 1)" >> "$GITHUB_PATH"
+          else
+            brew install cameroncooke/axe/axe
           fi
+          npm install --no-audit --no-fund --omit=optional
+      - name: Wait for the simulator
+        timeout-minutes: 8
+        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b >/dev/null
       - name: Tap starts the video, no YouTube UI over the player
         timeout-minutes: 15
         working-directory: deploy/web-preview/e2e
