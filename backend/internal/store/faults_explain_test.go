@@ -39,7 +39,10 @@ func TestExplainStatementFailures(t *testing.T) {
 		}
 	})
 	t.Run("AddExplainFocus", func(t *testing.T) {
-		eachFailure(t, env, func(st *store.Store) error { _, err := st.AddExplainFocus(bg, user, sess.ID, "zebras", answer, 2); return err })
+		eachFailure(t, env, func(st *store.Store) error {
+			_, err := st.AddExplainFocus(bg, user, sess.ID, "zebras", answer, 2)
+			return err
+		})
 		// Kept already: the session is returned as it is.
 		eachFailure(t, env, func(st *store.Store) error {
 			s, err := st.AddExplainFocus(bg, user, sess.ID, "zebras", json.RawMessage(`{"other":1}`), 2)

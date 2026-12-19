@@ -138,7 +138,10 @@ func TestReferralStatementFailures(t *testing.T) {
 		_, _, err = env.Store.RedeemInvite(bg, invitee, codeOf(inviter), "dev-e", "", now)
 		testutil.Must(t, err)
 		later := now.Add(store.ReferralPendingFor + time.Hour)
-		eachFailure(t, env, func(st *store.Store) error { _, _, err := st.ReleaseReferralRewards(bg, &inviter, later, 10); return err })
+		eachFailure(t, env, func(st *store.Store) error {
+			_, _, err := st.ReleaseReferralRewards(bg, &inviter, later, 10)
+			return err
+		})
 		// The inviter deleted their account: the reward is settled with nobody to pay.
 		inviter, invitee = newUser(t, env, false), newUser(t, env, false)
 		_, _, err = env.Store.RedeemInvite(bg, invitee, codeOf(inviter), "dev-f", "", now)
