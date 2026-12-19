@@ -14,6 +14,7 @@ import '../../models/models.dart';
 import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/tap_target.dart';
 import '../auth/guest_prompt.dart';
 import '../explain/explain_button.dart';
@@ -92,7 +93,8 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     // it may grow over the paused video, so the whole entry, the sentence from the
     // video included, is in view without scrolling. It always leaves the player's
     // back button row uncovered.
-    final maxHeight = math.max(mq.size.height * 0.62, mq.size.height - mq.padding.top - 56);
+    // On a tablet the player keeps the tapped line in view instead ([SheetRoom]).
+    final maxHeight = SheetRoom.limit(context, math.max(mq.size.height * 0.62, mq.size.height - mq.padding.top - 56));
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(

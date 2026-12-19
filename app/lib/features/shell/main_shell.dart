@@ -4,16 +4,47 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/words.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  // Clips on a phone held sideways takes the whole screen: the video beside its
+  // lines and controls (QA round 5 M2). The other tabs keep the app column.
+  late final FullWindowRequest _window;
+
+  @override
+  void initState() {
+    super.initState();
+    _window = AppFrame.fullWindow.request(_modeFor(widget.shell));
+  }
+
+  static FullWindow _modeFor(StatefulNavigationShell shell) => shell.currentIndex == 1 ? FullWindow.phoneLandscape : FullWindow.never;
+
+  @override
+  void didUpdateWidget(MainShell old) {
+    super.didUpdateWidget(old);
+    _window.mode = _modeFor(widget.shell);
+  }
+
+  @override
+  void dispose() {
+    _window.release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shell = widget.shell;
     // Clips is always dark, and so is the tab bar under it.
     final p = shell.currentIndex == 1 ? buildTheme(Brightness.dark) : Theme.of(context);
     final pal = p.extension<StPalette>() ?? StPalette.dark;

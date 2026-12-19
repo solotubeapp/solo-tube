@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/entitlements.dart';
 import '../../core/events.dart';
 import '../../core/pos.dart';
@@ -373,10 +374,15 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   Widget _session(List<DictationItem> items, DictationItem item) {
     final p = context.pal;
     final r = _result;
-    return Column(
+    // A tablet: the exercise in the middle of the page, Check right under it (QA
+    // round 5 iPad L2: pinned to the bottom it was 600 px away from the answer).
+    final tablet = FrameInfo.of(context).tablet;
+    final column = Column(
+      mainAxisSize: tablet ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
+        Flexible(
+          fit: tablet ? FlexFit.loose : FlexFit.tight,
           child: SingleChildScrollView(
             controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
@@ -410,6 +416,13 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
               : PrimaryButton(label: 'Next sentence', height: 54, onPressed: () => _next(items)),
         ),
       ],
+    );
+    if (!tablet) return column;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: dictationMaxWidth),
+        child: column,
+      ),
     );
   }
 
@@ -447,6 +460,9 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     );
   }
 }
+
+/// The widest the exercise gets on a tablet.
+const dictationMaxWidth = 640.0;
 
 class _AudioCard extends StatelessWidget {
   const _AudioCard({required this.audio, required this.item, required this.hint, required this.onHint});

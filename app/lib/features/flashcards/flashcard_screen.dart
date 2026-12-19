@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/entitlements.dart';
 import '../../core/streak.dart';
 import '../../core/words.dart';
@@ -43,8 +44,12 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
     _words.beginSession();
   }
 
+  // A phone held sideways: the whole screen, the card beside its buttons.
+  final _window = AppFrame.fullWindow.request(FullWindow.phoneLandscape);
+
   @override
   void dispose() {
+    _window.release();
     _words.endSession();
     _focus.dispose();
     super.dispose();
@@ -157,76 +162,141 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                 )
               else if (finished)
                 Expanded(child: _Summary(session: _session, onUndo: _session.canUndo ? _undo : null))
-              else ...[
-                const SizedBox(height: 16),
+              else
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 520),
-                        child: Stack(
-                          fit: StackFit.expand,
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      final card = Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Center(
+                          child: ConstrainedBox(
+                            // A readable card on a tablet, not a page-wide one.
+                            constraints: const BoxConstraints(maxHeight: FlashcardLayout.cardMaxHeight, maxWidth: FlashcardLayout.cardMaxWidth),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (upNext != null)
+                                  Transform.translate(
+                                    offset: const Offset(0, 8),
+                                    child: Transform.scale(
+                                      scale: 0.95,
+                                      child: _CardFace(word: upNext, showBack: false, front: front, hint: false, dim: true),
+                                    ),
+                                  ),
+                                _SwipeCard(
+                                  key: _card,
+                                  cardKey: ValueKey('${current.key}#$_shown'),
+                                  word: current,
+                                  front: front,
+                                  // The swipe hint teaches the gesture on the first card only
+                                  // (review #28); the buttons below stay.
+                                  hint: _shown == 0,
+                                  onSwiped: _answer,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                      final side = FlashcardLayout.sideBySide(c.biggest);
+                      final counters = _EdgeCounters(
+                        again: _session.studyAgain,
+                        gotIt: _session.gotIt,
+                        onAgain: () => _card.currentState?.flyOut(Rating.again),
+                        onGotIt: () => _card.currentState?.flyOut(Rating.good),
+                        stacked: side,
+                      );
+                      final roundButtons = Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _RoundButton(icon: Icons.undo_rounded, tooltip: 'Undo last card', onPressed: _session.canUndo ? _undo : null),
+                          const SizedBox(width: 20),
+                          _RoundButton(
+                            icon: Icons.volume_up_outlined,
+                            tooltip: 'Play pronunciation',
+                            onPressed: () => ref.read(pronouncerProvider).speak(_lemma(current), Voice.us),
+                          ),
+                        ],
+                      );
+                      if (side) {
+                        // A phone held sideways: the card beside its buttons, so it
+                        // keeps the height to show the word (QA round 5 Android M2).
+                        return Row(
                           children: [
-                            if (upNext != null)
-                              Transform.translate(
-                                offset: const Offset(0, 8),
-                                child: Transform.scale(
-                                  scale: 0.95,
-                                  child: _CardFace(word: upNext, showBack: false, front: front, hint: false, dim: true),
+                            Expanded(
+                              child: Padding(padding: const EdgeInsets.fromLTRB(0, 8, 0, 16), child: card),
+                            ),
+                            SizedBox(
+                              width: FlashcardLayout.sidePanelWidth,
+                              child: Center(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(0, 8, 16, 16),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      counters,
+                                      if (current.videoId.isNotEmpty) ...[const SizedBox(height: 12), _WatchMomentButton(word: current)],
+                                      const SizedBox(height: 12),
+                                      roundButtons,
+                                    ],
+                                  ),
                                 ),
                               ),
-                            _SwipeCard(
-                              key: _card,
-                              cardKey: ValueKey('${current.key}#$_shown'),
-                              word: current,
-                              front: front,
-                              // The swipe hint teaches the gesture on the first card only
-                              // (review #28); the buttons below stay.
-                              hint: _shown == 0,
-                              onSwiped: _answer,
                             ),
                           ],
-                        ),
-                      ),
-                    ),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: 16),
+                          Expanded(child: card),
+                          const SizedBox(height: 18),
+                          // Under the card on a tablet, not at the page's edges.
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: FlashcardLayout.cardMaxWidth + 32),
+                              child: counters,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          if (current.videoId.isNotEmpty)
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: c.maxWidth < 360 ? 16 : 40),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: FlashcardLayout.cardMaxWidth),
+                                  child: _WatchMomentButton(word: current),
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 18),
+                          roundButtons,
+                          const SizedBox(height: 24),
+                        ],
+                      );
+                    },
                   ),
                 ),
-                const SizedBox(height: 18),
-                _EdgeCounters(
-                  again: _session.studyAgain,
-                  gotIt: _session.gotIt,
-                  onAgain: () => _card.currentState?.flyOut(Rating.again),
-                  onGotIt: () => _card.currentState?.flyOut(Rating.good),
-                ),
-                const SizedBox(height: 18),
-                if (current.videoId.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 40),
-                    child: _WatchMomentButton(word: current),
-                  ),
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _RoundButton(icon: Icons.undo_rounded, tooltip: 'Undo last card', onPressed: _session.canUndo ? _undo : null),
-                    const SizedBox(width: 20),
-                    _RoundButton(
-                      icon: Icons.volume_up_outlined,
-                      tooltip: 'Play pronunciation',
-                      onPressed: () => ref.read(pronouncerProvider).speak(_lemma(current), Voice.us),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-              ],
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// How the flashcard screen shares its room.
+abstract final class FlashcardLayout {
+  static const cardMaxHeight = 520.0;
+  static const cardMaxWidth = 560.0;
+  static const sidePanelWidth = 232.0;
+
+  /// Below this height the card goes beside its buttons (when the room is wider
+  /// than tall): under them it would shrink to a strip (QA round 5 Android M2).
+  static const sideBySideBelow = 440.0;
+
+  static bool sideBySide(Size room) => room.height < sideBySideBelow && room.width > room.height;
 }
 
 /// Back to My words (also when the screen was opened directly by URL).
@@ -323,6 +393,9 @@ class _SwipeCardState extends State<_SwipeCard> with TickerProviderStateMixin {
         _width = c.maxWidth;
         final progress = (_drag.dx / (_width * 0.28)).clamp(-1.0, 1.0);
         return Semantics(
+          // Its own node in every layout: beside the buttons (a phone held sideways)
+          // it would otherwise merge into the page's.
+          container: true,
           label: 'Flashcard, tap to flip',
           customSemanticsActions: {
             const CustomSemanticsAction(label: 'Got it'): () => flyOut(Rating.good),
@@ -568,9 +641,12 @@ class _PosChip extends StatelessWidget {
 /// buttons for "Study again" and "Got it", for screen readers and for anyone who
 /// doesn't swipe.
 class _EdgeCounters extends StatelessWidget {
-  const _EdgeCounters({required this.again, required this.gotIt, required this.onAgain, required this.onGotIt});
+  const _EdgeCounters({required this.again, required this.gotIt, required this.onAgain, required this.onGotIt, this.stacked = false});
   final int again, gotIt;
   final VoidCallback onAgain, onGotIt;
+
+  /// One above the other (beside the card on a sideways phone).
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
@@ -625,31 +701,30 @@ class _EdgeCounters extends StatelessWidget {
       );
     }
 
+    final studyAgain = answer(
+      label: 'Study again',
+      n: again,
+      icon: Icons.replay_rounded,
+      onTap: onAgain,
+      left: true,
+      counter: count(again, StColors.muted, StColors.bg, BorderRadius.circular(16), 'Study again'),
+    );
+    final gotItButton = answer(
+      label: 'Got it',
+      n: gotIt,
+      icon: Icons.check_rounded,
+      onTap: onGotIt,
+      left: false,
+      counter: count(gotIt, StColors.green, StColors.greenInk, BorderRadius.circular(16), 'Got it'),
+    );
+    if (stacked) {
+      return Column(mainAxisSize: MainAxisSize.min, children: [studyAgain, const SizedBox(height: 8), gotItButton]);
+    }
     // Inset from the screen edges as whole pills (QA round 4 #14: half-pills cut by
     // the edges read as content running off the screen).
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          answer(
-            label: 'Study again',
-            n: again,
-            icon: Icons.replay_rounded,
-            onTap: onAgain,
-            left: true,
-            counter: count(again, StColors.muted, StColors.bg, BorderRadius.circular(16), 'Study again'),
-          ),
-          const Spacer(),
-          answer(
-            label: 'Got it',
-            n: gotIt,
-            icon: Icons.check_rounded,
-            onTap: onGotIt,
-            left: false,
-            counter: count(gotIt, StColors.green, StColors.greenInk, BorderRadius.circular(16), 'Got it'),
-          ),
-        ],
-      ),
+      child: Row(children: [studyAgain, const Spacer(), gotItButton]),
     );
   }
 }

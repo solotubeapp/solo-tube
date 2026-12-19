@@ -90,7 +90,7 @@ Map<String, Object> _answer(String meaning) => {
 void main() {
   setUpAll(loadAppFonts);
 
-  Future<FakeRepo> pumpButton(WidgetTester tester, {FakeRepo? repo, AuthKind auth = AuthKind.account}) async {
+  Future<FakeRepo> pumpButton(WidgetTester tester, {FakeRepo? repo, AuthKind auth = AuthKind.account, bool routed = false}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -101,6 +101,7 @@ void main() {
         local: local,
         repo: r,
         auth: FakeAuth(kind: auth),
+        routed: routed,
         child: const Scaffold(
           body: Center(
             child: SizedBox(
@@ -274,6 +275,19 @@ void main() {
       await open(tester);
       expect(find.text('Sign in to use AI explain'), findsOneWidget);
       expect(repo.explainCalls, isEmpty);
+    });
+
+    testWidgets('a guest\'s Sign in opens sign-in; Not now just closes', (tester) async {
+      await pumpButton(tester, auth: AuthKind.guest, routed: true);
+      await open(tester);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to use AI explain'), findsNothing);
+      await open(tester);
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to use AI explain'), findsNothing);
+      expect(find.text('route:signin'), findsOneWidget);
     });
 
     testWidgets('busy model: try again', (tester) async {

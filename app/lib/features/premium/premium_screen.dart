@@ -412,7 +412,7 @@ class _PlanCard extends StatelessWidget {
 
 /// The web paywall's up-front line: there is no store here.
 const webBuyNote =
-    'On the web, Premium is bought in the Solo Tube app for iPhone or Android (App Store or Google Play), with the same 7-day free trial. '
+    'On the web, Premium is bought in the Solo Tube app for iPhone, iPad or Android (App Store or Google Play), with the same 7-day free trial. '
     'Sign in there with the same account and Premium works here too.';
 
 class _Note extends StatelessWidget {
@@ -526,8 +526,8 @@ Future<void> showGetInAppSheet(BuildContext context, {bool restore = false}) => 
           const SizedBox(height: 8),
           Text(
             restore
-                ? 'Purchases are restored in the Solo Tube app for iPhone or Android: open Premium there and tap Restore purchase. Signed in with the same account, Premium then works here too.'
-                : 'Premium is bought in the Solo Tube app for iPhone or Android, through the App Store or Google Play, with the 7-day free trial. Sign in there with the same account and Premium works here too, on up to 3 devices.',
+                ? 'Purchases are restored in the Solo Tube app for iPhone, iPad or Android: open Premium there and tap Restore purchase. Signed in with the same account, Premium then works here too.'
+                : 'Premium is bought in the Solo Tube app for iPhone, iPad or Android, through the App Store or Google Play, with the 7-day free trial. Sign in there with the same account and Premium works here too, on up to 3 devices.',
             style: TextStyle(fontSize: 15, height: 1.45, color: p.muted),
           ),
           const SizedBox(height: 22),

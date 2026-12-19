@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
-import 'package:solo_tube/app.dart' show NativeWidthCap;
 import 'package:solo_tube/auth/firebase_auth_service.dart';
+import 'package:solo_tube/core/app_frame.dart';
 import 'package:solo_tube/core/config.dart';
 import 'package:solo_tube/core/orientation.dart';
 import 'package:solo_tube/data/install_secrets.dart';
@@ -253,14 +253,16 @@ void main() {
 
   group('large screens (#8)', () {
     Future<Size> columnSize(WidgetTester tester, Size window) async {
+      final screen = window.shortestSide;
       tester.view.physicalSize = window;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       Size? seen;
       await tester.pumpWidget(
         MaterialApp(
-          home: NativeWidthCap(
+          home: AppFrame(
             dark: true,
+            screenShortestSide: screen,
             child: Builder(
               builder: (context) {
                 seen = MediaQuery.sizeOf(context);
@@ -278,8 +280,9 @@ void main() {
       expect((await columnSize(tester, const Size(412, 915))).width, 412);
     });
 
-    testWidgets('a tablet or unfolded foldable shows a centered phone-width column', (tester) async {
-      expect((await columnSize(tester, const Size(1280, 800))).width, NativeWidthCap.maxWidth);
+    testWidgets('a tablet or unfolded foldable shows a centered tablet-width column', (tester) async {
+      expect((await columnSize(tester, const Size(1280, 800))).width, AppFrame.tabletMaxWidth);
+      expect((await columnSize(tester, const Size(800, 1280))).width, 800);
     });
 
     testWidgets('the player fullscreen uses the whole window', (tester) async {

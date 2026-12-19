@@ -14,6 +14,7 @@ import '../../core/providers.dart';
 import '../../models/explain_dictation.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheets.dart';
 import '../dictation/dictation_controller.dart' show showFreeCounter;
 import '../dictation/limit_sheet.dart';
 
@@ -52,10 +53,8 @@ Future<void> showAiExplain(
     await showExplainSignIn(context);
     return;
   }
-  final failure = await showModalBottomSheet<ExplainFailure>(
+  final failure = await showAppSheet<ExplainFailure>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (_) => ExplainSheet(videoId: videoId, cue: cue, at: at, sentence: sentence, translation: translation, focus: focus),
   );
@@ -72,54 +71,55 @@ Future<void> showAiExplain(
 
 /// "Sign in to use AI explain".
 Future<void> showExplainSignIn(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (ctx) {
       final p = ctx.pal;
       return PointerInterceptor(
         child: Container(
+          constraints: BoxConstraints(maxHeight: SheetRoom.limit(ctx, MediaQuery.sizeOf(ctx).height * 0.9)),
           decoration: BoxDecoration(
             color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border(top: BorderSide(color: p.border)),
           ),
-          padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
-                child: Icon(Icons.auto_awesome_rounded, color: context.pal.accent),
-              ),
-              const SizedBox(height: 12),
-              const Text('Sign in to use AI explain', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)),
-              const SizedBox(height: 8),
-              Text(
-                'Every account gets ${FreeLimits.aiExplainLifetime} free AI explanations, each with 2 follow-up questions. Sign in and everything you’ve done as a guest moves to your account.',
-                style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
-              ),
-              const SizedBox(height: 16),
-              PrimaryButton(
-                label: 'Sign in',
-                height: 52,
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  context.push('/signin');
-                },
-              ),
-              Center(
-                child: TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  style: TextButton.styleFrom(foregroundColor: p.muted),
-                  child: const Text('Not now', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
+                  child: Icon(Icons.auto_awesome_rounded, color: context.pal.accent),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                const Text('Sign in to use AI explain', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)),
+                const SizedBox(height: 8),
+                Text(
+                  'Every account gets ${FreeLimits.aiExplainLifetime} free AI explanations, each with 2 follow-up questions. Sign in and everything you’ve done as a guest moves to your account.',
+                  style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
+                ),
+                const SizedBox(height: 16),
+                PrimaryButton(
+                  label: 'Sign in',
+                  height: 52,
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    context.push('/signin');
+                  },
+                ),
+                Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    style: TextButton.styleFrom(foregroundColor: p.muted),
+                    child: const Text('Not now', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -131,10 +131,8 @@ Future<void> showExplainSignIn(BuildContext context) {
 Future<void> showExplainLimit(BuildContext context, WidgetRef ref) {
   ref.read(eventsProvider).log('limit_shown', props: {'feature': 'ai_explain'});
   const n = FreeLimits.aiExplainLifetime;
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (ctx) => FreeLimitSheet(
       icon: Icons.auto_awesome_rounded,
@@ -318,7 +316,7 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
         child: Container(
           // Sized to its content (a one-line answer is a short sheet, review #16),
           // up to 84% of the screen; longer answers scroll.
-          constraints: BoxConstraints(maxHeight: mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5),
+          constraints: BoxConstraints(maxHeight: SheetRoom.limit(context, mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5)),
           decoration: BoxDecoration(
             color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),

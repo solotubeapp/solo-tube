@@ -293,8 +293,8 @@ Future<LocalStore> freshStore([Map<String, Object> values = const {}]) async {
 }
 
 /// Wraps [child] in a ProviderScope + MaterialApp with the app theme.
-/// [routed]: [child] is the /dictation route of a router whose /words route
-/// shows "route:words", so leaving the screen can be checked.
+/// [routed]: [child] is the /dictation route of a router whose /words and /signin
+/// routes show "route:words" and "route:signin", so leaving the screen can be checked.
 Widget harness({
   required LocalStore local,
   required SoloRepository repo,
@@ -320,6 +320,10 @@ Widget harness({
                 GoRoute(
                   path: '/words',
                   builder: (_, _) => const Scaffold(body: Text('route:words')),
+                ),
+                GoRoute(
+                  path: '/signin',
+                  builder: (_, _) => const Scaffold(body: Text('route:signin')),
                 ),
               ],
             ),

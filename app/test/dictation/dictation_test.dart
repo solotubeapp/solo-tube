@@ -9,6 +9,7 @@ import 'package:solo_tube/features/dictation/dictation_audio.dart';
 import 'package:solo_tube/features/dictation/dictation_controller.dart';
 import 'package:solo_tube/features/dictation/dictation_items.dart';
 import 'package:solo_tube/features/dictation/dictation_screen.dart';
+import 'package:solo_tube/widgets/common.dart';
 import 'package:solo_tube/models/models.dart';
 
 import '../support/dictation_fakes.dart';
@@ -165,8 +166,15 @@ void main() {
     late FakeRepo repo;
     late FakeAudio audio;
 
-    Future<void> pumpScreen(WidgetTester tester, {int serverUsed = 0, String? videoId, List<Cue>? cues, bool routed = false}) async {
-      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    Future<void> pumpScreen(
+      WidgetTester tester, {
+      int serverUsed = 0,
+      String? videoId,
+      List<Cue>? cues,
+      bool routed = false,
+      Size size = const Size(390, 844),
+    }) async {
+      tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       repo = FakeRepo(subs: {'vid00000001': cues ?? videoCues()}, sources: [card('vid00000001', 'Why Japanese trains are never late')])
@@ -194,6 +202,21 @@ void main() {
     }
 
     String sentenceShown(WidgetTester tester) => tester.widget<Text>(find.textContaining('From “')).data!;
+
+    testWidgets('a tablet keeps the exercise a readable width, in the middle (QA round 5 iPad H2)', (tester) async {
+      await pumpScreen(tester, videoId: 'vid00000001', size: const Size(820, 1180));
+      final input = tester.getRect(find.byKey(const ValueKey('dictation-input')));
+      final check = tester.getRect(find.widgetWithText(PrimaryButton, 'Check'));
+      expect(check.width, lessThanOrEqualTo(dictationMaxWidth));
+      expect(check.center.dx, closeTo(410, 0.5));
+      expect(input.width, lessThanOrEqualTo(dictationMaxWidth));
+      expect(input.center.dx, closeTo(410, 0.5));
+    });
+
+    testWidgets('a phone uses its whole width', (tester) async {
+      await pumpScreen(tester, videoId: 'vid00000001');
+      expect(tester.getRect(find.widgetWithText(PrimaryButton, 'Check')).width, greaterThan(390 - 64));
+    });
 
     testWidgets('a spelling slip is not green like a miss; a key says which is which (QA round 4 #19)', (tester) async {
       await pumpScreen(tester, videoId: 'vid00000001', cues: [videoCues()[1]]);

@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/providers.dart';
 import '../../models/clip.dart';
 import '../../models/level.dart';
@@ -55,9 +58,10 @@ class ClipView extends ConsumerWidget {
     final position = pb?.position ?? _FixedPosition(clip.startSec);
     return LayoutBuilder(
       builder: (context, box) {
+        final side = ClipLayout.isSideBySide(box.biggest);
         final captions = clipCaptionHeight(
           window,
-          width: box.maxWidth - ClipLayout.captionPadding.horizontal,
+          width: ClipLayout.captionWidth(box.biggest),
           scale: prefs.subSize,
           scaler: MediaQuery.textScalerOf(context),
           showEn: prefs.showEn,
@@ -65,6 +69,83 @@ class ClipView extends ConsumerWidget {
         );
         final layout = ClipLayout.of(context, box.biggest, captions);
         final compact = layout.compact;
+        final video = SizedBox(
+          height: layout.videoHeight,
+          width: layout.videoWidth,
+          child: _ClipVideo(clip: clip, playback: pb, window: window),
+        );
+        final lines = Padding(
+          padding: compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding,
+          child: ClipRect(
+            child: Align(
+              // A tablet's page has room to spare under the lines: they sit in the
+              // middle of it rather than leave a band of black above the controls
+              // (QA round 5 iPad H2).
+              alignment: FrameInfo.of(context).tablet && !compact ? Alignment.centerLeft : Alignment.topLeft,
+              child: track.hasError
+                  ? const Text('Subtitles for this clip are not available right now.', style: TextStyle(fontSize: 14, color: StColors.muted))
+                  : Consumer(
+                      builder: (context, ref, _) {
+                        final saved = savedWordKeys(ref.watch(savedWordsProvider));
+                        return ClipLines(
+                          window: window,
+                          position: position,
+                          showEn: prefs.showEn,
+                          showTr: prefs.showNative,
+                          savedWords: saved,
+                          highlight: highlight,
+                          scale: prefs.subSize,
+                          onWord: (w, cue, i) => actions.onWord(clip, w, cue, i),
+                        );
+                      },
+                    ),
+            ),
+          ),
+        );
+        final controls = Padding(
+          // The touch targets reach 4 px past the chips: the chips stay 16 px in.
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: _ControlsRow(clip: clip, playback: pb, actions: actions),
+        );
+        if (side) {
+          // A phone held sideways: the video and its channel on the left, the lines,
+          // controls and "Watch full video" beside them (QA round 5 M2: under the
+          // video they were off screen).
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: layout.videoWidth,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    ColoredBox(color: StColors.black, child: video),
+                    ClipProgressBar(window: window, position: position),
+                    const SizedBox(height: ClipLayout.sideChannelGap),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _ChannelRow(clip: clip, actions: actions),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: lines),
+                    controls,
+                    const SizedBox(height: ClipLayout.compactInfoGap),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, ClipLayout.compactBottom),
+                      child: _ClipInfo(clip: clip, actions: actions, compact: true, titleLines: layout.titleLines, channel: false),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -72,47 +153,11 @@ class ClipView extends ConsumerWidget {
             // phones): black on both sides, like a letterboxed video.
             ColoredBox(
               color: StColors.black,
-              child: Center(
-                child: SizedBox(
-                  height: layout.videoHeight,
-                  width: layout.videoHeight * 16 / 9,
-                  child: _ClipVideo(clip: clip, playback: pb, window: window),
-                ),
-              ),
+              child: Center(child: video),
             ),
             ClipProgressBar(window: window, position: position),
-            Expanded(
-              child: Padding(
-                padding: compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding,
-                child: ClipRect(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: track.hasError
-                        ? const Text('Subtitles for this clip are not available right now.', style: TextStyle(fontSize: 14, color: StColors.muted))
-                        : Consumer(
-                            builder: (context, ref, _) {
-                              final saved = savedWordKeys(ref.watch(savedWordsProvider));
-                              return ClipLines(
-                                window: window,
-                                position: position,
-                                showEn: prefs.showEn,
-                                showTr: prefs.showNative,
-                                savedWords: saved,
-                                highlight: highlight,
-                                scale: prefs.subSize,
-                                onWord: (w, cue, i) => actions.onWord(clip, w, cue, i),
-                              );
-                            },
-                          ),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              // The touch targets reach 4 px past the chips: the chips stay 16 px in.
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: _ControlsRow(clip: clip, playback: pb, actions: actions),
-            ),
+            Expanded(child: lines),
+            controls,
             SizedBox(height: compact ? ClipLayout.compactInfoGap : ClipLayout.infoGap),
             Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, compact ? ClipLayout.compactBottom : ClipLayout.bottom),
@@ -131,8 +176,11 @@ class ClipView extends ConsumerWidget {
 /// the spacing tightens, the clip title keeps one line and the video gets smaller
 /// (letterboxed, at least half its full height). Taller screens keep the designed
 /// layout with a full-width video.
+///
+/// A page much wider than tall (a phone held sideways) puts the video on the
+/// left half and the rest beside it ([isSideBySide]).
 class ClipLayout {
-  const ClipLayout._(this.videoHeight, this.compact, this.titleLines);
+  const ClipLayout._(this.videoHeight, this.compact, this.titleLines, {this.side = false, this.channelHeight = 0});
 
   final double videoHeight;
   final bool compact;
@@ -141,11 +189,31 @@ class ClipLayout {
   /// even that would cut the captions (very large text).
   final int titleLines;
 
+  /// The video on the left, the rest beside it.
+  final bool side;
+
+  /// Side by side: the height of the channel row under the video.
+  final double channelHeight;
+
+  double get videoWidth => videoHeight * 16 / 9;
+
   static const captionPadding = EdgeInsets.fromLTRB(20, 24, 20, 12);
   static const compactCaptionPadding = EdgeInsets.fromLTRB(20, 10, 20, 6);
   static const infoGap = 22.0, compactInfoGap = 8.0;
   static const bottom = 20.0, compactBottom = 10.0;
   static const minVideoFactor = 0.5;
+  static const progress = 3.0;
+
+  /// Side by side: the gap between the video and the channel row under it.
+  static const sideChannelGap = 8.0;
+
+  /// Pages at least this many times as wide as tall are laid out side by side.
+  static const sideBySideAspect = 1.6;
+
+  static bool isSideBySide(Size size) => size.height.isFinite && size.width >= size.height * sideBySideAspect;
+
+  /// The width the caption lines get on a page of [size].
+  static double captionWidth(Size size) => (isSideBySide(size) ? size.width / 2 : size.width) - captionPadding.horizontal;
 
   /// The page's layout for its [size], when the current lines need [captions]
   /// pixels.
@@ -155,15 +223,28 @@ class ClipLayout {
     final titleLine = scaler.scale(14) * 1.4;
     // The channel row (Follow's touch target), the title, "Watch full video".
     double info(int titleLines, double gaps) => tap + (titleLines > 0 ? gaps + titleLines * titleLine : 0) + gaps + tap;
-    const progress = 3.0;
+    double rest(int titleLines) => compactCaptionPadding.vertical + captions + tap + compactInfoGap + info(titleLines, 4) + compactBottom;
+    if (isSideBySide(size)) {
+      // Left: the video, its progress bar and the channel row. Right: the lines,
+      // the controls, the title if there is room, and "Watch full video".
+      final video = math.min(size.width / 2 * 9 / 16, size.height - progress - sideChannelGap - tap - compactBottom);
+      final right = compactCaptionPadding.vertical + captions + tap + compactInfoGap + tap + compactBottom;
+      final lines = size.height - right >= titleLine + 4 ? 1 : 0;
+      return ClipLayout._(video, true, lines, side: true, channelHeight: tap);
+    }
     final full = size.width * 9 / 16;
     final normal = full + progress + captionPadding.vertical + captions + tap + infoGap + info(2, 8) + bottom;
     if (!size.height.isFinite || size.height >= normal) return ClipLayout._(full, false, 2);
-    double rest(int titleLines) => progress + compactCaptionPadding.vertical + captions + tap + compactInfoGap + info(titleLines, 4) + compactBottom;
-    final lines = size.height - rest(1) >= full * minVideoFactor ? 1 : 0;
-    final video = (size.height - rest(lines)).clamp(full * minVideoFactor, full);
+    final lines = size.height - progress - rest(1) >= full * minVideoFactor ? 1 : 0;
+    final video = (size.height - progress - rest(lines)).clamp(full * minVideoFactor, full);
     return ClipLayout._(video.toDouble(), true, lines);
   }
+
+  /// Where the video is drawn on a page of [size] (side by side, the video, its
+  /// progress bar and the channel row are centered together on the left).
+  Rect videoRect(Size size) => side
+      ? Rect.fromLTWH(0, (size.height - videoHeight - progress - sideChannelGap - channelHeight) / 2, videoWidth, videoHeight)
+      : Rect.fromLTWH((size.width - videoWidth) / 2, 0, videoWidth, videoHeight);
 }
 
 class _ClipVideo extends StatelessWidget {
@@ -426,8 +507,8 @@ class ClipControl extends StatelessWidget {
   }
 }
 
-class _ClipInfo extends ConsumerWidget {
-  const _ClipInfo({required this.clip, required this.actions, this.compact = false, this.titleLines = 2});
+class _ClipInfo extends StatelessWidget {
+  const _ClipInfo({required this.clip, required this.actions, this.compact = false, this.titleLines = 2, this.channel = true});
   final Clip clip;
   final ClipActions actions;
 
@@ -435,49 +516,19 @@ class _ClipInfo extends ConsumerWidget {
   final bool compact;
   final int titleLines;
 
+  /// Whether the channel row leads (side by side it sits under the video instead).
+  final bool channel;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(clipFollowsProvider);
-    final following = ref.read(clipFollowsProvider.notifier).isFollowing(clip);
+  Widget build(BuildContext context) {
+    final gap = SizedBox(height: compact ? 4 : 8);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            ChannelAvatar(channel: clip.channel, size: 32),
-            const SizedBox(width: 8),
-            // The name takes all the room the level chip and Follow leave (a Flexible
-            // next to a Spacer would only get half of it).
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      clip.channel.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: StColors.text),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(6)),
-                    child: Text(
-                      cefrOf(clip.level),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _FollowPill(following: following, onTap: () => actions.onFollow(clip)),
-          ],
-        ),
+        if (channel) _ChannelRow(clip: clip, actions: actions),
         if (titleLines > 0) ...[
-          SizedBox(height: compact ? 4 : 8),
+          if (channel) gap,
           Text(
             clip.title.isNotEmpty ? clip.title : clip.video.title,
             maxLines: titleLines,
@@ -485,44 +536,100 @@ class _ClipInfo extends ConsumerWidget {
             style: const TextStyle(fontSize: 14, height: 1.4, color: StColors.text),
           ),
         ],
-        SizedBox(height: compact ? 4 : 8),
-        TapTarget(
-          label: 'Watch full video, ${formatDuration(clip.video.durationSec)}',
-          width: false,
-          onTap: () => actions.onWatchFull(clip),
-          child: Material(
-            color: Colors.black.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => actions.onWatchFull(clip),
-              child: SizedBox(
-                height: 32,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.play_arrow_rounded, size: 14, color: StColors.text),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          'Watch full video · ${formatDuration(clip.video.durationSec)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: StColors.text),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+        if (channel || titleLines > 0) gap,
+        _WatchFull(clip: clip, actions: actions),
       ],
     );
   }
+}
+
+/// The channel's avatar, name and level, and Follow.
+class _ChannelRow extends ConsumerWidget {
+  const _ChannelRow({required this.clip, required this.actions});
+  final Clip clip;
+  final ClipActions actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(clipFollowsProvider);
+    final following = ref.read(clipFollowsProvider.notifier).isFollowing(clip);
+    return Row(
+      children: [
+        ChannelAvatar(channel: clip.channel, size: 32),
+        const SizedBox(width: 8),
+        // The name takes all the room the level chip and Follow leave (a Flexible
+        // next to a Spacer would only get half of it).
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  clip.channel.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: StColors.text),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(6)),
+                child: Text(
+                  cefrOf(clip.level),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        _FollowPill(following: following, onTap: () => actions.onFollow(clip)),
+      ],
+    );
+  }
+}
+
+/// "Watch full video · 15:17": opens the clip's video in the player.
+class _WatchFull extends StatelessWidget {
+  const _WatchFull({required this.clip, required this.actions});
+  final Clip clip;
+  final ClipActions actions;
+
+  @override
+  Widget build(BuildContext context) => TapTarget(
+    label: 'Watch full video, ${formatDuration(clip.video.durationSec)}',
+    width: false,
+    onTap: () => actions.onWatchFull(clip),
+    child: Material(
+      color: Colors.black.withValues(alpha: 0.5),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => actions.onWatchFull(clip),
+        child: SizedBox(
+          height: 32,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.play_arrow_rounded, size: 14, color: StColors.text),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'Watch full video · ${formatDuration(clip.video.durationSec)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: StColors.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _FollowPill extends StatelessWidget {

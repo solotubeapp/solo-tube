@@ -215,27 +215,49 @@ class _FeedList extends ConsumerWidget {
           if (n.metrics.extentAfter < 800) ctrl.loadMore();
           return false;
         },
-        child: ListView.separated(
-          // A small gap under the chips, so the first card never touches them.
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          itemCount: s.items.length + (s.hasMore ? 1 : 0) + headers.length,
-          separatorBuilder: (_, i) => SizedBox(height: i < headers.length ? 16 : 20),
-          itemBuilder: (context, i) {
-            if (i < headers.length) return headers[i];
-            i -= headers.length;
-            if (i >= s.items.length) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-              );
-            }
-            return VideoCardTile(video: s.items[i]);
+        child: LayoutBuilder(
+          builder: (context, c) {
+            // A tablet's wider column shows the cards in a grid (QA round 5 iPad H2).
+            final columns = feedColumns(c.maxWidth);
+            final rows = (s.items.length / columns).ceil();
+            return ListView.separated(
+              // A small gap under the chips, so the first card never touches them.
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              itemCount: rows + (s.hasMore ? 1 : 0) + headers.length,
+              separatorBuilder: (_, i) => SizedBox(height: i < headers.length ? 16 : 20),
+              itemBuilder: (context, i) {
+                if (i < headers.length) return headers[i];
+                i -= headers.length;
+                if (i >= rows) {
+                  return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  );
+                }
+                if (columns == 1) return VideoCardTile(video: s.items[i]);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var k = 0; k < columns; k++) ...[
+                      if (k > 0) const SizedBox(width: _gridGap),
+                      Expanded(child: i * columns + k < s.items.length ? VideoCardTile(video: s.items[i * columns + k]) : const SizedBox.shrink()),
+                    ],
+                  ],
+                );
+              },
+            );
           },
         ),
       ),
     );
   }
 }
+
+const _gridGap = 16.0;
+
+/// Video cards per row in a feed [width] wide: one on a phone, two from 600 px.
+@visibleForTesting
+int feedColumns(double width) => width >= 600 ? 2 : 1;
 
 class _Skeleton extends StatelessWidget {
   const _Skeleton();

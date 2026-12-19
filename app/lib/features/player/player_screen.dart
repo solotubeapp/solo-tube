@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/connectivity.dart'; // wave 3
 import '../../core/events.dart';
 import '../../core/orientation.dart';
@@ -29,6 +32,9 @@ import 'video_unavailable.dart'; // wave 3
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_target.dart';
 import '../../widgets/nav.dart';
+
+/// The browser side of the web fullscreen; null in the native apps (tests fake it).
+final webFullscreenProvider = Provider<WebFullscreen?>((_) => kIsWeb ? const WebFullscreen() : null);
 
 class PlayerScreen extends ConsumerStatefulWidget {
   const PlayerScreen({super.key, required this.videoId, this.startAt = 0});
@@ -60,11 +66,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       nativeLang: ref.read(profileProvider).nativeLang,
       rate: prefs.rate,
       startAt: widget.startAt,
+      webFullscreen: ref.read(webFullscreenProvider),
     )..setAutoPause(prefs.autoPause);
     s.addListener(_onSession);
     // Review #6: the app is portrait-only; the player's own fullscreen (native apps)
     // turns sideways and hides the system bars until it is left.
     s.controller.setFullScreenListener(_onNativeFullscreen);
+    // A phone held sideways shows the video on the whole screen (QA round 5 H1),
+    // like the web fullscreen, which takes the whole window too (round 5 iPad H1).
+    _window = AppFrame.fullWindow.request(FullWindow.phoneLandscape);
     _related = ref.read(repositoryProvider).related(widget.videoId).catchError((_) => <VideoCard>[]);
   }
 
@@ -85,6 +95,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Web fullscreen: the browser's Back leaves fullscreen, not the video (review #7).
     if (s.pseudoFullscreen != _webFullscreen) {
       _webFullscreen = s.pseudoFullscreen;
+      _window.mode = _webFullscreen ? FullWindow.always : FullWindow.phoneLandscape;
       if (_webFullscreen) {
         _backTrap.arm(s.exitFullscreen);
       } else {
@@ -92,6 +103,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     }
   }
+
+  late final FullWindowRequest _window;
 
   final _backTrap = BackTrap();
   bool _webFullscreen = false;
@@ -107,6 +120,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void dispose() {
     if (_nativeFullscreen) unawaited(AppOrientation.exitVideoFullscreen());
     _backTrap.dispose();
+    _window.release();
     s.removeListener(_onSession);
     s.dispose();
     // Progress changed: refresh the continue bar and the feeds' progress lines.
@@ -116,16 +130,27 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   /// Opens the word sheet. In fullscreen ([sheetContext] is the fullscreen overlay)
-  /// it slides in as a side panel over the paused video, as designed.
-  Future<void> _openWord(String word, String line, [BuildContext? sheetContext, bool fullscreen = false, int? cueIndex, int? wordIndex]) async {
+  /// it slides in as a side panel over the paused video, as designed. A word from
+  /// the subtitle band ([fromBand]) keeps its line in view on a tablet: the sheet
+  /// only takes the room below the band (QA round 5 iPad H3).
+  Future<void> _openWord(
+    String word,
+    String line, {
+    BuildContext? sheetContext,
+    bool fullscreen = false,
+    int? cueIndex,
+    int? wordIndex,
+    bool fromBand = false,
+  }) async {
     HapticFeedback.selectionClick();
     final idx = cueIndex ?? s.index; // the tapped line (transcript) or the playing one
     final at = idx >= 0 && idx < s.cues.length ? s.cues[idx].start : s.position;
+    final room = fromBand ? _roomBelowBand() : null;
     setState(() => _lookupWord = word);
     await s.beginLookup();
     if (!mounted) return;
     var replayed = false;
-    Widget sheet(BuildContext _) => WordSheet(
+    Widget wordSheet(BuildContext _) => WordSheet(
       word: word,
       sentence: line,
       wordIndex: wordIndex,
@@ -138,6 +163,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         s.replaySentence(idx);
       },
     );
+    Widget sheet(BuildContext c) => room == null ? wordSheet(c) : SheetRoom(maxHeight: room, child: wordSheet(c));
     final ctx = sheetContext ?? context;
     if (!ctx.mounted) return;
     if (fullscreen) {
@@ -151,7 +177,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         pageBuilder: (c, _, _) => Align(
           alignment: Alignment.centerRight,
           child: SizedBox(
-            width: (MediaQuery.sizeOf(c).width * 0.45).clamp(300.0, 440.0),
+            width: wordPanelWidth(MediaQuery.sizeOf(c).width),
             height: double.infinity,
             // The fullscreen player is always dark, so is its word sheet.
             child: Theme(
@@ -174,6 +200,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (!mounted) return;
     setState(() => _lookupWord = null);
     if (!replayed) await s.endLookup();
+  }
+
+  final _bandKey = GlobalKey(debugLabel: 'subtitle-band');
+
+  /// The height under the subtitle band, on a tablet; null on a phone, whose word
+  /// sheet is designed to grow over the paused video when it needs to.
+  double? _roomBelowBand() {
+    if (!FrameInfo.of(context).tablet) return null;
+    final box = _bandKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    return MediaQuery.sizeOf(context).height - bottom;
   }
 
   Future<void> _toggleFollow() async {
@@ -232,7 +270,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       value: SystemUiOverlayStyle.light,
       child: YoutubePlayerScaffoldLite(
         session: s,
-        onWord: (word, line, ctx, wordIndex) => _openWord(word, line, ctx, true, null, wordIndex),
+        onWord: (word, line, ctx, wordIndex) => _openWord(word, line, sheetContext: ctx, fullscreen: true, wordIndex: wordIndex),
+        onSpeed: _pickSpeed,
+        onLeave: () => popOrGo(context, '/home'),
+        lookupWord: _lookupWord,
         builder: (context, player) => Scaffold(
           backgroundColor: StColors.black,
           body: SafeArea(
@@ -286,26 +327,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final cue = s.cue;
     final d = s.detail;
     final level = ref.watch(profileProvider.select((p) => p.level));
-    // Web fullscreen is laid out here (see PlayerSession.pseudoFullscreen). The player
-    // keeps the same place in the tree either way, so the iframe is never reloaded.
-    final fs = s.pseudoFullscreen;
+    // The video takes the whole screen in the web fullscreen and on a phone held
+    // sideways (QA round 5 H1: the subtitles and controls under a full-width video
+    // were off a sideways phone's screen). The player keeps the same place in the
+    // tree either way, so the iframe is never reloaded.
+    final immersive = playerImmersive(context, s.pseudoFullscreen);
+    final mq = MediaQuery.of(context);
+    final height = mq.size.height - mq.padding.top;
+    final video = videoHeightFor(mq.size.width, height, immersive: immersive);
     return PopScope(
-      canPop: !fs,
+      canPop: !s.pseudoFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) s.exitFullscreen();
       },
       child: Column(
         children: [
           SizedBox(
-            height: fs ? MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top : null,
+            height: immersive ? height : video,
             child: Stack(
               children: [
                 Center(child: player),
-                if (!fs) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => popOrGo(context, '/home'))),
+                if (!immersive) Positioned(left: 8, top: 8, child: _BackButton(onTap: () => popOrGo(context, '/home'))),
                 // Portrait web fullscreen: iPhone browsers can't rotate or go fullscreen
-                // for a page, so the video stays full-width, subtitles sit below it and
-                // turning the phone sideways switches to the landscape layout.
-                if (fs && !_landscape(context)) ...[
+                // for a page, so the video stays full-width, subtitles sit just below it
+                // and turning the device sideways switches to the landscape layout.
+                if (immersive && !_landscape(context)) ...[
                   Positioned(
                     left: 24,
                     right: 24,
@@ -317,9 +363,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            'Turn your phone sideways for a bigger picture',
+                            'Turn your ${FrameInfo.of(context).tablet ? 'tablet' : 'phone'} sideways for a bigger picture',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: StColors.muted, fontSize: 13),
+                            style: const TextStyle(color: StColors.muted, fontSize: 13),
                           ),
                         ),
                       ],
@@ -329,13 +375,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     Positioned(
                       left: 16,
                       right: 16,
-                      bottom: 48 + MediaQuery.paddingOf(context).bottom,
+                      // Under the video, where the eye already is (an iPad's screen
+                      // bottom is far from it: QA round 5 iPad H1).
+                      top: (height + video) / 2 + 20,
                       child: BilingualLine(
                         en: cue.en,
                         tr: cue.tr,
                         showEn: prefs.showEn,
                         showTr: prefs.showNative,
-                        onWord: (w, line, i) => _openWord(w, line, null, false, null, i),
+                        onWord: (w, line, i) => _openWord(w, line, wordIndex: i),
                         highlight: _lookupWord,
                         scale: 1.1 * prefs.subSize,
                       ),
@@ -344,7 +392,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               ],
             ),
           ),
-          if (!fs) ..._below(context, prefs, cue, d, level),
+          if (!immersive) ..._below(context, prefs, cue, d, level),
         ],
       ),
     );
@@ -363,6 +411,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       // Subtitle band below the video (portrait): EN on top, native below.
       if (!bandHidden)
       Container(
+        key: _bandKey,
         constraints: const BoxConstraints(minHeight: 100), // fits 2 EN + 2 native lines: no layout jump
         width: double.infinity,
         color: StColors.black,
@@ -383,7 +432,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 tr: cue.tr,
                 showEn: prefs.showEn,
                 showTr: prefs.showNative,
-                onWord: (w, line, i) => _openWord(w, line, null, false, null, i),
+                onWord: (w, line, i) => _openWord(w, line, wordIndex: i, fromBand: true),
                 highlight: _lookupWord,
                 scale: prefs.subSize,
               ),
@@ -490,7 +539,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       session: s,
                       prefs: prefs,
                       onClose: () => setState(() => _transcriptOpen = false),
-                      onWord: (word, line, cue) => _openWord(word, line, null, false, cue),
+                      onWord: (word, line, cue) => _openWord(word, line, cueIndex: cue),
                     ),
                   ),
                 )
@@ -520,14 +569,51 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
 String _fmtRate(double r) => r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
 
+/// Whether the video takes the whole screen: the web fullscreen, and a phone held
+/// sideways, where the page under a full-width video would be off screen (QA
+/// round 5 H1). Native fullscreen is the player's own (see [YoutubePlayer]).
+bool playerImmersive(BuildContext context, bool pseudoFullscreen) => pseudoFullscreen || FrameInfo.of(context).phoneLandscape;
+
+/// Of the page's height, the most the video may take outside fullscreen, so the
+/// subtitles, the controls and room for the word sheet stay in view on a short or
+/// wide window (an iPad in landscape, a computer).
+const maxVideoShare = 0.45;
+
+/// The height of the video box for a page of [width] x [height]: 16:9 at the full
+/// width, up to [maxVideoShare] of the height (the video is then letterboxed).
+/// [immersive]: the whole height.
+@visibleForTesting
+double videoHeightFor(double width, double height, {required bool immersive}) {
+  if (immersive) return math.min(width * 9 / 16, height);
+  return math.min(width * 9 / 16, height * maxVideoShare);
+}
+
+/// The word sheet's width in landscape fullscreen, where it slides in from the
+/// right of a [screenWidth] wide screen: wide enough for a long word on one line.
+double wordPanelWidth(double screenWidth) => (screenWidth * 0.5).clamp(320.0, 440.0);
+
 /// Hosts the YouTube player once and hands it to the layout; the overlay (gestures,
 /// fullscreen subtitles and controls) is drawn by the player's controlsBuilder so it
 /// follows the player into fullscreen.
 class YoutubePlayerScaffoldLite extends ConsumerWidget {
-  const YoutubePlayerScaffoldLite({super.key, required this.session, required this.builder, required this.onWord});
+  const YoutubePlayerScaffoldLite({
+    super.key,
+    required this.session,
+    required this.builder,
+    required this.onWord,
+    required this.onSpeed,
+    required this.onLeave,
+    this.lookupWord,
+  });
   final PlayerSession session;
   final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
   final Widget Function(BuildContext context, Widget player) builder;
+
+  /// Opens the speed sheet; leaves the video (Back on a sideways phone).
+  final VoidCallback onSpeed, onLeave;
+
+  /// The word whose sheet is open.
+  final String? lookupWord;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -539,23 +625,45 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
       // Fullscreen only from the button: tablets and foldables can run in landscape
       // (Android 16 ignores the portrait lock there), and must not open videos fullscreen.
       autoFullScreen: false,
-      controlsBuilder: (ctx, isFullscreen) => _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
+      controlsBuilder: (ctx, isFullscreen) =>
+          PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord, onSpeed: onSpeed, onLeave: onLeave, lookupWord: lookupWord),
     );
     return builder(context, player);
   }
 }
 
-class _PlayerOverlay extends ConsumerStatefulWidget {
-  const _PlayerOverlay({required this.session, required this.fullscreen, required this.onWord});
+/// Gestures, subtitles and controls drawn over the video.
+@visibleForTesting
+class PlayerOverlay extends ConsumerStatefulWidget {
+  const PlayerOverlay({
+    super.key,
+    required this.session,
+    required this.fullscreen,
+    required this.onWord,
+    required this.onSpeed,
+    required this.onLeave,
+    this.lookupWord,
+  });
   final PlayerSession session;
+
+  /// The native player's own fullscreen.
   final bool fullscreen;
   final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
+  final VoidCallback onSpeed, onLeave;
+
+  /// The word whose sheet is open: highlighted, and in landscape the subtitles
+  /// move left of the sheet, which slides in from the right.
+  final String? lookupWord;
+
+  /// Below this height the landscape controls sit in one bar at the bottom, so
+  /// the middle of the picture (and the subtitles over it) stays clear.
+  static const barBelowHeight = 480.0;
 
   @override
-  ConsumerState<_PlayerOverlay> createState() => _PlayerOverlayState();
+  ConsumerState<PlayerOverlay> createState() => _PlayerOverlayState();
 }
 
-class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
+class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
   bool _controls = true;
   Timer? _hide;
   String? _flash; // "+5s" / "-5s" feedback
@@ -571,6 +679,28 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
   }
 
   bool _wasPlaying = false;
+  bool? _wasLandscapeLayout;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Turning a phone sideways (or back) changes the layout: show the controls, so
+    // the new one never starts as a bare picture.
+    final landscape = _landscapeLayout(context);
+    if (_wasLandscapeLayout != null && landscape != _wasLandscapeLayout) {
+      _controls = true;
+      _scheduleHide();
+    }
+    _wasLandscapeLayout = landscape;
+  }
+
+  /// The landscape fullscreen layout: subtitles over the picture, full controls.
+  /// Web fullscreen uses it only when the screen is landscape; in portrait the
+  /// screen draws subtitles below the video (see _portrait).
+  bool _landscapeLayout(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return widget.fullscreen || (playerImmersive(context, s.pseudoFullscreen) && size.width > size.height);
+  }
 
   // Controls fade out a few seconds after playback (re)starts, however it started.
   void _onSession() {
@@ -629,10 +759,11 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
           listenable: s,
           builder: (context, _) {
             final showControls = _controls || !s.playing;
-            // Web fullscreen uses the landscape layout only when the screen is landscape;
-            // in portrait the screen draws subtitles below the video (see _portrait).
-            final size = MediaQuery.sizeOf(context);
-            final fullscreen = widget.fullscreen || (s.pseudoFullscreen && size.width > size.height);
+            final fullscreen = _landscapeLayout(context);
+            // A sideways phone outside fullscreen: Back leaves the video, as the
+            // page's own Back does (there is no fullscreen to exit).
+            final sideways = fullscreen && !widget.fullscreen && !s.pseudoFullscreen;
+            final bar = c.maxHeight < PlayerOverlay.barBelowHeight;
             return PointerInterceptor(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -645,35 +776,52 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                   fit: StackFit.expand,
                   children: [
                     _YoutubeChromeMask(session: s),
+                    // The fullscreen controls dim the picture; the subtitles stay bright
+                    // above the dim. The dim never takes a tap.
+                    if (fullscreen || s.pseudoFullscreen)
+                      IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: showControls ? 1 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: ColoredBox(
+                            color: Colors.black.withValues(alpha: fullscreen ? 0.25 : 0.35),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    // Controls are drawn over the subtitles so a subtitle line never
+                    // hides a button, but only the buttons take taps: a word stays
+                    // tappable with the controls shown, e.g. while paused (QA round 5 M1).
                     if (fullscreen && s.cue != null)
                       Positioned(
                         left: c.maxWidth * 0.1,
-                        right: c.maxWidth * 0.1,
-                        bottom: showControls ? 58 : 20,
+                        right: _subtitlesRight(context, c.maxWidth),
+                        bottom: showControls ? (bar ? 76 : 58) : 20,
                         child: Center(
                           child: BilingualLine(
+                            key: const ValueKey('overlay-subtitles'),
                             en: s.cue!.en,
                             tr: s.cue!.tr,
                             showEn: prefs.showEn,
                             showTr: prefs.showNative,
+                            highlight: widget.lookupWord,
                             overlay: true,
                             scale: 1.05 * prefs.subSize,
                             onWord: (w, line, i) => widget.onWord(w, line, context, i),
                           ),
                         ),
                       ),
-                    // Controls sit above the subtitles so a subtitle line never hides a button.
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
                       duration: const Duration(milliseconds: 200),
                       child: IgnorePointer(
                         ignoring: !showControls,
                         child: fullscreen
-                            ? _fullscreenControls(prefs)
+                            ? _fullscreenControls(prefs, width: c.maxWidth, bar: bar, sideways: sideways)
                             // Portrait web fullscreen: the same full set, sized for the
                             // video's width (review #7).
                             : s.pseudoFullscreen
-                            ? _fullscreenControls(prefs, compact: true, width: c.maxWidth)
+                            ? _compactFullscreenControls(prefs, width: c.maxWidth)
                             : _portraitControls(),
                       ),
                     ),
@@ -684,12 +832,13 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                         playing: s.playing,
                         onPlayPause: s.togglePlay,
                         layout: fullscreen
-                            ? HiddenControlsLayout.fullscreen
+                            ? (bar ? HiddenControlsLayout.fullscreenBar : HiddenControlsLayout.fullscreen)
                             : s.pseudoFullscreen
                             ? HiddenControlsLayout.compactFullscreen
                             : HiddenControlsLayout.portrait,
                         onFullscreen: s.enterFullscreen,
-                        onExitFullscreen: s.exitFullscreen,
+                        onExitFullscreen: sideways ? widget.onLeave : s.exitFullscreen,
+                        exitLabel: sideways ? 'Back' : 'Exit fullscreen',
                       ),
                     if (_flash != null)
                       Center(
@@ -712,6 +861,16 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
     );
   }
 
+  /// The subtitles' right inset in the [width] wide video: clear of the word sheet
+  /// while it is open, so the line with the word stays readable.
+  double _subtitlesRight(BuildContext context, double width) {
+    final inset = width * 0.1;
+    if (widget.lookupWord == null) return inset;
+    final screen = MediaQuery.sizeOf(context).width;
+    final covered = wordPanelWidth(screen) - (screen - width) / 2;
+    return math.min(math.max(inset, covered + 16), width * 0.6);
+  }
+
   Widget _portraitControls() => Stack(
     children: [
       Positioned(
@@ -723,82 +882,211 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
     ],
   );
 
-  /// Fullscreen controls: exit, subtitles, previous / play / next sentence and a
-  /// scrubber. [compact] fits them in the 16:9 box of portrait web fullscreen.
-  Widget _fullscreenControls(PlayerPrefs prefs, {bool compact = false, double width = 0}) {
+  Widget _subToggles(PlayerPrefs prefs) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _SubToggle(
+        label: 'EN',
+        on: prefs.showEn,
+        onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showEn: !prefs.showEn)),
+      ),
+      const SizedBox(width: 8),
+      _SubToggle(
+        label: 'VI',
+        on: prefs.showNative,
+        onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
+      ),
+    ],
+  );
+
+  Widget _scrubber() => Row(
+    children: [
+      ValueListenableBuilder<double>(
+        valueListenable: s.positionListenable,
+        builder: (context, pos, _) => Text(
+          formatDuration(pos),
+          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+      ),
+      Expanded(child: _ProgressBar(session: s, dark: true)),
+      Text(
+        formatDuration(s.duration),
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
+
+  /// Landscape fullscreen (and a sideways phone): leave, title, the sentence tools
+  /// (speed, loop, auto-pause, subtitles), previous / play / next sentence and a
+  /// scrubber. On a short screen ([bar]) previous / play / next join the scrubber
+  /// at the bottom, so the middle of the picture stays clear for the subtitles.
+  Widget _fullscreenControls(PlayerPrefs prefs, {required double width, required bool bar, required bool sideways}) {
     final title = s.detail?.card.title ?? '';
-    final narrow = compact && width < 360;
-    final side = compact ? 8.0 : 44.0;
-    return DecoratedBox(
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: compact ? 0.35 : 0.25)),
-      child: Stack(
-        children: [
-          Positioned(
-            left: side,
-            right: side,
-            top: compact ? 8 : 14,
-            child: Row(
-              children: [
-                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen, size: compact ? 40 : 44),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: compact
-                      ? const SizedBox.shrink()
-                      : Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
-                        ),
+    final n = ref.read(playerPrefsProvider.notifier);
+    const side = 44.0;
+    final sentence = [
+      _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: bar ? 44 : 52),
+      SizedBox(width: bar ? 12 : 64),
+      _PlayPause(session: s, size: bar ? 48 : 64),
+      SizedBox(width: bar ? 12 : 64),
+      _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: bar ? 44 : 52),
+    ];
+    return Stack(
+      children: [
+        Positioned(
+          left: side,
+          right: side,
+          top: 14,
+          child: Row(
+            children: [
+              sideways
+                  ? _RoundIcon(icon: Icons.arrow_back_ios_new_rounded, label: 'Back', onTap: widget.onLeave)
+                  : _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
                 ),
-                _SubToggle(
-                  label: 'EN',
-                  on: prefs.showEn,
-                  onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showEn: !prefs.showEn)),
-                ),
-                const SizedBox(width: 8),
-                _SubToggle(
-                  label: 'VI',
-                  on: prefs.showNative,
-                  onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
-                ),
-              ],
-            ),
-          ),
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: compact ? 44 : 52),
-                SizedBox(width: compact ? (narrow ? 24 : 36) : 64),
-                _PlayPause(session: s, size: compact ? (narrow ? 50 : 56) : 64),
-                SizedBox(width: compact ? (narrow ? 24 : 36) : 64),
-                _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: compact ? 44 : 52),
-              ],
-            ),
-          ),
-          Positioned(
-            left: compact ? 12 : 56,
-            right: compact ? 12 : 56,
-            bottom: compact ? 6 : 12,
-            child: Row(
-              children: [
-                ValueListenableBuilder<double>(
-                  valueListenable: s.positionListenable,
-                  builder: (context, pos, _) => Text(
-                    formatDuration(pos),
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              // The tools never push the row off the picture (a narrow window,
+              // large text): the title gives way, then they shrink.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(0, width - 2 * side - 52)),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // A sideways phone whose browser can hide its own bars (Android).
+                      if (sideways && (ref.read(webFullscreenProvider)?.supported ?? false)) ...[
+                        _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
+                        const SizedBox(width: 8),
+                      ],
+                      _OverlayChip(text: '${_fmtRate(s.rate)}x', label: 'Playback speed', onTap: widget.onSpeed),
+                      const SizedBox(width: 8),
+                      _OverlayChip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggled: s.rules.loop, onTap: () => s.setLoop(!s.rules.loop)),
+                      const SizedBox(width: 8),
+                      _OverlayChip(
+                        icon: Icons.pause_circle_outline_rounded,
+                        label: 'Auto-pause after each sentence',
+                        toggled: s.rules.autoPause,
+                        onTap: () {
+                          s.setAutoPause(!s.rules.autoPause);
+                          n.update(prefs.copyWith(autoPause: s.rules.autoPause));
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _subToggles(prefs),
+                    ],
                   ),
                 ),
-                Expanded(child: _ProgressBar(session: s, dark: true)),
-                Text(
-                  formatDuration(s.duration),
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
+        if (!bar)
+          Center(
+            child: Row(mainAxisSize: MainAxisSize.min, children: sentence),
+          ),
+        Positioned(
+          left: side + 12,
+          right: side + 12,
+          bottom: 12,
+          child: bar
+              ? Row(
+                  children: [
+                    ...sentence,
+                    const SizedBox(width: 16),
+                    Expanded(child: _scrubber()),
+                  ],
+                )
+              : _scrubber(),
+        ),
+      ],
+    );
+  }
+
+  /// Portrait web fullscreen: exit, subtitles, previous / play / next sentence and
+  /// a scrubber, fitted in the 16:9 box of the video.
+  Widget _compactFullscreenControls(PlayerPrefs prefs, {required double width}) {
+    final narrow = width < 360;
+    return Stack(
+      children: [
+        Positioned(
+          left: 8,
+          right: 8,
+          top: 8,
+          child: Row(
+            children: [
+              _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen, size: 40),
+              const Spacer(),
+              _subToggles(prefs),
+            ],
+          ),
+        ),
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence),
+              SizedBox(width: narrow ? 24 : 36),
+              _PlayPause(session: s, size: narrow ? 50 : 56),
+              SizedBox(width: narrow ? 24 : 36),
+              _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence),
+            ],
+          ),
+        ),
+        Positioned(left: 12, right: 12, bottom: 6, child: _scrubber()),
+      ],
+    );
+  }
+}
+
+/// A sentence tool over the video (speed, loop, auto-pause): a 34 px chip with a
+/// full-size touch target, styled like the EN / VI switches.
+class _OverlayChip extends StatelessWidget {
+  const _OverlayChip({this.icon, this.text, required this.label, required this.onTap, this.toggled});
+  final IconData? icon;
+  final String? text;
+  final String label;
+  final VoidCallback onTap;
+
+  /// On / off for a toggle; null for a button.
+  final bool? toggled;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = toggled == true;
+    final fg = on ? StColors.green : Colors.white;
+    void tap() {
+      HapticFeedback.selectionClick();
+      onTap();
+    }
+
+    return TapTarget(
+      label: label,
+      toggled: toggled,
+      onTap: tap,
+      child: Container(
+        height: 34,
+        constraints: const BoxConstraints(minWidth: 34),
+        padding: EdgeInsets.symmetric(horizontal: text == null ? 0 : 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: on ? const Color(0xD90E2416) : Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: on ? StColors.green : StColors.border),
+        ),
+        child: text == null
+            ? Icon(icon, size: 18, color: fg)
+            : Text(
+                text!,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: fg),
+              ),
       ),
     );
   }
@@ -1243,25 +1531,29 @@ class _SheetFrame extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Material(
-    // A Material (not a decorated box) so the rows' ink shows.
-    color: context.pal.sheet,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(8, 12, 8, 20 + MediaQuery.paddingOf(context).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Text(
-              title,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.pal.text),
+  Widget build(BuildContext context) => ConstrainedBox(
+    // A phone held sideways has less height than the options need: they scroll.
+    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
+    child: Material(
+      // A Material (not a decorated box) so the rows' ink shows.
+      color: context.pal.sheet,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(8, 12, 8, 20 + MediaQuery.paddingOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                title,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.pal.text),
+              ),
             ),
-          ),
-          child,
-        ],
+            Flexible(child: SingleChildScrollView(child: child)),
+          ],
+        ),
       ),
     ),
   );

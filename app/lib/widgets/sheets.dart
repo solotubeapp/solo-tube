@@ -1,6 +1,36 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/colors.dart';
+
+/// How tall a sheet may grow so that what it was opened for stays in view above it:
+/// on a tablet, the player's subtitle line with the tapped word (QA round 5 iPad
+/// H3). Sheets opened from inside such a sheet (AI explain, a limit) keep the same
+/// room ([showAppSheet] passes it on).
+///
+/// While the keyboard is open the room doesn't apply: the sheet's text field needs
+/// the height.
+class SheetRoom extends InheritedWidget {
+  const SheetRoom({super.key, required this.maxHeight, required super.child});
+
+  final double maxHeight;
+
+  /// A sheet shorter than this isn't usable: below it the room is not kept.
+  static const minHeight = 280.0;
+
+  static double? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SheetRoom>()?.maxHeight;
+
+  /// [height], or less if the room above says so.
+  static double limit(BuildContext context, double height) {
+    final room = maybeOf(context);
+    if (room == null || MediaQuery.viewInsetsOf(context).bottom > 0) return height;
+    return math.min(height, math.max(room, minHeight));
+  }
+
+  @override
+  bool updateShouldNotify(SheetRoom old) => old.maxHeight != maxHeight;
+}
 
 /// Opens a modal bottom sheet the way every sheet in the app should open:
 ///
@@ -13,6 +43,9 @@ import '../theme/colors.dart';
 ///
 /// Sheets must keep their content clear of the home indicator themselves
 /// ([SheetSurface] does).
+///
+/// A [SheetRoom] above [context] (a sheet opened from the player's word sheet) is
+/// kept for the new sheet.
 Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -29,8 +62,16 @@ Future<T?> showAppSheet<T>({
     barrierColor: barrierColor,
     isDismissible: isDismissible,
     enableDrag: enableDrag,
-    builder: builder,
+    builder: keepSheetRoom(context, builder),
   );
+}
+
+/// [builder], inside the [SheetRoom] that [context] has, if any: a sheet opened from
+/// a sheet keeps the room the first one had.
+WidgetBuilder keepSheetRoom(BuildContext context, WidgetBuilder builder) {
+  final room = SheetRoom.maybeOf(context);
+  if (room == null) return builder;
+  return (c) => SheetRoom(maxHeight: room, child: builder(c));
 }
 
 /// The background of a bottom sheet: the sheet color with rounded top corners and
@@ -54,7 +95,7 @@ class SheetSurface extends StatelessWidget {
     final p = context.pal;
     final mq = MediaQuery.of(context);
     return Container(
-      constraints: BoxConstraints(maxHeight: mq.size.height * maxHeightFactor),
+      constraints: BoxConstraints(maxHeight: SheetRoom.limit(context, mq.size.height * maxHeightFactor)),
       decoration: BoxDecoration(
         color: colorOf(context),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),

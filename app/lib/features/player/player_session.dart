@@ -90,11 +90,36 @@ class RuleAction {
   bool get seeks => kind == 2 || kind == 3;
 }
 
+/// The browser's side of the player's web fullscreen (a fake in tests).
+class WebFullscreen {
+  const WebFullscreen();
+
+  /// Whether the browser has a real fullscreen (not iPhone browsers).
+  bool get supported => browserFullscreenSupported();
+
+  /// The browser's real fullscreen where it has one (not iPhone browsers).
+  void request() => requestBrowserFullscreen();
+  void exit() => exitBrowserFullscreen();
+
+  /// Calls [onExit] when the browser leaves fullscreen by itself; returns the
+  /// function that stops listening.
+  void Function() listenForExit(void Function() onExit) => onBrowserFullscreenExit(onExit);
+}
+
 /// State of one watch session, shared by the portrait and fullscreen layouts.
 class PlayerSession extends ChangeNotifier implements TranscriptSource {
-  PlayerSession({required this.videoId, required this.repo, required this.events, required this.nativeLang, double startAt = 0, double rate = 1.0})
+  PlayerSession({
+    required this.videoId,
+    required this.repo,
+    required this.events,
+    required this.nativeLang,
+    double startAt = 0,
+    double rate = 1.0,
+    WebFullscreen? webFullscreen,
+  })
     // ignore: prefer_initializing_formals
-    : _rate = rate {
+    : _rate = rate,
+       _web = webFullscreen ?? (kIsWeb ? const WebFullscreen() : null) {
     controller = YoutubePlayerController(
       params: const YoutubePlayerParams(
         showControls: false,
@@ -367,26 +392,47 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   /// fullscreen where the Fullscreen API exists (not on iPhone).
   bool pseudoFullscreen = false;
 
+  /// The web fullscreen; null in the native apps (the player's own fullscreen).
+  final WebFullscreen? _web;
+  void Function()? _stopExitListener;
+
   void enterFullscreen() {
-    if (kIsWeb) {
-      if (pseudoFullscreen || _disposed) return;
-      pseudoFullscreen = true;
-      requestBrowserFullscreen();
-      notifyListeners();
-    } else {
+    final web = _web;
+    if (web == null) {
       controller.enterFullScreen();
+      return;
     }
+    if (pseudoFullscreen || _disposed) return;
+    pseudoFullscreen = true;
+    web.request();
+    // The browser can leave fullscreen without the app (Android Chrome's Back, Esc):
+    // the layout follows, or a portrait "fullscreen" would stay on screen (QA round
+    // 5 Android M3).
+    _stopExitListener = web.listenForExit(_onBrowserExit);
+    notifyListeners();
   }
 
   void exitFullscreen() {
-    if (kIsWeb) {
-      if (!pseudoFullscreen || _disposed) return;
-      pseudoFullscreen = false;
-      exitBrowserFullscreen();
-      notifyListeners();
-    } else {
+    final web = _web;
+    if (web == null) {
       controller.exitFullScreen();
+      return;
     }
+    if (!pseudoFullscreen || _disposed) return;
+    _leaveWebFullscreen();
+    web.exit();
+  }
+
+  void _onBrowserExit() {
+    if (!pseudoFullscreen || _disposed) return;
+    _leaveWebFullscreen();
+  }
+
+  void _leaveWebFullscreen() {
+    _stopExitListener?.call();
+    _stopExitListener = null;
+    pseudoFullscreen = false;
+    notifyListeners();
   }
 
   Future<void> previousSentence() async {
@@ -468,7 +514,8 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     _disposed = true;
     _seekMaskTimer?.cancel();
     _firstStartTimer?.cancel();
-    if (pseudoFullscreen) exitBrowserFullscreen();
+    _stopExitListener?.call();
+    if (pseudoFullscreen) _web?.exit();
     _saveTimer?.cancel();
     unawaited(saveProgress());
     _sub?.cancel();

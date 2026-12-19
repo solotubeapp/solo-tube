@@ -96,6 +96,7 @@ GoRouter _shellRouter(String location, void Function(GoRouter router)? onRouter)
   final router = GoRouter(
     initialLocation: location,
     routes: [
+      GoRoute(path: '/watch/:id', builder: (_, s) => Text('route:watch ${s.pathParameters['id']} t=${s.uri.queryParameters['t']}')),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
         branches: [
@@ -546,5 +547,94 @@ void main() {
       expect(shown(tester, 'And if they don’t, the company says sorry.'), isFalse);
       handle.dispose();
     });
+  });
+
+  group('a phone held sideways (QA round 5 iPhone M2)', () {
+    const sideways = Size(844, 390);
+
+    for (final size in const [sideways, Size(667, 375)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the video and channel on the left; the lines and controls beside them, above the tab bar', (
+        tester,
+      ) async {
+        await tester.runAsync(loadFonts);
+        final h = await pumpClips(tester, threeClips(), shell: true, size: size);
+        await tester.pumpAndSettle();
+        final video = tester.getRect(find.byType(AspectRatio).first);
+        expect(video.left, 0);
+        expect(video.width, lessThanOrEqualTo(size.width / 2 + 0.5));
+        final tabBar = tester.getRect(find.text('Clips').last);
+        final controls = tester.getRect(find.bySemanticsLabel('Replay clip').first);
+        final follow = tester.getRect(find.widgetWithText(FilledButton, 'Follow').first);
+        final watch = tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video')));
+        expect(controls.left, greaterThanOrEqualTo(video.right));
+        expect(follow.top, greaterThanOrEqualTo(video.bottom), reason: 'the channel sits under the video');
+        expect(follow.right, lessThanOrEqualTo(video.right));
+        expect(watch.left, greaterThanOrEqualTo(video.right));
+        expect(watch.top, greaterThanOrEqualTo(controls.bottom));
+        for (final r in [follow, watch]) {
+          expect(r.bottom, lessThanOrEqualTo(tabBar.top), reason: 'nothing is cut by the tab bar');
+        }
+        for (final t in [0.0, 8.0, 22.0]) {
+          h.recorder.of('a').tick(t);
+          await tester.pump();
+          final en = tester.getRect(find.byKey(const ValueKey('clip-en')).first);
+          final tr = tester.getRect(find.byKey(const ValueKey('clip-tr')).first);
+          expect(en.left, greaterThanOrEqualTo(video.right), reason: 'at $t s');
+          expect(en.height, greaterThan(0), reason: 'the captions are shown at $t s');
+          expect(tr.bottom, lessThanOrEqualTo(controls.top), reason: 'the Vietnamese line is not cut at $t s');
+        }
+      });
+    }
+
+    testWidgets('the swipe hint sits on the video at the side', (tester) async {
+      await pumpClips(tester, threeClips(), hint: true, size: sideways);
+      await tester.pump(const Duration(milliseconds: 100));
+      final hint = tester.getRect(find.text('Swipe up for next'));
+      final video = tester.getRect(find.byType(AspectRatio).first);
+      expect(hint.left, greaterThanOrEqualTo(video.left));
+      expect(hint.right, lessThanOrEqualTo(video.right));
+      expect(hint.bottom, lessThanOrEqualTo(video.bottom));
+    });
+
+    testWidgets('Watch full video opens the video where the clip is, from the chip or the area around it', (tester) async {
+      final h = await pumpClips(tester, threeClips(), shell: true, size: sideways);
+      await tester.pumpAndSettle();
+      h.recorder.of('a').tick(14);
+      final chip = tester.getRect(find.textContaining('Watch full video'));
+      await tester.tapAt(chip.center);
+      await tester.pumpAndSettle();
+      expect(find.text('route:watch vid00000001 t=14'), findsOneWidget);
+      expect(h.logged.map((e) => e.$1), contains('clip_open_video'));
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      // Below the chip, inside its touch target.
+      final target = tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video')));
+      await tester.tapAt(Offset(chip.center.dx, (chip.bottom + target.bottom) / 2 + 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('route:watch vid00000001'), findsOneWidget);
+    });
+
+    test('the layout: side by side from 1.6 times as wide as tall', () {
+      expect(ClipLayout.isSideBySide(sideways), isTrue);
+      expect(ClipLayout.isSideBySide(const Size(820, 1180)), isFalse);
+      expect(ClipLayout.isSideBySide(const Size(600, 400)), isFalse);
+      expect(ClipLayout.isSideBySide(const Size(400, double.infinity)), isFalse);
+      expect(ClipLayout.captionWidth(sideways), sideways.width / 2 - ClipLayout.captionPadding.horizontal);
+      expect(ClipLayout.captionWidth(const Size(390, 844)), 390 - ClipLayout.captionPadding.horizontal);
+    });
+  });
+
+  testWidgets('a tablet sets the lines in the middle of their room (QA round 5 iPad H2)', (tester) async {
+    await pumpClips(tester, threeClips(), size: const Size(820, 1180));
+    final align = tester.widget<Align>(find.ancestor(of: find.byType(ClipLines).first, matching: find.byType(Align)).first);
+    expect(align.alignment, Alignment.centerLeft);
+    final video = tester.getRect(find.byType(AspectRatio).first);
+    expect(video.width, closeTo(820, 0.5));
+  });
+
+  testWidgets('a phone keeps the lines at the top', (tester) async {
+    await pumpClips(tester, threeClips());
+    final align = tester.widget<Align>(find.ancestor(of: find.byType(ClipLines).first, matching: find.byType(Align)).first);
+    expect(align.alignment, Alignment.topLeft);
   });
 }

@@ -1,13 +1,10 @@
-import 'dart:math' as math;
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/app_frame.dart';
 import 'core/appearance.dart';
-import 'core/orientation.dart';
 import 'core/onboarding_gate.dart';
 import 'core/platform/route_back_trap.dart';
 import 'core/providers.dart';
@@ -54,7 +51,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/home',
     // Web: Back closes an open sheet, dialog or overlay first (QA round 4 #3).
-    observers: [PagelessRouteBackTrap()],
+    observers: [PagelessRouteBackTrap(), FrameModalObserver()],
     refreshListenable: onboarded,
     // An unknown link (old share link, typo) lands on Home instead of an error page.
     onException: (_, _, router) => router.go('/home'),
@@ -147,19 +144,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _, shell) => TabBackToHome(shell: shell, child: MainShell(shell: shell)),
         branches: [
           StatefulShellBranch(
-            observers: [PagelessRouteBackTrap()],
+            observers: [PagelessRouteBackTrap(), FrameModalObserver()],
             routes: [GoRoute(path: '/home', builder: (_, _) => const HomeScreen())],
           ),
           StatefulShellBranch(
-            observers: [PagelessRouteBackTrap()],
+            observers: [PagelessRouteBackTrap(), FrameModalObserver()],
             routes: [GoRoute(path: '/clips', builder: (_, s) => ClipsFeedScreen(linkedClip: s.uri.queryParameters['c']))], // Clips (wave 2)
           ),
           StatefulShellBranch(
-            observers: [PagelessRouteBackTrap()],
+            observers: [PagelessRouteBackTrap(), FrameModalObserver()],
             routes: [GoRoute(path: '/words', builder: (_, _) => const WordsScreen())],
           ),
           StatefulShellBranch(
-            observers: [PagelessRouteBackTrap()],
+            observers: [PagelessRouteBackTrap(), FrameModalObserver()],
             routes: [GoRoute(path: '/profile', builder: (_, _) => const ProfileScreen())],
           ),
         ],
@@ -202,58 +199,8 @@ class SoloTubeApp extends ConsumerWidget {
           ),
           child: child!,
         );
-        if (!kIsWeb) return NativeWidthCap(dark: dark, child: child);
-        // On a wide browser window, show the app at phone width. A phone held
-        // sideways (short height) uses the full width so the landscape player fills
-        // the screen. Same widget tree either way, so rotating never rebuilds the
-        // page (or reloads the video).
-        final phoneLandscape = MediaQuery.sizeOf(context).height < 560;
-        return ColoredBox(
-          color: dark ? Colors.black : const Color(0xFFE8E8E8),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: phoneLandscape ? double.infinity : 480),
-              child: child,
-            ),
-          ),
-        );
+        return AppFrame(dark: dark, child: child);
       },
-    );
-  }
-}
-
-/// Tablets and unfolded foldables (Android 16+ ignores the portrait lock at 600 dp and
-/// wider, so the app can also run in landscape there): every screen is designed for a
-/// phone, so the app is shown as a centered column of at most [maxWidth], like the
-/// web app on a wide window. The player's fullscreen uses the whole window. Phones are
-/// never affected (narrower than [maxWidth]). Same widget tree either way, so a fold
-/// or rotation never rebuilds the pages (or reloads a video).
-class NativeWidthCap extends StatelessWidget {
-  const NativeWidthCap({super.key, required this.dark, required this.child});
-  final bool dark;
-  final Widget child;
-
-  static const maxWidth = 600.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: AppOrientation.videoFullscreen,
-      builder: (context, fullscreen, child) {
-        final mq = MediaQuery.of(context);
-        final width = fullscreen ? mq.size.width : math.min(mq.size.width, maxWidth);
-        return ColoredBox(
-          color: dark ? Colors.black : const Color(0xFFE8E8E8),
-          child: Center(
-            child: SizedBox(
-              width: width,
-              // Screens that measure the window see the column they are drawn in.
-              child: MediaQuery(data: mq.copyWith(size: Size(width, mq.size.height)), child: child!),
-            ),
-          ),
-        );
-      },
-      child: child,
     );
   }
 }

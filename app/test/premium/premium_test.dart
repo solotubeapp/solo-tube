@@ -416,7 +416,7 @@ void main() {
       expect(find.text('7 days free, then 599.000đ for 12 months'), findsOneWidget);
       // Said up front, before any tap: there is no store on the web.
       expect(find.byKey(const ValueKey('premium-web-note')), findsOneWidget);
-      expect(find.textContaining('On the web, Premium is bought in the Solo Tube app for iPhone or Android'), findsOneWidget);
+      expect(find.textContaining('On the web, Premium is bought in the Solo Tube app for iPhone, iPad or Android'), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('premium-cta')), matching: find.text('Get Premium in the app')), findsOneWidget);
       expect(find.text('Start 7-day free trial'), findsNothing);
       expect(find.text('Restore in the app'), findsOneWidget);

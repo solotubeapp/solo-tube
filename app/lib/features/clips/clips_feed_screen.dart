@@ -553,11 +553,16 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
           ),
           // Over the bottom of the video, clear of the subtitle and control rows.
           if (_hint && s.items.length > 1)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: _hintTop(context, box, s.items[_current.clamp(0, s.items.length - 1)]),
-              child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
+            Builder(
+              builder: (context) {
+                final video = _videoRect(context, box, s.items[_current.clamp(0, s.items.length - 1)]);
+                return Positioned(
+                  left: video.left,
+                  width: video.width,
+                  top: video.bottom - _SwipeHint.height - 12,
+                  child: IgnorePointer(child: _SwipeHint(onShown: () => _hintTimer ??= Timer(const Duration(seconds: 6), _dismissHint))),
+                );
+              },
             ),
         ],
       ),
@@ -565,21 +570,22 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
   }
 }
 
-/// Over the bottom of the current clip's video ([ClipLayout] may shrink it).
-double _hintTop(BuildContext context, BoxConstraints box, Clip clip) {
+/// Where the current clip's video is ([ClipLayout] may shrink it or move it to
+/// the side): the swipe hint sits over its bottom.
+Rect _videoRect(BuildContext context, BoxConstraints box, Clip clip) {
   final container = ProviderScope.containerOf(context);
   final prefs = container.read(playerPrefsProvider);
   final lang = container.read(profileProvider).nativeLang;
   final window = ClipWindow(clip, container.read(clipTrackProvider((clip.videoId, lang))).value ?? const []);
   final captions = clipCaptionHeight(
     window,
-    width: box.maxWidth - ClipLayout.captionPadding.horizontal,
+    width: ClipLayout.captionWidth(box.biggest),
     scale: prefs.subSize,
     scaler: MediaQuery.textScalerOf(context),
     showEn: prefs.showEn,
     showTr: prefs.showNative,
   );
-  return ClipLayout.of(context, box.biggest, captions).videoHeight - _SwipeHint.height - 12;
+  return ClipLayout.of(context, box.biggest, captions).videoRect(box.biggest);
 }
 
 /// "Swipe up for next", shown on the first visit until the learner swipes.
