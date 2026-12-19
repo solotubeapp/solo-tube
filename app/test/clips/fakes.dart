@@ -180,6 +180,9 @@ class FakePlayback extends ClipPlayback {
   Future<void> playerRate(double r) async => calls.add('rate:$r');
 
   void tick(double t) => onTick(t);
+
+  /// The player reports playing ([p]) or not.
+  void reportPlaying(bool p) => onPlaying(p);
   void fail() => onError();
 
   /// The player reports an ad ([on]) or the clip's video again, read at [at].

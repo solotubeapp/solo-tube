@@ -2,7 +2,6 @@
 // directly in its frame (a fake page here), its input lock and ad state follow the
 // ad detector, and the native app's own fullscreen and duration questions.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/app_frame.dart';
 import 'package:solo_tube/core/platform/yt_direct.dart';
 import 'package:solo_tube/features/player/player_screen.dart';

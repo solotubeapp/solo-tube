@@ -118,7 +118,7 @@ abstract class ClipPlayback extends ChangeNotifier {
   /// Lifts the crop and lets taps reach the player during an ad ([ad] true), or puts
   /// both back.
   @protected
-  void playerSetAd(bool ad) {}
+  void playerSetAd(bool ad);
 
   // Player hooks --------------------------------------------------------------
   @protected
