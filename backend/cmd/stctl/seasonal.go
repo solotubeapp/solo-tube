@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"strconv"
@@ -38,7 +37,7 @@ import (
 
 func themeCmd(ctx context.Context, d *app.Deps, args []string) error {
 	if len(args) == 0 {
-		usage()
+		return errUsage
 	}
 	st := d.Store
 	switch args[0] {
@@ -48,23 +47,25 @@ func themeCmd(ctx context.Context, d *app.Deps, args []string) error {
 		if err := st.SetSeasonalEnabled(ctx, args[0] == "on"); err != nil {
 			return err
 		}
-		fmt.Println("seasonal themes", args[0])
+		fmt.Fprintln(stdout, "seasonal themes", args[0])
 	case "effects":
 		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
-			usage()
+			return errUsage
 		}
 		if err := st.SetSeasonalEffects(ctx, args[1] == "on"); err != nil {
 			return err
 		}
-		fmt.Println("seasonal effects", args[1])
+		fmt.Fprintln(stdout, "seasonal effects", args[1])
 	case "force":
-		fs := flag.NewFlagSet("theme force", flag.ExitOnError)
+		fs := newFlagSet("theme force")
 		dur := fs.Duration("for", 0, "how long (e.g. 72h); default until `stctl theme auto`")
 		until := fs.String("until", "", "end time, RFC 3339")
 		if len(args) < 2 {
-			usage()
+			return errUsage
 		}
-		_ = fs.Parse(args[2:])
+		if err := fs.Parse(args[2:]); err != nil {
+			return errUsage
+		}
 		pack := args[1]
 		if _, ok := seasonal.Packs[pack]; !ok {
 			return fmt.Errorf("unknown pack %q (known: %s)", pack, packIDs())
@@ -84,16 +85,16 @@ func themeCmd(ctx context.Context, d *app.Deps, args []string) error {
 		if err := st.ForceSeasonalPack(ctx, pack, end); err != nil {
 			return err
 		}
-		fmt.Printf("forcing %s until %s\n", pack, orDash(end))
+		fmt.Fprintf(stdout, "forcing %s until %s\n", pack, orDash(end))
 	case "auto":
 		if err := st.ForceSeasonalPack(ctx, "", nil); err != nil {
 			return err
 		}
-		fmt.Println("packs follow their date windows")
+		fmt.Fprintln(stdout, "packs follow their date windows")
 	case "playlist":
 		return themePlaylist(ctx, d, args[1:])
 	default:
-		usage()
+		return errUsage
 	}
 	return nil
 }
@@ -114,17 +115,17 @@ func themeStatus(ctx context.Context, d *app.Deps) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("env SEASONAL_THEMES=%v  enabled=%v  effects=%v\n", d.Cfg.SeasonalThemes, c.Enabled, c.EffectsEnabled)
+	fmt.Fprintf(stdout, "env SEASONAL_THEMES=%v  enabled=%v  effects=%v\n", d.Cfg.SeasonalThemes, c.Enabled, c.EffectsEnabled)
 	if c.ForcePack != nil {
-		fmt.Printf("forced: %s until %s\n", *c.ForcePack, orDash(c.ForceUntil))
+		fmt.Fprintf(stdout, "forced: %s until %s\n", *c.ForcePack, orDash(c.ForceUntil))
 	}
 	now := time.Now()
 	if w, ok := seasonal.ActiveAt(now); ok {
-		fmt.Printf("by date now: %s (%s – %s)\n", w.Pack, w.Start.Format(time.DateOnly), w.End.Format(time.DateOnly))
+		fmt.Fprintf(stdout, "by date now: %s (%s – %s)\n", w.Pack, w.Start.Format(time.DateOnly), w.End.Format(time.DateOnly))
 	} else {
-		fmt.Println("by date now: none")
+		fmt.Fprintln(stdout, "by date now: none")
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "UPCOMING\tSTARTS\tENDS (exclusive)\tCURATED")
 	for _, w := range seasonal.Schedule(now, 6) {
 		ids, err := d.Store.SeasonalPlaylistIDs(ctx, w.Pack)
@@ -138,7 +139,7 @@ func themeStatus(ctx context.Context, d *app.Deps) error {
 
 func themePlaylist(ctx context.Context, d *app.Deps, args []string) error {
 	if len(args) < 2 {
-		usage()
+		return errUsage
 	}
 	pack, op, ids := args[0], args[1], args[2:]
 	if _, ok := seasonal.Packs[pack]; !ok {
@@ -150,32 +151,32 @@ func themePlaylist(ctx context.Context, d *app.Deps, args []string) error {
 		var cur []string
 		if cur, err = d.Store.SeasonalPlaylistIDs(ctx, pack); err == nil {
 			for i, id := range cur {
-				fmt.Printf("%2d  %s\n", i+1, id)
+				fmt.Fprintf(stdout, "%2d  %s\n", i+1, id)
 			}
 		}
 		return err
 	case "add":
 		if len(ids) == 0 {
-			usage()
+			return errUsage
 		}
 		if err = d.Store.AddSeasonalPlaylistVideos(ctx, pack, ids); store.IsForeignKeyViolation(err) {
 			return fmt.Errorf("unknown video id among %v (add videos with `stctl add-video` first)", ids)
 		}
 	case "remove":
 		if len(ids) == 0 {
-			usage()
+			return errUsage
 		}
 		err = d.Store.RemoveSeasonalPlaylistVideos(ctx, pack, ids)
 	case "clear":
 		err = d.Store.RemoveSeasonalPlaylistVideos(ctx, pack, nil)
 	default:
-		usage()
+		return errUsage
 	}
 	if err != nil {
 		return err
 	}
 	d.Redis.Del(ctx, httpapi.ThemePlaylistKey(pack))
-	fmt.Println("playlist", pack, op, "done")
+	fmt.Fprintln(stdout, "playlist", pack, op, "done")
 	return nil
 }
 
@@ -208,14 +209,16 @@ type staticWindow struct {
 
 // themeExportStatic writes the static preview's theme.json (no database needed).
 func themeExportStatic(args []string) error {
-	fs := flag.NewFlagSet("theme export-static", flag.ExitOnError)
+	fs := newFlagSet("theme export-static")
 	out := fs.String("out", "", "output file (theme.json)")
 	n := fs.Int("windows", 10, "how many upcoming windows to include")
 	vids := fs.String("video-ids", "", "comma-separated sample video ids for every playlist (the preview catalog has no seasonal videos)")
 	from := fs.String("from", "", "start date YYYY-MM-DD (default today)")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	if *out == "" {
-		usage()
+		return errUsage
 	}
 	start := time.Now()
 	if *from != "" {
@@ -246,20 +249,22 @@ func themeExportStatic(args []string) error {
 	if err := os.WriteFile(*out, append(b, '\n'), 0o644); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %d windows to %s\n", len(doc.Packs), *out)
+	fmt.Fprintf(stdout, "wrote %d windows to %s\n", len(doc.Packs), *out)
 	return nil
 }
 
 func channelVoteCmd(ctx context.Context, d *app.Deps, args []string) error {
 	if len(args) == 0 {
-		usage()
+		return errUsage
 	}
 	st := d.Store
 	switch args[0] {
 	case "board":
-		fs := flag.NewFlagSet("channel-vote board", flag.ExitOnError)
+		fs := newFlagSet("channel-vote board")
 		wk := fs.String("week", "", "Monday of the week, YYYY-MM-DD (default this week)")
-		_ = fs.Parse(args[1:])
+		if err := fs.Parse(args[1:]); err != nil {
+			return errUsage
+		}
 		week, err := parseWeek(*wk, 0)
 		if err != nil {
 			return err
@@ -268,7 +273,7 @@ func channelVoteCmd(ctx context.Context, d *app.Deps, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("week of %s · %d votes\n", week.Format(time.DateOnly), b.TotalVotes)
+		fmt.Fprintf(stdout, "week of %s · %d votes\n", week.Format(time.DateOnly), b.TotalVotes)
 		return printSuggestions(b.Candidates)
 	case "pending":
 		list, err := st.PendingChannelSuggestions(ctx, 200)
@@ -279,27 +284,29 @@ func channelVoteCmd(ctx context.Context, d *app.Deps, args []string) error {
 	case "approve":
 		return approveSuggestion(ctx, d, args[1:])
 	case "reject":
-		fs := flag.NewFlagSet("channel-vote reject", flag.ExitOnError)
+		fs := newFlagSet("channel-vote reject")
 		reason := fs.String("reason", "", "shown to the learner who suggested it")
 		if len(args) < 2 {
-			usage()
+			return errUsage
 		}
 		id, err := strconv.ParseInt(args[1], 10, 64)
 		if err != nil {
 			return err
 		}
-		_ = fs.Parse(args[2:])
+		if err := fs.Parse(args[2:]); err != nil {
+			return errUsage
+		}
 		if *reason == "" {
 			return errors.New("-reason is required")
 		}
 		if err := st.RejectChannelSuggestion(ctx, id, *reason); err != nil {
 			return err
 		}
-		fmt.Println("rejected", id)
+		fmt.Fprintln(stdout, "rejected", id)
 	case "winner":
 		return markWinner(ctx, d, args[1:])
 	default:
-		usage()
+		return errUsage
 	}
 	return nil
 }
@@ -318,7 +325,7 @@ func parseWeek(s string, offset int) (time.Time, error) {
 }
 
 func printSuggestions(list []store.ChannelSuggestion) error {
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tSTATUS\tVOTES\tCHANNEL\tTITLE\tINPUT")
 	for _, c := range list {
 		ch := "-"
@@ -331,19 +338,21 @@ func printSuggestions(list []store.ChannelSuggestion) error {
 }
 
 func approveSuggestion(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("channel-vote approve", flag.ExitOnError)
+	fs := newFlagSet("channel-vote approve")
 	channel := fs.String("channel", "", "YouTube channel id (UC...) when the suggestion has none")
 	title := fs.String("title", "", "title (default: from YouTube)")
 	topic := fs.Int("topic", 0, "topic id (1-10, not 7: TV Shows is retired)")
 	level := fs.String("level", "", `level label shown on the board, e.g. "A2–B1"`)
 	if len(args) < 1 {
-		usage()
+		return errUsage
 	}
 	id, err := strconv.ParseInt(args[0], 10, 64)
 	if err != nil {
 		return err
 	}
-	_ = fs.Parse(args[1:])
+	if err := fs.Parse(args[1:]); err != nil {
+		return errUsage
+	}
 	topicID, err := topicFlag(*topic)
 	if err != nil {
 		return err
@@ -366,7 +375,7 @@ func approveSuggestion(ctx context.Context, d *app.Deps, args []string) error {
 			return err
 		}
 		if !vet.OK {
-			fmt.Printf("warning: vetting says %s (approving anyway)\n", vet.Reason)
+			fmt.Fprintf(stdout, "warning: vetting says %s (approving anyway)\n", vet.Reason)
 		}
 		r.ChannelID, r.Handle, r.Thumb, r.Subscribers = ch.ID, ch.Handle, ch.ThumbnailURL, ch.Subscribers
 		if r.Title == "" {
@@ -395,18 +404,20 @@ func approveSuggestion(ctx context.Context, d *app.Deps, args []string) error {
 		}
 		return err
 	}
-	fmt.Printf("suggestion %d is open for votes: %s (%s)\n", id, r.Title, r.ChannelID)
+	fmt.Fprintf(stdout, "suggestion %d is open for votes: %s (%s)\n", id, r.Title, r.ChannelID)
 	return nil
 }
 
 // markWinner marks a week's winner, adds its channel to the catalog and queues a
 // backfill crawl for the worker.
 func markWinner(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("channel-vote winner", flag.ExitOnError)
+	fs := newFlagSet("channel-vote winner")
 	wk := fs.String("week", "", "any day of the voting week (default: last week)")
 	pick := fs.Int64("id", 0, "suggestion id (default: the week's most voted)")
 	dry := fs.Bool("dry-run", false, "only show the winner")
-	_ = fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		return errUsage
+	}
 	week, err := parseWeek(*wk, -1)
 	if err != nil {
 		return err
@@ -426,7 +437,7 @@ func markWinner(ctx context.Context, d *app.Deps, args []string) error {
 	if c.ChannelID == nil {
 		return fmt.Errorf("suggestion %d has no channel id: approve it with -channel first", c.ID)
 	}
-	fmt.Printf("week of %s: #%d %s (%s), %d votes\n", week.Format(time.DateOnly), c.ID, c.Title, *c.ChannelID, c.Votes)
+	fmt.Fprintf(stdout, "week of %s: #%d %s (%s), %d votes\n", week.Format(time.DateOnly), c.ID, c.Title, *c.ChannelID, c.Votes)
 	if *dry {
 		return nil
 	}
@@ -454,7 +465,7 @@ func markWinner(ctx context.Context, d *app.Deps, args []string) error {
 	for _, k := range []string{store.VoteWeek(time.Now()).Format(time.DateOnly), week.Format(time.DateOnly)} {
 		d.Redis.Del(ctx, "cvote:board:"+k)
 	}
-	fmt.Printf("added %s to the catalog and queued a backfill crawl\n", ch.ID)
+	fmt.Fprintf(stdout, "added %s to the catalog and queued a backfill crawl\n", ch.ID)
 	return nil
 }
 
