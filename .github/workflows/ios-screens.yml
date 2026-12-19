@@ -1,6 +1,8 @@
 name: ios-screens
 # Builds the app for the iOS Simulator, walks through every screen
-# (integration_test/screens_test.dart) and publishes the screenshots.
+# (integration_test/screens_test.dart) and publishes the screenshots as a
+# pre-release: "ui-screens-<run id>" for the iPhone, and
+# "ui-screens-<run id>-ipad-portrait" / "-ipad-landscape" for the iPad.
 on:
   workflow_dispatch:
   push:
@@ -10,60 +12,113 @@ permissions:
   contents: write
 jobs:
   screens:
+    name: screens (${{ matrix.lane }})
     runs-on: macos-15-intel  # arm64 macOS runners were not being acquired (capacity)
-    timeout-minutes: 60
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: iphone
+            device: 'iPhone \d+ Pro'
+            orientation: ''
+            tag_suffix: ''
+          - lane: ipad-portrait
+            device: 'iPad Pro 13-inch.*'
+            orientation: portrait
+            tag_suffix: '-ipad-portrait'
+          - lane: ipad-landscape
+            device: 'iPad Pro 13-inch.*'
+            orientation: landscape
+            tag_suffix: '-ipad-landscape'
     defaults:
       run: {working-directory: app}
     steps:
       - uses: actions/checkout@v4
+        timeout-minutes: 5
       - name: Use the newest Xcode
+        timeout-minutes: 5
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           xcodebuild -version
       - uses: subosito/flutter-action@v2
+        timeout-minutes: 15
         with: {flutter-version: "3.50.3", channel: stable, cache: true}
       - run: flutter pub get
-      - name: Boot an iPhone simulator
+        timeout-minutes: 10
+      - name: Boot the simulator (${{ matrix.lane }})
         id: sim
+        timeout-minutes: 20
+        env: {DEVICE: "${{ matrix.device }}"}
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, re, sys
-          d = json.load(sys.stdin)["devices"]
-          best = None
-          for rt, devs in d.items():
+          # The newest iOS runtime's device whose name matches $DEVICE; if the runner
+          # has none, one is created from the newest matching device type.
+          UDID=$(xcrun simctl list -j | python3 -c '
+          import json, os, re, subprocess, sys
+          j = json.load(sys.stdin)
+          pat = os.environ["DEVICE"]
+          def ver(rt):
               m = re.search(r"iOS-(\d+)-(\d+)", rt)
-              if not m: continue
-              ver = (int(m.group(1)), int(m.group(2)))
+              return (int(m.group(1)), int(m.group(2))) if m else None
+          def num(name):
+              m = re.search(r"\d+", name)
+              return int(m.group()) if m else 0
+          best = None
+          for rt, devs in j["devices"].items():
+              v = ver(rt)
+              if not v: continue
               for dev in devs:
-                  name = dev["name"]
-                  if not re.fullmatch(r"iPhone \d+ Pro", name): continue
-                  key = (ver, int(re.search(r"\d+", name).group()))
-                  if best is None or key > best[0]: best = (key, dev["udid"], name, rt)
-          print(best[1]); print(best[2], best[3], file=sys.stderr)
+                  if not dev.get("isAvailable", True) or not re.fullmatch(pat, dev["name"]): continue
+                  key = (v, num(dev["name"]), dev["name"])
+                  if best is None or key > best[0]: best = (key, dev["udid"], dev["name"], rt)
+          if best is None:
+              rts = [r for r in j["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS" and ver(r["identifier"])]
+              rt = max(rts, key=lambda r: ver(r["identifier"]))
+              types = [d for d in rt.get("supportedDeviceTypes", j["devicetypes"]) if re.fullmatch(pat, d["name"])]
+              dt = max(types, key=lambda d: (num(d["name"]), d["name"]))
+              udid = subprocess.check_output(["xcrun", "simctl", "create", "screens", dt["identifier"], rt["identifier"]], text=True).strip()
+              best = (None, udid, dt["name"] + " (created)", rt["identifier"])
+          print(best[1]); print("device:", best[2], best[3], file=sys.stderr)
           ')
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Turn the simulator sideways (landscape lane)
+        if: matrix.orientation == 'landscape'
+        continue-on-error: true  # the test also turns the app (SystemChrome) and checks the result
+        timeout-minutes: 3
+        run: |
+          open -a Simulator --args -CurrentDeviceUDID "${{ steps.sim.outputs.udid }}"
+          sleep 15
+          osascript -e 'tell application "Simulator" to activate' \
+            -e 'delay 2' \
+            -e 'tell application "System Events" to key code 124 using command down' || true
+          sleep 3
+          xcrun simctl io "${{ steps.sim.outputs.udid }}" screenshot /tmp/rotated.png && sips -g pixelWidth -g pixelHeight /tmp/rotated.png || true
       - name: Walk through the screens
+        timeout-minutes: 50
         run: |
           flutter drive --driver=test_driver/integration_test.dart \
             --target=integration_test/screens_test.dart -d "${{ steps.sim.outputs.udid }}" \
             --dart-define=DATA_SOURCE=static \
             --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
-            --dart-define=SIGNIN_PREVIEW=true 2>&1 | tee drive.log
+            --dart-define=SIGNIN_PREVIEW=true \
+            --dart-define=ORIENTATION=${{ matrix.orientation }} 2>&1 | tee drive.log
           ls -la build/screens
       - uses: actions/upload-artifact@v4
         if: always()
+        timeout-minutes: 10
         with:
-          name: ios-screens
+          name: ios-screens-${{ matrix.lane }}
           path: |
             app/build/screens/*.png
             app/drive.log
       - name: Publish as a pre-release (easy to download)
         if: always()
+        timeout-minutes: 10
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           ls build/screens/*.png >/dev/null 2>&1 || exit 0
-          gh release create "ui-screens-${{ github.run_id }}" build/screens/*.png drive.log \
-            --prerelease --target "${{ github.sha }}" --title "iOS screens ${{ github.run_id }}" \
-            --notes "Screenshots from the iOS Simulator for UI review."
+          gh release create "ui-screens-${{ github.run_id }}${{ matrix.tag_suffix }}" build/screens/*.png drive.log \
+            --prerelease --target "${{ github.sha }}" --title "iOS screens ${{ github.run_id }} (${{ matrix.lane }})" \
+            --notes "Screenshots from the iOS Simulator (${{ matrix.lane }}) for UI review."
