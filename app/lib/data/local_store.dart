@@ -56,6 +56,17 @@ class LocalStore {
   List<int> get topics => Topic.activeOnly([for (final s in _p.getStringList('topics') ?? const <String>[]) ?int.tryParse(s)]);
   Future<void> setTopics(List<int> v) => _p.setStringList('topics', [for (final t in v) '$t']);
 
+  /// Whether Home should ask the learner, once, to pick topics again: their saved
+  /// choice lost a retired topic (TV Shows) and fewer than [Topic.minPicked] remain
+  /// (QA round 6 Android L5: they saw "0 selected" and were never asked).
+  bool get shouldAskToRepickTopics {
+    if (!onboarded || (_p.getBool('topics_repick_asked') ?? false)) return false;
+    final saved = [for (final s in _p.getStringList('topics') ?? const <String>[]) ?int.tryParse(s)];
+    return saved.any((id) => !Topic.isActive(id)) && topics.length < Topic.minPicked;
+  }
+
+  Future<void> setAskedToRepickTopics() => _p.setBool('topics_repick_asked', true);
+
   /// The guest of builds without Firebase: this install's (never in backups on Android).
   String? get guestId => _secrets.get('guest_id');
   Future<void> setGuestId(String v) => _secrets.set('guest_id', v);

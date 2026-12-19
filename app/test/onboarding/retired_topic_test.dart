@@ -11,12 +11,14 @@ import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/data/static_repository.dart';
+import 'package:solo_tube/features/home/home_screen.dart';
 import 'package:solo_tube/features/onboarding/topics_screen.dart';
 import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 
 import '../support/fakes.dart';
+import '../support/harness.dart' show loadFonts;
 
 /// "TV Shows" (topic 7) was retired: 9 topics remain, and a choice saved with 7 by an
 /// older build loads without it.
@@ -184,6 +186,84 @@ void main() {
       await n.adoptServer(_server([7, 1, 2, 3]));
       expect(c.read(profileProvider).topics, [1, 2, 3]);
       expect(local.topics, [1, 2, 3]);
+    });
+  });
+
+  group('asked once to pick again (QA round 6 Android L5)', () {
+    test('only an onboarded learner whose saved topics lost a retired one and kept fewer than 3', () async {
+      expect((await _store({'onboarded': true, 'topics': ['7']})).shouldAskToRepickTopics, isTrue);
+      expect((await _store({'onboarded': true, 'topics': ['7', '1', '2']})).shouldAskToRepickTopics, isTrue);
+      expect((await _store({'onboarded': true, 'topics': ['7', '1', '2', '3']})).shouldAskToRepickTopics, isFalse, reason: '3 remain');
+      expect((await _store({'onboarded': true, 'topics': ['1', '2']})).shouldAskToRepickTopics, isFalse, reason: 'nothing was retired');
+      expect((await _store({'onboarded': true})).shouldAskToRepickTopics, isFalse);
+      expect((await _store({'topics': ['7']})).shouldAskToRepickTopics, isFalse, reason: 'still onboarding');
+      final asked = await _store({'onboarded': true, 'topics': ['7']});
+      await asked.setAskedToRepickTopics();
+      expect(asked.shouldAskToRepickTopics, isFalse);
+      final saved = await _store({'onboarded': true, 'topics': ['7', '1']});
+      await saved.setTopics([1, 2, 3]);
+      expect(saved.shouldAskToRepickTopics, isFalse, reason: 'picked again');
+    });
+
+    Future<LocalStore> pumpHome(WidgetTester tester, List<String> saved) async {
+      await tester.runAsync(loadFonts);
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final local = await _store({'onboarded': true, 'topics': saved});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStoreProvider.overrideWithValue(local),
+            authServiceProvider.overrideWithValue(FakeAuth()),
+            repositoryProvider.overrideWithValue(FakeRepo()),
+            seasonalPreviewProvider.overrideWithValue('none'),
+          ],
+          child: MaterialApp.router(
+            theme: buildTheme(Brightness.dark),
+            routerConfig: GoRouter(
+              routes: [
+                GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+                GoRoute(path: '/settings/topics', builder: (_, _) => const Text('Topic picker')),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      return local;
+    }
+
+    testWidgets('Pick topics opens the picker; Home never asks again', (tester) async {
+      final local = await pumpHome(tester, const ['7', '2']);
+      final sheet = find.byKey(const ValueKey('topics-repick-sheet'));
+      expect(sheet, findsOneWidget);
+      expect(find.textContaining('only 1 of your topics is left'), findsOneWidget);
+      await tester.tap(find.text('Pick topics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Topic picker'), findsOneWidget);
+      expect(local.shouldAskToRepickTopics, isFalse);
+    });
+
+    testWidgets('Not now closes it, for good', (tester) async {
+      final local = await pumpHome(tester, const ['7']);
+      expect(find.textContaining('none of your topics are left'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('topics-repick-sheet')), findsNothing);
+      expect(find.text('Topic picker'), findsNothing);
+      expect(local.shouldAskToRepickTopics, isFalse);
+    });
+
+    testWidgets('two topics left: says so', (tester) async {
+      await pumpHome(tester, const ['7', '2', '3']);
+      expect(find.textContaining('only 2 of your topics are left'), findsOneWidget);
+    });
+
+    testWidgets('a learner with 3 topics is not asked', (tester) async {
+      await pumpHome(tester, const ['1', '2', '3']);
+      expect(find.byKey(const ValueKey('topics-repick-sheet')), findsNothing);
     });
   });
 

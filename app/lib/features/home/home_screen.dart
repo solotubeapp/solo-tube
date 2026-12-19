@@ -16,6 +16,7 @@ import '../notifications/notifications_screen.dart';
 import '../search/search_screen.dart';
 // Wave 3: seasonal themes + offline.
 import '../offline/offline_view.dart';
+import '../onboarding/topics_repick.dart';
 import '../seasonal/seasonal_controller.dart';
 import '../seasonal/seasonal_home.dart';
 import 'video_card.dart';
@@ -35,6 +36,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Tabs whose list is scrolled: cards then pass under the chip row, which gets a
   /// background and a hairline so a cut-off card never shows between the chips.
   final _scrolled = <FeedTab>{};
+
+  @override
+  void initState() {
+    super.initState();
+    // A learner left with fewer than 3 topics by a retired one is asked once to pick again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) maybeAskToRepickTopics(context, ref);
+    });
+  }
 
   bool _onScroll(ScrollNotification n, FeedTab t) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
