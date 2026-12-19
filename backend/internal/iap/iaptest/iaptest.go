@@ -52,11 +52,7 @@ func NewAppleChain(markers bool) *AppleChain {
 		if parent == nil {
 			parent, parentKey = tpl, key
 		}
-		der, err := x509.CreateCertificate(rand.Reader, tpl, parent, &key.PublicKey, parentKey)
-		if err != nil {
-			panic(err)
-		}
-		c, _ := x509.ParseCertificate(der)
+		c, _ := x509.ParseCertificate(must(x509.CreateCertificate(rand.Reader, tpl, parent, &key.PublicKey, parentKey)))
 		return c, key
 	}
 	root, rootKey := mk("Test Root CA - G3", true, nil, nil, nil)
@@ -68,20 +64,40 @@ func NewAppleChain(markers bool) *AppleChain {
 	return &AppleChain{Roots: pool, leaf: leafKey, x5c: []string{enc(leaf.Raw), enc(inter.Raw), enc(root.Raw)}}
 }
 
-// Sign returns a compact JWS of payload (marshalled to JSON).
-func (c *AppleChain) Sign(payload any) string {
-	h, _ := json.Marshal(map[string]any{"alg": "ES256", "x5c": c.x5c})
-	p, _ := json.Marshal(payload)
-	signing := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(p)
-	d := sha256.Sum256([]byte(signing))
-	r, s, err := ecdsa.Sign(rand.Reader, c.leaf, d[:])
+// must panics on a failure of a fixture that cannot fail with valid inputs.
+func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)
 	}
+	return v
+}
+
+// X5c is the chain as the JWS header carries it (leaf, intermediate, root).
+func (c *AppleChain) X5c() []string { return c.x5c }
+
+// Sign returns a compact JWS of payload (marshalled to JSON).
+func (c *AppleChain) Sign(payload any) string {
+	p, _ := json.Marshal(payload)
+	return c.SignSegment(base64.RawURLEncoding.EncodeToString(p))
+}
+
+// SignSegment returns a compact JWS whose payload segment is seg, as given (so a test
+// can sign a payload that is not valid base64url).
+func (c *AppleChain) SignSegment(seg string) string {
+	h, _ := json.Marshal(map[string]any{"alg": "ES256", "x5c": c.x5c})
+	signing := base64.RawURLEncoding.EncodeToString(h) + "." + seg
+	d := sha256.Sum256([]byte(signing))
+	rs := must(ecdsaSign(c.leaf, d[:]))
+	r, s := rs[0], rs[1]
 	sig := make([]byte, 64)
 	r.FillBytes(sig[:32])
 	s.FillBytes(sig[32:])
 	return signing + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+func ecdsaSign(k *ecdsa.PrivateKey, digest []byte) ([2]*big.Int, error) {
+	r, s, err := ecdsa.Sign(rand.Reader, k, digest)
+	return [2]*big.Int{r, s}, err
 }
 
 // Ms is t in Unix milliseconds (App Store payload times).
@@ -129,10 +145,7 @@ func (g *Google) Token(claims map[string]any) string {
 	c, _ := json.Marshal(claims)
 	signing := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(c)
 	d := sha256.Sum256([]byte(signing))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, g.Key, crypto.SHA256, d[:])
-	if err != nil {
-		panic(err)
-	}
+	sig := must(rsa.SignPKCS1v15(rand.Reader, g.Key, crypto.SHA256, d[:]))
 	return signing + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
