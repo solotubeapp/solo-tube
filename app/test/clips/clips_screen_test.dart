@@ -689,6 +689,37 @@ void main() {
       expect(a.playing, isFalse);
     });
 
+    for (final size in const [Size(844, 390), Size(844, 330), Size(740, 300)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the lines start right of the word panel (QA round 7 iPhone L3)', (tester) async {
+        await tester.runAsync(loadFonts);
+        // Large text on a short window (a browser's bars): the lines need the height,
+        // the video column is narrower than the panel.
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final h = await pumpClips(tester, threeClips(), size: size);
+        h.recorder.of('a').tick(22);
+        await tester.pump();
+        await tester.tapOnText(find.textRange.ofSubstring('second'));
+        await tester.pumpAndSettle();
+        final panel = tester.getRect(find.byKey(const ValueKey('side-panel')));
+        for (final line in tester.widgetList(find.byKey(const ValueKey('clip-en')))) {
+          final rect = tester.getRect(find.byWidget(line));
+          if (rect.right <= 0 || rect.left >= size.width) continue; // another page
+          expect(rect.left, greaterThanOrEqualTo(panel.right), reason: 'the whole line is in view');
+        }
+        expect(tester.takeException(), isNull);
+        // Closed: the lines go back to their place.
+        await tester.tapAt(Offset(size.width - 20, size.height / 2));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('side-panel')), findsNothing);
+      });
+    }
+
+    test('ClipLayout.panelOverlap: how far the panel reaches past the video column', () {
+      expect(ClipLayout.panelOverlap(844, 372), closeTo(422 - 372, 0.01));
+      expect(ClipLayout.panelOverlap(844, 500), 0);
+    });
+
     testWidgets('a word sheet open while the phone is turned changes form and keeps its state', (tester) async {
       await tester.runAsync(loadFonts);
       final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));

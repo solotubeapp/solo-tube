@@ -6,6 +6,26 @@ import 'sheets.dart' show LiveSheetRoom;
 /// Which edge a side panel slides in from.
 enum PanelSide { left, right }
 
+/// Tells the content of [showSheetOrPanel] which form it has now, so it can be a
+/// full-height panel (no drag handle, square corners) or a bottom sheet.
+class SheetForm extends InheritedWidget {
+  const SheetForm({super.key, required this.panel, this.side = PanelSide.right, required super.child});
+
+  /// A side panel; false: a bottom sheet.
+  final bool panel;
+
+  /// The edge the panel is on.
+  final PanelSide side;
+
+  static SheetForm? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SheetForm>();
+
+  /// Whether [context] is in a side panel.
+  static bool isPanel(BuildContext context) => maybeOf(context)?.panel ?? false;
+
+  @override
+  bool updateShouldNotify(SheetForm old) => old.panel != panel || old.side != side;
+}
+
 /// The width of a side panel in a [windowWidth] wide window: wide enough for a long
 /// word on one line, never more than half the window.
 double sidePanelWidth(double windowWidth) => (windowWidth * 0.5).clamp(320.0, 440.0).clamp(0.0, windowWidth);
@@ -109,7 +129,11 @@ class _SheetOrPanelState extends State<SheetOrPanel> {
       key: _content,
       // The panel has the whole height: no room applies. One widget type either way,
       // so the content's state survives the switch.
-      child: LiveSheetRoom(room: room == null || asPanel ? _noRoom : room, child: body),
+      child: SheetForm(
+        panel: asPanel,
+        side: widget.side,
+        child: LiveSheetRoom(room: room == null || asPanel ? _noRoom : room, child: body),
+      ),
     );
     if (asPanel) {
       final size = MediaQuery.sizeOf(context);

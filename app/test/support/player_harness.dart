@@ -127,6 +127,8 @@ Future<PlayerHarness> pumpPlayer(
   double screen = 390,
   FakeWebFullscreen? web,
   List<Override> overrides = const [],
+  bool ready = true,
+  bool cued = true,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = view;
@@ -145,6 +147,12 @@ Future<PlayerHarness> pumpPlayer(
       GoRoute(
         path: '/home',
         builder: (_, _) => const Scaffold(body: Center(child: Text('route:home'))),
+      ),
+      // A page that can open over the player (the notification prompt after a
+      // first Follow).
+      GoRoute(
+        path: '/notifications/permission',
+        builder: (_, _) => const Scaffold(body: Center(child: Text('route:notifications'))),
       ),
       GoRoute(
         path: '/watch/:id',
@@ -171,6 +179,16 @@ Future<PlayerHarness> pumpPlayer(
   );
   await tester.pump();
   final h = PlayerHarness(tester, web, platform, router);
+  // [ready] false: YouTube's iframe API never answers (a blocked or slow network);
+  // the player page itself loads.
+  if (!ready) {
+    for (var i = 0; i < 50 && !h.page.loaded; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(h.page.loaded, isTrue, reason: 'the player page loads');
+    return h;
+  }
   // The iframe API is up (calls into the player run at once from here on).
   h.page.send(h.playerId, {'Ready': true});
   // The player page (an asset) loads for real; the session then cues the video.
@@ -179,6 +197,8 @@ Future<PlayerHarness> pumpPlayer(
     await tester.pump();
   }
   expect(h.page.scripts.any((s) => s.contains('cueVideoById')), isTrue, reason: 'the player is ready');
+  // [cued] false: YouTube is still loading the video, its loading cover is up.
+  if (!cued) return h;
   // The video is cued: YouTube's loading cover is gone.
   h.page.send(h.playerId, {'StateChange': 5});
   await tester.pump(const Duration(milliseconds: 100));

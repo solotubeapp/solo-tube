@@ -154,8 +154,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     await s.beginLookup();
     if (!mounted) return;
     var replayed = false;
+    final resumes = s.resumesAfterLookup;
     Widget wordSheet(BuildContext _) => WordSheet(
       word: word,
+      resumesVideo: resumes,
       sentence: line,
       wordIndex: wordIndex,
       videoId: widget.videoId,
@@ -206,8 +208,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// upright, the panel closes and the page's own transcript opens instead.
   bool _transcriptPanel = false;
 
+  /// The transcript panel is closing because the phone was turned upright: the
+  /// page's transcript takes over, so the transcript stays open.
+  bool _panelTurnedUpright = false;
+
   Future<void> _openTranscriptPanel() async {
     if (_transcriptPanel) return;
+    _panelTurnedUpright = false;
     setState(() => _transcriptPanel = true);
     await showSheetOrPanel<void>(
       context: context,
@@ -233,7 +240,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ),
       ),
     );
-    if (mounted) setState(() => _transcriptPanel = false);
+    if (!mounted) return;
+    setState(() {
+      _transcriptPanel = false;
+      // One open / closed state for both layouts: closed by the learner, it is
+      // closed upright too; turned upright, the page's transcript is open.
+      _transcriptOpen = _panelTurnedUpright;
+      _panelTurnedUpright = false;
+    });
   }
 
   @override
@@ -243,9 +257,40 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (_transcriptPanel && !_panelLayout(context)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_transcriptPanel) return;
+        _panelTurnedUpright = true;
         Navigator.of(context, rootNavigator: true).popUntil((r) => r is! PopupRoute);
         setState(() => _transcriptOpen = true);
       });
+    }
+    // Turned sideways with the page's transcript open: the panel opens, so a round
+    // trip keeps the transcript open (QA round 7 Android L3).
+    if (_transcriptOpen && !_transcriptPanel && _transcriptBeside(context)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_transcriptOpen || _transcriptPanel || !_transcriptBeside(context)) return;
+        // Not over a word sheet that is open (it turns into the panel itself).
+        if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+        unawaited(_openTranscriptPanel());
+      });
+    }
+    _onRouteCovered();
+  }
+
+  /// Whether the transcript is a panel beside the picture: a phone held sideways
+  /// (not the web fullscreen, which has no transcript button).
+  bool _transcriptBeside(BuildContext c) => FrameInfo.of(c).phoneLandscape && !s.pseudoFullscreen;
+
+  /// Another page over the player (the notification prompt after a first Follow,
+  /// QA round 7 iPhone L6): the video pauses, and plays again when it is closed.
+  /// Sheets over the player handle the video themselves (a word lookup pauses it;
+  /// the speed sheet lets it play), so only pages count.
+  void _onRouteCovered() {
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    final covered = !route.isCurrent && route.isActive && AppFrame.modals.top == null;
+    if (covered) {
+      unawaited(s.suspend());
+    } else if (route.isCurrent) {
+      unawaited(s.resume());
     }
   }
 
@@ -280,16 +325,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _pickSpeed() async {
+    // On a tablet the sheet stays under the subtitle line, like the word sheet, so
+    // the video keeps its subtitles while the speed changes (QA round 7 iPad M1).
+    // Fullscreen has no band: the sheet is free there.
+    final room = AppOrientation.videoFullscreen.value || s.pseudoFullscreen ? null : _room;
     final r = await showAppSheet<double>(
       context: context,
-      builder: (ctx) => _SheetFrame(
-        title: 'Playback speed',
-        // Own Material so the rows' ink shows over the sheet's decoration.
-        child: Material(
-          type: MaterialType.transparency,
-          child: SpeedChoices(current: s.rate, onPick: (r) => Navigator.pop(ctx, r), textColor: ctx.pal.text, checkColor: ctx.pal.accent),
-        ),
-      ),
+      builder: (ctx) {
+        final sheet = _SheetFrame(
+          title: 'Playback speed',
+          // Own Material so the rows' ink shows over the sheet's decoration.
+          child: Material(
+            type: MaterialType.transparency,
+            child: SpeedChoices(current: s.rate, onPick: (r) => Navigator.pop(ctx, r), textColor: ctx.pal.text, checkColor: ctx.pal.accent),
+          ),
+        );
+        return room == null ? sheet : LiveSheetRoom(room: room, child: sheet);
+      },
     );
     if (r == null) return;
     await s.setRate(r);
@@ -314,6 +366,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         onLeave: () => popOrGo(context, '/home'),
         onTranscript: _openTranscriptPanel,
         lookupWord: _lookupWord,
+        sidePanel: _transcriptPanel,
         builder: (context, player) => Scaffold(
           backgroundColor: StColors.black,
           body: SafeArea(
@@ -404,6 +457,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 // its back button lives in the player's overlay (PlayerOverlay).
                 if (!immersive && (kIsWeb || nativeRefused))
                   Positioned(left: 8, top: 8, child: _BackButton(onTap: () => popOrGo(context, '/home'))),
+                // YouTube's loading cover hides our controls until the video is cued:
+                // a loading sign over it, and where the page under the video is
+                // hidden (a phone held sideways, the web fullscreen) the way back and
+                // what went wrong (QA round 7 iPhone M1).
+                if ((s.playerLoading && !nativeRefused) || (immersive && s.playerError != null))
+                  Positioned.fill(
+                    child: PlayerPending(
+                      session: s,
+                      immersive: immersive,
+                      onBack: s.pseudoFullscreen ? s.exitFullscreen : () => popOrGo(context, '/home'),
+                    ),
+                  ),
                 // Portrait web fullscreen: iPhone browsers can't rotate or go fullscreen
                 // for a page, so the video stays full-width, subtitles sit just below it
                 // and turning the device sideways switches to the landscape layout.
@@ -473,40 +538,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         color: StColors.black,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         alignment: Alignment.center,
-        child: s.adShowing
-            ? const Text(
-                'Ad. Your video continues after it.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: StColors.muted, fontSize: 13),
-              )
-            : s.playerStuck
-            ? TextButton(
-                onPressed: s.reloadPlayer,
-                child: const Text(
-                  "The video didn't load. Tap to try again.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: StColors.text, fontSize: 13),
-                ),
-              )
-            : s.playerError != null
-            ? const Text(
-                "YouTube can't play this video right now. Try another one.",
-                textAlign: TextAlign.center,
-                style: TextStyle(color: StColors.muted, fontSize: 13),
-              )
-            : s.subtitlesMissing
-            ? const Text('Subtitles for this video are being prepared.', style: TextStyle(color: StColors.muted, fontSize: 13))
-            : cue == null
-            ? const SizedBox.shrink()
-            : BilingualLine(
-                en: cue.en,
-                tr: cue.tr,
-                showEn: prefs.showEn,
-                showTr: prefs.showNative,
-                onWord: (w, line, i) => _openWord(w, line, wordIndex: i, fromBand: true),
-                highlight: _lookupWord,
-                scale: prefs.subSize,
-              ),
+        child:
+            playerStatusMessage(s) ??
+            (cue == null
+                ? const SizedBox.shrink()
+                : BilingualLine(
+                    en: cue.en,
+                    tr: cue.tr,
+                    showEn: prefs.showEn,
+                    showTr: prefs.showNative,
+                    onWord: (w, line, i) => _openWord(w, line, wordIndex: i, fromBand: true),
+                    highlight: _lookupWord,
+                    scale: prefs.subSize,
+                  )),
       ),
       _AdDisabled(ad: s.adShowing, child: _ProgressBar(session: s)),
       Expanded(
@@ -540,8 +584,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                         key: const ValueKey('player-channel'),
                                         borderRadius: BorderRadius.circular(10),
                                         onTap: () => context.push('/channel/${d.card.channel.id}'),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                        // Full size to touch (QA round 7 Android L4: 41 dp).
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(minHeight: minTapTarget(context)),
                                           child: Row(
                                             children: [
                                               ChannelAvatar(channel: d.card.channel, size: 32),
@@ -644,6 +689,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 /// round 5 H1). Native fullscreen is the player's own (see [YoutubePlayer]).
 bool playerImmersive(BuildContext context, bool pseudoFullscreen) => pseudoFullscreen || FrameInfo.of(context).phoneLandscape;
 
+/// Whether the portrait web fullscreen's top row, [row] wide, has room for the
+/// sentence tools (speed, loop, auto-pause) beside Exit and the subtitle switches,
+/// each a full [minTarget] to touch (the speed chip a little wider).
+@visibleForTesting
+bool compactFullscreenTools(double row, double minTarget) => row >= 6 * minTarget + 62;
+
 /// Of the page's height, the most the video may take outside fullscreen, so the
 /// subtitles, the controls and room for the word sheet stay in view on a short or
 /// wide window (an iPad in landscape, a computer).
@@ -678,10 +729,14 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
     required this.onLeave,
     this.onTranscript,
     this.lookupWord,
+    this.sidePanel = false,
   });
   final PlayerSession session;
   final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
   final Widget Function(BuildContext context, Widget player) builder;
+
+  /// See [PlayerOverlay.sidePanel].
+  final bool sidePanel;
 
   /// Opens the speed sheet; leaves the video (Back on a sideways phone).
   final VoidCallback onSpeed, onLeave;
@@ -712,6 +767,7 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
             onLeave: onLeave,
             onTranscript: onTranscript,
             lookupWord: lookupWord,
+            sidePanel: sidePanel,
           ),
     );
     return builder(context, player);
@@ -730,8 +786,13 @@ class PlayerOverlay extends ConsumerStatefulWidget {
     required this.onLeave,
     this.onTranscript,
     this.lookupWord,
+    this.sidePanel = false,
   });
   final PlayerSession session;
+
+  /// Whether a side panel (the transcript, a word) covers the right of the
+  /// landscape layout: the subtitles and the controls move left of it.
+  final bool sidePanel;
 
   /// The native player's own fullscreen.
   final bool fullscreen;
@@ -858,6 +919,10 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
             // page's own Back does (there is no fullscreen to exit).
             final sideways = fullscreen && !widget.fullscreen && !s.pseudoFullscreen;
             final bar = c.maxHeight < PlayerOverlay.barBelowHeight;
+            // YouTube's loading cover is over the controls: they can't be seen or
+            // tapped, so a screen reader must not offer them either (QA round 7
+            // iPad L4). The screen draws its own loading layer (PlayerPending).
+            final covered = s.playerLoading;
             // During an ad YouTube's own UI (Skip, "Visit advertiser") must take taps:
             // no mask, no gesture layer, no tap interceptor over the video.
             if (s.adShowing && s.playerState != PlayerState.cued && s.playerState != PlayerState.unStarted) {
@@ -867,6 +932,8 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                 // natively the screen's is under the player: the overlay has one.
                 showBack: fullscreen || inFullscreen || !kIsWeb,
                 onBack: inFullscreen ? s.exitFullscreen : widget.onLeave,
+                // No band under the video to say it: the label does.
+                explain: fullscreen || s.pseudoFullscreen,
               );
             }
             return PointerInterceptor(
@@ -897,40 +964,45 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                     // Controls are drawn over the subtitles so a subtitle line never
                     // hides a button, but only the buttons take taps: a word stays
                     // tappable with the controls shown, e.g. while paused (QA round 5 M1).
-                    if (fullscreen && s.cue != null)
+                    if (fullscreen && !covered && (s.cue != null || s.subtitlesMissing))
                       Positioned(
                         left: c.maxWidth * 0.1,
                         right: _subtitlesRight(context, c.maxWidth),
                         bottom: showControls ? (bar ? 76 : 58) : 20,
                         child: Center(
-                          child: BilingualLine(
-                            key: const ValueKey('overlay-subtitles'),
-                            en: s.cue!.en,
-                            tr: s.cue!.tr,
-                            showEn: prefs.showEn,
-                            showTr: prefs.showNative,
-                            highlight: widget.lookupWord,
-                            overlay: true,
-                            scale: 1.05 * prefs.subSize,
-                            onWord: (w, line, i) => widget.onWord(w, line, context, i),
-                          ),
+                          child: s.cue == null
+                              ? playerStatusMessage(s, fontSize: 15)!
+                              : BilingualLine(
+                                  key: const ValueKey('overlay-subtitles'),
+                                  en: s.cue!.en,
+                                  tr: s.cue!.tr,
+                                  showEn: prefs.showEn,
+                                  showTr: prefs.showNative,
+                                  highlight: widget.lookupWord,
+                                  overlay: true,
+                                  scale: 1.05 * prefs.subSize,
+                                  onWord: (w, line, i) => widget.onWord(w, line, context, i),
+                                ),
                         ),
                       ),
-                    AnimatedOpacity(
-                      opacity: showControls ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(
-                        ignoring: !showControls,
-                        // Any press on the controls keeps them up for another few seconds.
-                        child: Listener(
-                          onPointerDown: (_) => _scheduleHide(),
-                          child: fullscreen
-                              ? _fullscreenControls(prefs, width: c.maxWidth, bar: bar, sideways: sideways)
-                              // Portrait web fullscreen: the same full set, sized for the
-                              // video's width (review #7).
-                              : s.pseudoFullscreen
-                              ? _compactFullscreenControls(prefs, width: c.maxWidth)
-                              : _portraitControls(),
+                    ExcludeSemantics(
+                      excluding: covered,
+                      child: AnimatedOpacity(
+                        opacity: showControls ? 1 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: IgnorePointer(
+                          ignoring: !showControls,
+                          // Any press on the controls keeps them up for another few seconds.
+                          child: Listener(
+                            onPointerDown: (_) => _scheduleHide(),
+                            child: fullscreen
+                                ? _fullscreenControls(prefs, width: c.maxWidth, bar: bar, sideways: sideways)
+                                // Portrait web fullscreen: the same full set, sized for the
+                                // video's width (review #7).
+                                : s.pseudoFullscreen
+                                ? _compactFullscreenControls(prefs, width: c.maxWidth)
+                                : _portraitControls(),
+                          ),
                         ),
                       ),
                     ),
@@ -940,7 +1012,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                       Positioned(left: 8, top: 8, child: _BackButton(onTap: widget.onLeave)),
                     // Hidden controls stay reachable for VoiceOver / TalkBack (QA round 4
                     // #6): invisible buttons where the real ones were.
-                    if (!showControls)
+                    if (!showControls && !covered)
                       HiddenPlayerControls(
                         playing: s.playing,
                         onPlayPause: s.togglePlay,
@@ -974,13 +1046,27 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
     );
   }
 
-  /// The subtitles' right inset in the [width] wide video: clear of the word sheet
-  /// while it is open, so the line with the word stays readable.
-  double _subtitlesRight(BuildContext context, double width) {
-    final inset = width * 0.1;
-    if (widget.lookupWord == null) return inset;
+  /// How much of the right of the [width] wide video a side panel covers: the
+  /// word sheet or the transcript (0 while neither is open).
+  double _panelCover(BuildContext context, double width) {
+    if (widget.lookupWord == null && !widget.sidePanel) return 0;
     final screen = MediaQuery.sizeOf(context).width;
     final covered = wordPanelWidth(screen) - (screen - width) / 2;
+    // The controls keep the room they need: Back and the tools, previous / play /
+    // next and a scrubber in the bottom bar.
+    return covered.clamp(0, math.max(0, width - _minControlsWidth)).toDouble();
+  }
+
+  /// The least width the landscape controls need left of a side panel.
+  static const _minControlsWidth = 320.0;
+
+  /// The subtitles' right inset in the [width] wide video: clear of a side panel
+  /// while one is open, so the line stays readable (QA round 7 iPhone L2: the
+  /// transcript panel cut it in half).
+  double _subtitlesRight(BuildContext context, double width) {
+    final inset = width * 0.1;
+    final covered = _panelCover(context, width);
+    if (covered == 0) return inset;
     return math.min(math.max(inset, covered + 16), width * 0.6);
   }
 
@@ -1035,10 +1121,13 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
   /// at the bottom, so the middle of the picture stays clear for the subtitles.
   Widget _fullscreenControls(PlayerPrefs prefs, {required double width, required bool bar, required bool sideways}) {
     final title = s.detail?.card.title ?? '';
-    final n = ref.read(playerPrefsProvider.notifier);
     const side = 44.0;
     // Safe area: a notched iPhone held sideways keeps the buttons clear of the notch.
     final inset = MediaQuery.paddingOf(context);
+    // A side panel open on the right: the controls and the scrubber stay left of it.
+    final cover = _panelCover(context, width);
+    final topRight = math.max(side + inset.right, cover + 8);
+    final barRight = math.max(side + 12 + inset.right, cover + 12);
     final sentence = [
       _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: bar ? 44 : 52),
       SizedBox(width: bar ? 12 : 64),
@@ -1050,7 +1139,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
       children: [
         Positioned(
           left: side + inset.left,
-          right: side + inset.right,
+          right: topRight,
           top: 14 + inset.top,
           child: Row(
             children: [
@@ -1069,7 +1158,8 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
               // The tools never push the row off the picture (a narrow window,
               // large text): the title gives way, then they shrink.
               ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: math.max(0, width - 2 * side - inset.horizontal - 52)),
+                // (The row less Back's touch area and the gap after it.)
+                constraints: BoxConstraints(maxWidth: math.max(0, width - side - inset.left - topRight - minTapTarget(context) - 8)),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
@@ -1086,20 +1176,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                         _OverlayChip(icon: Icons.subject_rounded, label: 'Transcript', onTap: widget.onTranscript!),
                         const SizedBox(width: 8),
                       ],
-                      _OverlayChip(text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: widget.onSpeed),
-                      const SizedBox(width: 8),
-                      _OverlayChip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggled: s.rules.loop, onTap: () => s.setLoop(!s.rules.loop)),
-                      const SizedBox(width: 8),
-                      _OverlayChip(
-                        icon: Icons.pause_circle_outline_rounded,
-                        label: 'Auto-pause after each sentence',
-                        toggled: s.rules.autoPause,
-                        onTap: () {
-                          s.setAutoPause(!s.rules.autoPause);
-                          n.update(prefs.copyWith(autoPause: s.rules.autoPause));
-                        },
-                      ),
-                      const SizedBox(width: 8),
+                      ..._sentenceTools(prefs),
                       _subToggles(prefs),
                     ],
                   ),
@@ -1109,12 +1186,15 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
           ),
         ),
         if (!bar)
-          Center(
-            child: Row(mainAxisSize: MainAxisSize.min, children: sentence),
+          Positioned.fill(
+            right: cover,
+            child: Center(
+              child: Row(mainAxisSize: MainAxisSize.min, children: sentence),
+            ),
           ),
         Positioned(
           left: side + 12 + inset.left,
-          right: side + 12 + inset.right,
+          right: barRight,
           bottom: 12 + inset.bottom,
           child: bar
               ? Row(
@@ -1130,10 +1210,33 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
     );
   }
 
-  /// Portrait web fullscreen: exit, subtitles, previous / play / next sentence and
-  /// a scrubber, fitted in the 16:9 box of the video.
+  /// Speed, loop and auto-pause over the picture, each followed by a gap.
+  List<Widget> _sentenceTools(PlayerPrefs prefs) {
+    final n = ref.read(playerPrefsProvider.notifier);
+    return [
+      _OverlayChip(text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: widget.onSpeed),
+      const SizedBox(width: 8),
+      _OverlayChip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggled: s.rules.loop, onTap: () => s.setLoop(!s.rules.loop)),
+      const SizedBox(width: 8),
+      _OverlayChip(
+        icon: Icons.pause_circle_outline_rounded,
+        label: 'Auto-pause after each sentence',
+        toggled: s.rules.autoPause,
+        onTap: () {
+          s.setAutoPause(!s.rules.autoPause);
+          n.update(prefs.copyWith(autoPause: s.rules.autoPause));
+        },
+      ),
+      const SizedBox(width: 8),
+    ];
+  }
+
+  /// Portrait web fullscreen: exit, the sentence tools where they fit (QA round 7
+  /// iPad L2), subtitles, previous / play / next sentence and a scrubber, fitted in
+  /// the 16:9 box of the video.
   Widget _compactFullscreenControls(PlayerPrefs prefs, {required double width}) {
     final narrow = width < 360;
+    final tools = compactFullscreenTools(width - 16, minTapTarget(context));
     return Stack(
       children: [
         Positioned(
@@ -1143,8 +1246,18 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
           child: Row(
             children: [
               _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
-              const Spacer(),
-              _subToggles(prefs),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  // Large text: the row shrinks rather than overflow.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [if (tools) ..._sentenceTools(prefs), _subToggles(prefs)]),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -1236,16 +1349,17 @@ class _RoundIcon extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// The disc's diameter. Smaller than [minTapTarget], the disc keeps its look and
+  /// answers touches over a full-size square (QA round 7 Android L4: 44 dp).
   final double size;
 
   /// Opacity of the black disc behind the icon.
   final double opacity;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    child: Material(
+  Widget build(BuildContext context) {
+    final disc = Material(
       color: Colors.black.withValues(alpha: opacity),
       shape: const CircleBorder(),
       child: InkWell(
@@ -1257,8 +1371,21 @@ class _RoundIcon extends StatelessWidget {
           child: Icon(icon, color: Colors.white, size: size * 0.55),
         ),
       ),
-    ),
-  );
+    );
+    final min = minTapTarget(context);
+    return Semantics(
+      button: true,
+      label: label,
+      child: size >= min
+          ? disc
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: onTap,
+              child: SizedBox.square(dimension: min, child: Center(child: disc)),
+            ),
+    );
+  }
 }
 
 class _BackButton extends StatelessWidget {
@@ -1697,7 +1824,7 @@ class _SheetFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ConstrainedBox(
     // A phone held sideways has less height than the options need: they scroll.
-    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
+    constraints: BoxConstraints(maxHeight: SheetRoom.limit(context, MediaQuery.sizeOf(context).height * 0.9)),
     child: Material(
       // A Material (not a decorated box) so the rows' ink shows.
       color: context.pal.sheet,
@@ -1827,9 +1954,13 @@ class _AdDisabled extends StatelessWidget {
 /// away from YouTube's Skip button (bottom right) and its advertiser links. Nothing
 /// else catches taps, so YouTube's ad UI works.
 class _AdOverlay extends StatelessWidget {
-  const _AdOverlay({required this.showBack, required this.onBack});
+  const _AdOverlay({required this.showBack, required this.onBack, this.explain = false});
   final bool showBack;
   final VoidCallback onBack;
+
+  /// Says that the video continues after the ad, where there is no band under the
+  /// video to say it (a phone held sideways, fullscreen: QA round 7 iPhone M1).
+  final bool explain;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -1856,9 +1987,9 @@ class _AdOverlay extends StatelessWidget {
                   color: Colors.black.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Text(
-                  'Ad',
-                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                child: Text(
+                  explain ? 'Ad · Your video continues after it.' : 'Ad',
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
@@ -1885,4 +2016,96 @@ class _RefusedVideo extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// What the player says in place of subtitles, or null: an ad is playing, the
+/// player didn't load (with a way to try again), YouTube can't play the video, or
+/// its subtitles aren't ready. Shown in the band under the video, and centred over
+/// the picture where there is no band (a phone held sideways, the web fullscreen).
+@visibleForTesting
+Widget? playerStatusMessage(PlayerSession s, {double fontSize = 13}) {
+  if (s.adShowing) {
+    return Text(
+      'Ad. Your video continues after it.',
+      textAlign: TextAlign.center,
+      style: TextStyle(color: StColors.muted, fontSize: fontSize),
+    );
+  }
+  if (s.playerStuck) {
+    return PointerInterceptor(
+      child: TextButton(
+        key: const ValueKey('player-retry'),
+        onPressed: s.reloadPlayer,
+        child: Text(
+          "The video didn't load. Tap to try again.",
+          textAlign: TextAlign.center,
+          style: TextStyle(color: StColors.text, fontSize: fontSize),
+        ),
+      ),
+    );
+  }
+  if (s.playerError != null) {
+    return Text(
+      "YouTube can't play this video right now. Try another one.",
+      textAlign: TextAlign.center,
+      style: TextStyle(color: StColors.muted, fontSize: fontSize),
+    );
+  }
+  if (s.subtitlesMissing) {
+    return Text(
+      'Subtitles for this video are being prepared.',
+      textAlign: TextAlign.center,
+      style: TextStyle(color: StColors.muted, fontSize: fontSize),
+    );
+  }
+  return null;
+}
+
+/// Drawn over the player while YouTube's loading cover is up ([PlayerSession.playerLoading]),
+/// which hides and blocks our controls: a loading sign while the player loads.
+/// Where the page under the video is hidden ([immersive]: a phone held sideways,
+/// the web fullscreen) it also has the way back, and says what went wrong (the
+/// player didn't load, YouTube refused the video), which the page's band would
+/// say (QA round 7 iPhone M1: a black screen with no way out).
+@visibleForTesting
+class PlayerPending extends StatelessWidget {
+  const PlayerPending({super.key, required this.session, required this.immersive, required this.onBack});
+  final PlayerSession session;
+  final bool immersive;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = session;
+    final loading = s.playerLoading && !s.playerStuck && s.playerError == null;
+    final message = immersive && !loading ? playerStatusMessage(s, fontSize: 15) : null;
+    final inset = MediaQuery.paddingOf(context);
+    return Stack(
+      children: [
+        if (loading)
+          Center(
+            child: Semantics(
+              label: 'Loading the video',
+              child: const SizedBox(
+                key: ValueKey('player-loading'),
+                width: 36,
+                height: 36,
+                child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+              ),
+            ),
+          )
+        else if (message != null)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(12)),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: message),
+              ),
+            ),
+          ),
+        if (immersive) Positioned(left: 16 + inset.left, top: 12 + inset.top, child: _BackButton(onTap: onBack)),
+      ],
+    );
+  }
 }
