@@ -337,6 +337,24 @@ void main() {
       expect(c.read(localStoreProvider).settings[SeasonalPrefsNotifier.themesKey], false);
     });
 
+    test('in a season the share card takes the pack\'s look', () async {
+      final c = await seasonContainer(
+        now: now,
+        source: FakeSource(() => SeasonalFetch(packs: [schedule.first])),
+      );
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      final pack = c.read(activeSeasonProvider)!;
+      for (final b in Brightness.values) {
+        final theme = c.read(seasonalShareCardThemeProvider)(b)!;
+        final want = ShareCardTheme.seasonal(pack, b);
+        expect(theme.brightness, b);
+        expect(theme.background, want.background);
+        expect(theme.text, want.text);
+        expect(theme.decoration, isNotNull);
+      }
+    });
+
     test('Effects off keeps the theme; the server can turn effects off too', () async {
       final c = await seasonContainer(
         now: now,

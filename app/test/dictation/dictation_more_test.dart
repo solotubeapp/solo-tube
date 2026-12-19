@@ -21,7 +21,7 @@ import 'package:solo_tube/models/models.dart';
 import '../support/dictation_fakes.dart';
 import '../support/fake_browser.dart';
 import '../support/fake_embed.dart';
-import 'dictation_test.dart' show card, videoCues;
+import 'dictation_test.dart' show videoCues;
 
 /// A repository whose subtitles call fails outright (not as a failed future).
 class _BrokenRepo extends FakeRepo {
