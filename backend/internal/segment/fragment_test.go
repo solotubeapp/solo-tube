@@ -32,6 +32,15 @@ func TestNoFragmentedPhrases(t *testing.T) {
 			[]string{"building|channel", "underpinned|by"}},
 		{"After sifting through forum post upon forum post about the ways in which these primitive builders lie, in order to generate sometimes up to 500 million views per video, users continued to mention one name over and over, crediting him as legitimate amongst the sea of phonies.",
 			[]string{"forum|post", "over|and"}},
+		// Adverbs and comparisons that close a phrase stay with it (review of e8a79f0).
+		{"He looked at the empty house for a long moment, then turned around and walked back to the car without saying a word.",
+			[]string{"turned|around"}},
+		{"The deal that everyone had finally agreed upon was signed late on Friday night in a hotel in Geneva.",
+			[]string{"agreed|upon", "upon|was"}},
+		{"The change has to come from within the organisation itself rather than being imposed by some outside consultant.",
+			[]string{"come|from", "rather|than"}},
+		{"I asked him again and again whether he was sure, and every single time he told me the very same thing.",
+			[]string{"he|was"}},
 	}
 	for _, cps := range []float64{14, 18} {
 		for _, tc := range cases {

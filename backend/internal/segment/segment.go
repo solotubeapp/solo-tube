@@ -80,7 +80,7 @@ var (
 		"since", "unless", "as", "the", "a", "an", "to", "it", "its", "this", "these", "those", "i", "you",
 		"he", "she", "we", "they", "my", "your", "our", "their", "his", "her", "not", "is", "are", "was",
 		"were", "will", "would", "can", "could", "there", "what", "how", "why",
-		"upon", "within", "around", "toward", "towards", "beyond", "among", "amongst", "throughout", "onto", "than")
+		"upon", "within", "around", "toward", "towards", "beyond", "among", "amongst", "throughout", "onto", "than", "rather")
 	prep = set("in", "on", "at", "for", "with", "from", "by", "about", "into", "through",
 		"over", "under", "after", "before", "during", "without", "between", "across", "against",
 		"upon", "within", "around", "toward", "towards", "beyond", "among", "amongst", "throughout", "onto")
@@ -88,7 +88,8 @@ var (
 		"his", "her", "our", "their", "its", "this", "these", "those", "is", "are",
 		"was", "were", "be", "and", "or", "but", "i", "you", "we", "they", "it's",
 		"i'm", "very", "more", "most", "not", "just", "from", "by", "into", "like",
-		"upon", "within", "around", "toward", "towards", "among", "amongst", "onto", "than")
+		"he", "she")
+	thanHead = set("rather", "more", "less", "other", "fewer", "better", "worse")
 	article  = set("a", "an", "the")
 	particle = set("out", "up", "off", "down", "away", "back")
 	abbr     = set("mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "u.s.", "e.g.", "i.e.", "etc.", "no.")
@@ -296,6 +297,12 @@ func breakCost(ts []token, i int) float64 {
 	}
 	if badEnd[Norm(prev)] {
 		c += 40
+	}
+	if np == "than" && thanHead[Norm(prev)] {
+		c += 8 // "rather | than", "more | than": the comparison binds tightly
+	}
+	if (np == "upon" || np == "around" || np == "within") && strings.HasSuffix(Norm(prev), "ed") {
+		c += 12 // used as an adverb: "agreed upon | was", "turned around | and"
 	}
 	if (np == "and" || np == "or" || np == "by" || np == "to") && i+1 < len(ts) && Norm(ts[i+1].t) == Norm(prev) {
 		c += 15 // a fixed pair: "over | and over", "more | and more", "day | by day"
