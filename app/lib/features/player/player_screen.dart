@@ -618,6 +618,10 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                           ),
                         ),
                       ),
+                    // Web: YouTube's own centre control may be up (see youtubeCentreUp);
+                    // our button stands over it even while the controls are hidden.
+                    if (!showControls && s.youtubeCentreUp)
+                      Center(child: _PlayPause(session: s, size: _pausedPlaySize)),
                     // Controls sit above the subtitles so a subtitle line never hides a button.
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
@@ -668,7 +672,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             : _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
       Center(
-        child: _PlayPause(session: s, size: s.playing ? 56 : _pausedPlaySize),
+        child: _PlayPause(session: s, size: s.playing && !s.youtubeCentreUp ? 56 : _pausedPlaySize),
       ),
     ],
   );
@@ -729,7 +733,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                 size: 52,
               ),
               const SizedBox(width: 64),
-              _PlayPause(session: s, size: s.playing ? 64 : _pausedPlaySize),
+              _PlayPause(session: s, size: s.playing && !s.youtubeCentreUp ? 64 : _pausedPlaySize),
               const SizedBox(width: 64),
               _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: 52),
             ],
@@ -776,7 +780,8 @@ class _PlayPause extends StatelessWidget {
     label: session.playing ? 'Pause' : 'Play',
     onTap: session.togglePlay,
     size: size,
-    opacity: session.playing ? 0.5 : 0.8,
+    // Opaque where YouTube's own centre control may sit under it (web).
+    opacity: !session.playing ? 0.85 : session.youtubeCentreUp ? 1.0 : 0.5,
   );
 }
 
@@ -1213,14 +1218,10 @@ class _SheetFrame extends StatelessWidget {
   );
 }
 
-/// Hides YouTube's own UI (title bar with avatar, "More videos" row, logo, cued and
-/// end screens) that the embedded player draws even with controls off: our title,
-/// channel and up-next list are already on the page (Quoc, 2026-12-18). Which parts
-/// are covered in which state is decided by [chromeMaskFor] (unit-tested); band
-/// sizes come from [ChromeBands]. Bands appear at once (a fade-in would let
-/// YouTube's UI show through) and have a short soft edge on the picture side. The
-/// mask never takes input (IgnorePointer). A WebKit iPhone test guards this before
-/// every deploy (deploy/web-preview/e2e).
+/// The video's thumbnail over YouTube's cued and end screens, which fill the whole
+/// player (see [coverWithThumbnail]). YouTube's title bar, "More videos" row and
+/// logo never need covering: the player page crops them out of sight
+/// (CroppedYoutubePlayerController). Never takes input.
 class _YoutubeChromeMask extends StatelessWidget {
   const _YoutubeChromeMask({required this.session});
   final PlayerSession session;
@@ -1228,72 +1229,13 @@ class _YoutubeChromeMask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session;
-    final mask = chromeMaskFor(
-      state: s.playerState,
-      started: s.started,
-      recentlySeeked: s.recentlySeeked,
-      firstStartTop: s.firstStartTop,
-      ad: s.adShowing,
-    );
-    if (mask.isNone) return const SizedBox.shrink();
-    if (mask.thumbnail) {
-      return IgnorePointer(
-        child: ColoredBox(
-          color: Colors.black,
-          child: ThumbImage(videoId: s.videoId, url: s.detail?.card.thumbnailUrl ?? ''),
-        ),
-      );
+    if (!coverWithThumbnail(state: s.playerState, started: s.started, ad: s.adShowing)) {
+      return const SizedBox.shrink();
     }
     return IgnorePointer(
-      child: LayoutBuilder(
-        builder: (context, c) {
-          final h = c.maxHeight;
-          return Stack(
-            children: [
-              // Paused: the frame stays visible for context, dimmed under our play button.
-              if (mask.dim) Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.45))),
-              if (mask.top)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: ChromeBands.top(h) + ChromeBands.fade,
-                  child: _Band(solid: ChromeBands.top(h), fromTop: true),
-                ),
-              if (mask.bottom)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: ChromeBands.bottom(h) + ChromeBands.fade,
-                  child: _Band(solid: ChromeBands.bottom(h), fromTop: false),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// A black band, opaque for [solid] logical pixels from the box edge, then fading
-/// to nothing over [ChromeBands.fade] towards the middle of the picture.
-class _Band extends StatelessWidget {
-  const _Band({required this.solid, required this.fromTop});
-  final double solid;
-  final bool fromTop;
-
-  @override
-  Widget build(BuildContext context) {
-    final stop = solid / (solid + ChromeBands.fade);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
-          end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
-          colors: [Colors.black, Colors.black, Colors.black.withValues(alpha: 0)],
-          stops: [0, stop, 1],
-        ),
+      child: ColoredBox(
+        color: Colors.black,
+        child: ThumbImage(videoId: s.videoId, url: s.detail?.card.thumbnailUrl ?? ''),
       ),
     );
   }

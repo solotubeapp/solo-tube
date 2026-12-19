@@ -13,6 +13,7 @@ import '../../core/platform/yt_direct.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
 import 'ad_detector.dart';
+import 'cropped_player.dart';
 
 /// Index of the cue playing at [t] (binary search), or -1 before the first cue.
 /// Between two cues the previous one stays current so the subtitle band does not
@@ -110,7 +111,7 @@ class PlayerSession extends ChangeNotifier {
   })
     // ignore: prefer_initializing_formals
     : _rate = rate {
-    controller = YoutubePlayerController(
+    controller = CroppedYoutubePlayerController(
       params: const YoutubePlayerParams(
         showControls: false,
         showFullscreenButton: false,
@@ -281,13 +282,10 @@ class PlayerSession extends ChangeNotifier {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
       _probeAd(); // an ad starts and ends with a state change: read the player now
-      // YouTube shows its title bar for a few seconds whenever playback starts or
-      // resumes; on the very first start some videos also show a "paid promotion"
-      // label in the top-left for up to ~10 s. Mask both (see recentlySeeked).
       // An ad's start is not ours: that is marked when the ad ends (_onAdChanged).
       if (nowPlaying && !ads.suspect) {
-        _markSeek(firstStart: !started);
         started = true;
+        _markYoutubeCentre();
       }
       playerState = v.playerState;
       if (kIsWeb && !adShowing) ytLockInput(videoId);
@@ -425,32 +423,29 @@ class PlayerSession extends ChangeNotifier {
   /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
   /// (see ytDirectCall), so the player is called directly there.
   Future<void> _seek(double t) async {
-    _markSeek();
+    _markYoutubeCentre();
     ads.noteSeek(_clock.elapsed);
     if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
     await controller.seekTo(seconds: t, allowSeekAhead: true);
   }
 
-  /// YouTube shows its title bar, logo and a "More videos" card for a few seconds
-  /// after every seek, even with controls off; the player masks those strips while
-  /// [recentlySeeked] is true.
-  bool get recentlySeeked => _seekMaskTimer?.isActive ?? false;
-  Timer? _seekMaskTimer;
+  /// Web only: whether YouTube's own centre control (a 56 px play/pause disc, or its
+  /// buffering ring) may be showing. It sits in the middle of the video, where the
+  /// crop (see CroppedYoutubePlayerController) cannot take it away: YouTube shows it
+  /// for a few seconds after every start, resume or seek, and while buffering. The
+  /// player then shows its own, larger and opaque, play/pause button in the same
+  /// place. In the app YouTube's UI is turned off, so this is always false there.
+  bool get youtubeCentreUp =>
+      kIsWeb && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
+  Timer? _centreTimer;
 
-  /// True for the first ~10 s of the first playback: the top strip stays masked
-  /// (YouTube's "includes paid promotion" label sits there).
-  bool get firstStartTop => _firstStartTimer?.isActive ?? false;
-  Timer? _firstStartTimer;
-
-  void _markSeek({bool firstStart = false}) {
-    _seekMaskTimer?.cancel();
-    // YouTube's chrome stays up ~4-4.5 s after playback (re)starts; keep a margin.
-    _seekMaskTimer = Timer(const Duration(seconds: 6), () => notifyListeners());
-    if (firstStart) {
-      _firstStartTimer?.cancel();
-      _firstStartTimer = Timer(const Duration(seconds: 11), () => notifyListeners());
-    }
-    notifyListeners();
+  void _markYoutubeCentre() {
+    if (!kIsWeb) return;
+    _centreTimer?.cancel();
+    // Measured: up for 3-5 s after a start, resume or seek; a margin on top.
+    _centreTimer = Timer(const Duration(milliseconds: 5500), () {
+      if (!_disposed) notifyListeners();
+    });
   }
 
   // Ads ---------------------------------------------------------------------
@@ -504,11 +499,10 @@ class PlayerSession extends ChangeNotifier {
     final ad = adShowing;
     _setInputLocked(!ad);
     if (!ad) {
-      // Our video is back: YouTube shows its title bar for it (mask it like a
-      // start), our clock restarts, and the user's speed applies again.
+      // Our video is back: our clock restarts, and the user's speed applies again.
       _lastTick = -1;
       rules.resetAfterSeek();
-      _markSeek(firstStart: playing && !started);
+      _markYoutubeCentre();
       if (playing) {
         started = true;
         _ourPlaybackStarted();
@@ -517,15 +511,19 @@ class PlayerSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Lets taps reach the YouTube player (ads only) or keeps them out.
+  /// Lets taps reach the YouTube player and shows its UI (ads only), or keeps taps
+  /// out and YouTube's UI hidden (see CroppedYoutubePlayerController).
   void _setInputLocked(bool locked) {
     if (kIsWeb) {
       ytSetInputLocked(videoId, locked);
+      ytSetAd(videoId, !locked);
     } else {
-      // The plugin's page sets pointer-events on <html> from PlayerParams; the
+      // The player page sets pointer-events on <html> from PlayerParams; the
       // player's iframe inherits it.
       controller.webViewController
-          .runJavaScript("document.documentElement.style.pointerEvents='${locked ? 'none' : 'auto'}';")
+          .runJavaScript(
+            "document.documentElement.style.pointerEvents='${locked ? 'none' : 'auto'}';${adScript(!locked)}",
+          )
           .catchError((Object _) {});
     }
   }
@@ -685,10 +683,9 @@ class PlayerSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _centreTimer?.cancel();
     _disposed = true;
     _adTimer?.cancel();
-    _seekMaskTimer?.cancel();
-    _firstStartTimer?.cancel();
     if (pseudoFullscreen) {
       webFullWidth.value = false;
       exitBrowserFullscreen();

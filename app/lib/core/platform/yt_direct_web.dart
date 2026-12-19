@@ -122,3 +122,22 @@ void ytSetInputLocked(String key, bool locked) {
     }
   } catch (_) {}
 }
+
+/// Tells the player page of the player keyed [key] whether an ad plays: YouTube's
+/// UI then shows (its Skip button must be reachable), otherwise it stays out of
+/// sight. See assets/player/player.html (stSetAd).
+void ytSetAd(String key, bool ad) {
+  final id = _elementId(key);
+  try {
+    final frames = web.document.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      final frame = frames.item(i);
+      if (frame == null || !frame.isA<web.HTMLIFrameElement>()) continue;
+      final f = frame as web.HTMLIFrameElement;
+      final doc = f.contentDocument;
+      if (doc == null || doc.getElementById(id) == null) continue;
+      final w = f.contentWindow as JSObject?;
+      if (w != null && w.has('stSetAd')) w.callMethod<JSAny?>('stSetAd'.toJS, ad.toJS);
+    }
+  } catch (_) {}
+}

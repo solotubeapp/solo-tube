@@ -20,7 +20,8 @@ permissions:
   contents: read
   actions: read
   id-token: write
-concurrency: {group: web-preview, cancel-in-progress: true}
+# Per branch: a run on a side branch never cancels the main branch's run.
+concurrency: {group: 'web-preview-${{ github.ref }}', cancel-in-progress: true}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -46,6 +47,8 @@ jobs:
   # Simulator), one parallel job per video. Nothing deploys if it fails.
   gate:
     needs: build
+    # A manual run that only fills a preview channel for a hand check skips it.
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy || inputs.channel == ''
     uses: ./.github/workflows/sim-gate.yml
     with:
       record: ${{ github.event_name == 'workflow_dispatch' && inputs.record == true }}

@@ -9,3 +9,6 @@ void ytLockInput(String key) {}
 
 /// Native builds: see PlayerSession, which unlocks the webview page itself.
 void ytSetInputLocked(String key, bool locked) {}
+
+/// Native builds: see PlayerSession, which tells the webview page itself.
+void ytSetAd(String key, bool ad) {}
