@@ -36,6 +36,8 @@ jobs:
       # which failed whole runs before the app was even built.
       - uses: gradle/actions/setup-gradle@v4
         timeout-minutes: 5
+      - name: Gradle fetches Maven Central from Google's mirror first (429s)
+        run: mkdir -p ~/.gradle/init.d && cp deploy/ci/gradle-mirror.init.gradle ~/.gradle/init.d/
       - uses: actions/setup-node@v4
         timeout-minutes: 5
         with: {node-version: "22"}
