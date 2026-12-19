@@ -1512,7 +1512,9 @@ class _RoundIcon extends StatelessWidget {
           child: busy
               ? Padding(
                   padding: EdgeInsets.all(size * 0.28),
-                  child: const CircularProgressIndicator(key: ValueKey('play-pause-loading'), strokeWidth: 3, color: Colors.white),
+                  child: const ExcludeSemantics(
+                    child: CircularProgressIndicator(key: ValueKey('play-pause-loading'), strokeWidth: 3, color: Colors.white),
+                  ),
                 )
               : Icon(icon, color: Colors.white, size: size * 0.55),
         ),
