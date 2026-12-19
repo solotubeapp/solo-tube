@@ -136,6 +136,24 @@ void main() {
     status = 404;
     body = err('not_found');
     await expectLater(repo.removeDevice('zz'), throwsA(isA<NotFoundException>()));
+
+    // Removing a device to claim this one, with the limit reached on the server meanwhile.
+    status = 409;
+    body = {
+      'error': {'code': 'device_limit', 'message': ''},
+      'devices': {'devices': <Object>[], 'max': 3, 'removals_left': 1, 'device': 'limit'},
+    };
+    await expectLater(repo.removeDevice('b', claim: true), throwsA(isA<DeviceLimitException>().having((e) => e.devices.removalsLeft, 'removals left', 1)));
+    // Any other refusal is passed on as it is.
+    status = 500;
+    body = err('internal');
+    await expectLater(repo.claimDevice(), throwsA(isA<DioException>()));
+    await expectLater(repo.removeDevice('b'), throwsA(isA<DioException>()));
+
+    // A claim that went through: this device's Premium.
+    status = 200;
+    body = {'premium': true, 'account_premium': true, 'device': 'ok'};
+    expect((await repo.claimDevice()).isPremium, isTrue);
   });
 
   test('tap translations count; the limit comes back with the quota', () async {

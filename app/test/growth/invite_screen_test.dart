@@ -197,6 +197,18 @@ void main() {
     expect(app.container.read(pendingInviteProvider), isNull);
   });
 
+  testWidgets('a link invite the server refuses says why on its card, and can be tried again', (tester) async {
+    final app = await pumpInvite(tester, location: '/invite?code=abcd234');
+    app.growth.redeemError = 'rate_limited'; // the code is kept for a later try
+    await tester.tap(find.byKey(const ValueKey('invite-claim')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('invite-pending')), matching: find.text('Too many tries. Try again in an hour.')), findsOneWidget);
+    app.growth.redeemError = null;
+    await tester.tap(find.byKey(const ValueKey('invite-claim')));
+    await tester.pumpAndSettle();
+    expect(find.text('+100 translations added'), findsOneWidget);
+  });
+
   testWidgets('an account that can no longer claim drops a pending code quietly', (tester) async {
     final at = DateTime.now().millisecondsSinceEpoch;
     final app = await pumpInvite(
