@@ -59,7 +59,7 @@ export function nextVideo(lib: Library, current: VideoCard, level: Level): Video
 export const levelBars = (level: number) => Math.max(1, Math.min(10, Math.round(level)));
 
 /** "New words for you": the video's ranked words for this level, minus the ones already saved. */
-export function newWordsFor(vocab: readonly VocabWord[], level: Level, saved: ReadonlySet<string>, limit = 5): VocabWord[] {
+export function newWordsFor<T extends VocabWord>(vocab: readonly T[], level: Level, saved: ReadonlySet<string>, limit = 5): T[] {
   const b1 = LEVELS.indexOf('B1');
   const everydayKnown = LEVELS.indexOf(level) >= b1;
   return vocab.filter((w) => !(everydayKnown && w.tier === 2) && !saved.has(w.lemma)).slice(0, limit);

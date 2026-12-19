@@ -10,6 +10,8 @@ import HomeVi, { metadata as homeViMeta } from './(vi)/vi/page';
 import WatchVi, { generateMetadata as generateMetadataVi } from './(vi)/vi/watch/[id]/page';
 import GlobalNotFound, { metadata as notFoundMeta } from './global-not-found';
 import Search, { metadata as searchMeta } from './(en)/search/page';
+import Channel, { generateMetadata as channelMeta, generateStaticParams as channelParams } from './(en)/channel/[id]/page';
+import ChannelVi, { generateMetadata as channelMetaVi } from './(vi)/vi/channel/[id]/page';
 import SearchVi, { metadata as searchViMeta } from './(vi)/vi/search/page';
 
 /** Pages return async server components; resolve them the way React would. */
@@ -64,6 +66,24 @@ describe('app routes', () => {
     render(<>{await resolve(SearchVi())}</>);
     expect(searchMeta).toEqual({ title: 'Search', robots: { index: false, follow: true } });
     expect(searchViMeta.title).toBe('Tìm kiếm');
+    vi.unstubAllGlobals();
+  });
+
+  it('pre-renders channel pages with metadata, and 404s an unknown channel', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    const CH = 'UCoOae5nYA7VqaXzerajD0lg';
+    expect(await channelParams()).toContainEqual({ id: CH });
+    expect(await channelMeta(params(CH))).toMatchObject({ title: 'Ali Abdaal', alternates: { canonical: `/channel/${CH}` } });
+    expect(await channelMetaVi(params(CH))).toMatchObject({ alternates: { canonical: `/vi/channel/${CH}` } });
+    expect(await channelMeta(params('nope'))).toMatchObject({ robots: { index: false } });
+    const { unmount } = render(await resolve(Channel(params(CH))));
+    expect(screen.getByRole('heading', { level: 1, name: 'Ali Abdaal' })).toBeInTheDocument();
+    unmount();
+    render(await resolve(ChannelVi(params(CH))));
+    await expect(resolve(Channel(params('nope')))).rejects.toThrow();
     vi.unstubAllGlobals();
   });
 
