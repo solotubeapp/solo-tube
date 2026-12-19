@@ -61,8 +61,14 @@ export function errorsOf(page: Page) {
     window.addEventListener('unhandledrejection', (e) => console.error(`unhandled rejection: ${String((e as PromiseRejectionEvent).reason)}`));
   });
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+  // A file of the site's own that fails to load (the console line below says only
+  // "Failed to load resource", so it is caught here by its address).
+  page.on('response', (r) => {
+    const u = new URL(r.url());
+    if (r.status() >= 400 && u.origin === new URL(page.url() || r.url()).origin) errors.push(`${r.status()} for ${u.pathname}`);
+  });
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/ytimg|ggpht|youtube|ERR_FAILED|ERR_ABORTED|blocked|Failed to load resource/i.test(m.text())) errors.push(m.text());
+    if (m.type() === 'error' && !/ytimg|ggpht|youtube|googlevideo|Failed to load resource/i.test(m.text())) errors.push(m.text());
   });
   return errors;
 }

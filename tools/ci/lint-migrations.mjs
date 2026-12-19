@@ -65,7 +65,6 @@ function readBase(ref, dir) {
   return names.map((name) => ({ name, text: git('show', `${ref}:${dir}/${name}`) }));
 }
 
-/* c8 ignore start -- the command line; the checks above are unit tested */
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const bi = args.indexOf('--base');
@@ -77,4 +76,3 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(problems.length ? `${problems.length} migration problem(s)` : `${here.length} migrations OK`);
   process.exit(problems.length ? 1 : 0);
 }
-/* c8 ignore stop */

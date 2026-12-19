@@ -104,7 +104,7 @@ const layoutProblems = (page: Page) =>
         if (r.width < minTarget - 0.5 || r.height < minTarget - 0.5) out.push(`${name(el)} is ${Math.round(r.width)}x${Math.round(r.height)} px to tap (at least ${minTarget}x${minTarget})`);
       }
     }
-    return [...new Set(out)].slice(0, 25);
+    return [...new Set(out)];
   }, MIN_TARGET);
 
 for (const path of ALL) {
@@ -113,7 +113,9 @@ for (const path of ALL) {
     const res = await page.goto(path);
     expect(res?.status(), 'HTTP status').toBeLessThan(400);
     await settle(page);
-    expect.soft(fresh(await layoutProblems(page), metaOf(info).device, 'layout', info), 'layout problems').toEqual([]);
+    const layout = (await layoutProblems(page)).map((p) => `${path}: ${p}`);
+    // Known ones out first, then at most 25 shown (a long list is one cause, many times).
+    expect.soft(fresh(layout, metaOf(info).device, 'layout', info).slice(0, 25), 'layout problems').toEqual([]);
     expect(errors, 'errors on the page').toEqual([]);
   });
 }

@@ -2,16 +2,18 @@
 # and their design system (packages/ui). Deploys main: builds the static sites, deploys
 # them to their own Firebase Hosting sites (solotube-landing, solotube-web) in project
 # solotube-app, then checks the live sites (Playwright all engines + real Safari).
-# Everything that lands on main has already passed ci.yml (branch protection requires
-# "ci-required": lint, typecheck, unit tests at 100 % coverage, the screen matrix), so
-# no checks are repeated here. Auth is keyless (Workload Identity Federation, see
+# It runs only after ci.yml passed for that main commit (workflow_run), so no checks are
+# repeated here. Auth is keyless (Workload Identity Federation, see
 # web-preview.yml).
 name: websites
 on:
   workflow_dispatch:
-  push:
+  # Only after ci.yml passed on main for that commit (ci-required): never a deploy
+  # of code whose checks are still running or failed.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
-    paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json", "deploy/websites/**", "deploy/web-preview/data/**", ".github/workflows/websites.yml"]
 permissions:
   contents: read
   id-token: write
@@ -21,10 +23,14 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 jobs:
   build:
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      || (github.event_name == 'workflow_dispatch' && github.ref_name == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.event.workflow_run.head_sha || github.sha }}"}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci --no-audit --no-fund
@@ -46,11 +52,11 @@ jobs:
 
   deploy:
     needs: build
-    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.event.workflow_run.head_sha || github.sha }}"}
       - uses: actions/download-artifact@v4
         with: {name: landing, path: deploy/websites/landing}
       - uses: actions/download-artifact@v4
@@ -91,6 +97,7 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.event.workflow_run.head_sha || github.sha }}"}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci --no-audit --no-fund
@@ -118,6 +125,7 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.event.workflow_run.head_sha || github.sha }}"}
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - run: sudo safaridriver --enable
@@ -145,6 +153,7 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.event.workflow_run.head_sha || github.sha }}"}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci --no-audit --no-fund
@@ -172,6 +181,7 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: "${{ github.event.workflow_run.head_sha || github.sha }}"}
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - run: sudo safaridriver --enable

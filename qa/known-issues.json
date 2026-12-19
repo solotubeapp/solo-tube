@@ -50,74 +50,30 @@
       "maxPx": 186
     },
     {
-      "app": "web",
-      "device": "*",
-      "step": "axe-dark",
-      "problem": "label-content-name-mismatch",
-      "why": "Cards, player and pronunciation buttons have an aria-label that does not contain their visible text (WCAG 2.5.3). Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "axe-light",
-      "problem": "label-content-name-mismatch",
-      "why": "Cards, player and pronunciation buttons have an aria-label that does not contain their visible text (WCAG 2.5.3). Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "axe-dark",
-      "problem": "/settings: color-contrast",
-      "why": "Settings: the red danger text has too little contrast in one theme. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "axe-light",
-      "problem": "/settings: color-contrast",
-      "why": "Settings: the red danger text has too little contrast in one theme. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "layout",
-      "problem": "button.hit \"",
-      "why": "Transcript time stamps are 22 px tall to tap on touch screens (WCAG 2.5.8 asks 24). Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "layout",
-      "problem": "_tab \"Từ\" is",
-      "why": "Vietnamese 'Từ' tab on the channel page is 18 px wide to tap. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "fold-280x653",
-      "step": "layout",
-      "problem": "px screen",
-      "why": "At 280 px (a folded phone) some pages are 5-32 px wider than the screen. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "fold-280x653",
-      "step": "layout",
-      "problem": "sticks out of the screen",
-      "why": "At 280 px (a folded phone) a few buttons (Library link, sort chips, Save word) stick out on the right. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "axe-light",
-      "problem": "color-contrast",
-      "why": "Light theme: level badges (.lvl), the header badge, flip hints, description links and clip time buttons are below 4.5:1 contrast. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
       "app": "data",
       "device": "*",
       "step": "data-lint",
       "problem": "said letter by letter, so written in capitals",
-      "why": "Initialisms stored in lower case (gdp, usb, ssd, ok, id...): the word card and word list show 'gdp' (Chrome Mac QA minor 3). Found by the new data lint (2026-12-19); listed for Quoc to decide, owner: subtitle/dictionary pipeline (fix in the pipeline, then regenerate the data)."
+      "why": "Initialisms stored in lower case (gdp, usb, ssd, ok, id...): the word card and word list show 'gdp' (Chrome Mac QA minor 3). Found by the new data lint (2026-12-19); listed for Quoc to decide, owner: subtitle/dictionary pipeline (fix in the pipeline, then regenerate the data).",
+      "oneOf": [
+        "\"asap\": ",
+        "\"cv\": ",
+        "\"fps\": ",
+        "\"gdp\": ",
+        "\"gpu\": ",
+        "\"hdr\": ",
+        "\"id\": ",
+        "\"lcd\": ",
+        "\"llm\": ",
+        "\"nvme\": ",
+        "\"og\": ",
+        "\"ok\": ",
+        "\"os\": ",
+        "\"pwm\": ",
+        "\"ssd\": ",
+        "\"tdp\": ",
+        "\"usb\": "
+      ]
     },
     {
       "app": "data",
@@ -135,6 +91,119 @@
     },
     {
       "app": "web",
+      "device": "*",
+      "step": "axe-dark",
+      "problem": "label-content-name-mismatch",
+      "oneOf": [
+        "/: ",
+        "/vi: ",
+        "/channel/",
+        "/clips",
+        "/library",
+        "/search",
+        "/watch/",
+        "/words/dictation"
+      ],
+      "why": "Cards, player and pronunciation buttons have an aria-label that does not contain their visible text (WCAG 2.5.3). Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "*",
+      "step": "axe-light",
+      "problem": "label-content-name-mismatch",
+      "oneOf": [
+        "/: ",
+        "/vi: ",
+        "/channel/",
+        "/clips",
+        "/library",
+        "/search",
+        "/watch/",
+        "/words/dictation"
+      ],
+      "why": "Cards, player and pronunciation buttons have an aria-label that does not contain their visible text (WCAG 2.5.3). Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "*",
+      "step": "axe-dark",
+      "problem": "color-contrast",
+      "oneOf": [
+        "/settings: "
+      ],
+      "why": "Settings: the red danger text has too little contrast in one theme. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "*",
+      "step": "axe-light",
+      "problem": "color-contrast",
+      "oneOf": [
+        "/: ",
+        "/vi: ",
+        "/channel/",
+        "/clips",
+        "/library",
+        "/premium",
+        "/search",
+        "/settings",
+        "/watch/",
+        "/words"
+      ],
+      "why": "Light theme: level badges (.lvl), the header badge, flip hints, description links and clip time buttons are below 4.5:1 contrast. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "*",
+      "step": "layout",
+      "problem": "button.hit \"",
+      "oneOf": [
+        "/clips"
+      ],
+      "why": "Transcript time stamps are 22 px tall to tap on touch screens (WCAG 2.5.8 asks 24). Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "*",
+      "step": "layout",
+      "problem": "_tab \"Từ\" is",
+      "oneOf": [
+        "/watch/"
+      ],
+      "why": "Vietnamese 'Từ' tab on the channel page is 18 px wide to tap. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "fold-280x653",
+      "step": "layout",
+      "problem": "px screen",
+      "oneOf": [
+        "/: ",
+        "/vi: ",
+        "/watch/",
+        "/search",
+        "/channel/",
+        "/clips"
+      ],
+      "why": "At 280 px (a folded phone) some pages are 5-32 px wider than the screen. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
+      "device": "fold-280x653",
+      "step": "layout",
+      "problem": "sticks out of the screen",
+      "oneOf": [
+        "/: ",
+        "/vi: ",
+        "/watch/",
+        "/search",
+        "/channel/",
+        "/clips"
+      ],
+      "why": "At 280 px (a folded phone) a few buttons (Library link, sort chips, Save word) stick out on the right. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "web",
       "device": "fold-280x653",
       "step": "rotate",
       "problem": "black band",
@@ -144,6 +213,54 @@
       ],
       "maxPx": 150,
       "why": "A fold turned to 653x280: the player box is much wider than 16:9 at that height, so the picture has black bars of 129/146 px at the sides. Pre-existing in the web app, found by the framing matrix (2026-12-19); listed for Quoc to decide, owner: web app."
+    },
+    {
+      "app": "app-web",
+      "device": "desktop-1470x781",
+      "step": "watch",
+      "problem": "black band",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 50,
+      "why": "1470x781 window: 45 px bars. Pre-existing in the Flutter app's web build (Watch caps the video height, so short or wide windows get side bars), found by the framing matrix on CI (2026-12-19); listed for Quoc to decide, owner: mobile app."
+    },
+    {
+      "app": "app-web",
+      "device": "desktop-1470x377",
+      "step": "watch",
+      "problem": "black band",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 410,
+      "why": "1470x377 window: 400 px bars. Pre-existing in the Flutter app's web build (Watch caps the video height, so short or wide windows get side bars), found by the framing matrix on CI (2026-12-19); listed for Quoc to decide, owner: mobile app."
+    },
+    {
+      "app": "app-web",
+      "device": "ipad-split-720x960",
+      "step": "rotate",
+      "problem": "black band",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 110,
+      "why": "iPad split view turned to 960x720: 100 px bars. Pre-existing in the Flutter app's web build (Watch caps the video height, so short or wide windows get side bars), found by the framing matrix on CI (2026-12-19); listed for Quoc to decide, owner: mobile app."
+    },
+    {
+      "app": "app-web",
+      "device": "ipad-split-600x960",
+      "step": "rotate",
+      "problem": "black band",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 190,
+      "why": "iPad split view turned to 960x600: 180 px bars. Pre-existing in the Flutter app's web build (Watch caps the video height, so short or wide windows get side bars), found by the framing matrix on CI (2026-12-19); listed for Quoc to decide, owner: mobile app."
     }
   ]
 }

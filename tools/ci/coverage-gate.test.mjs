@@ -79,3 +79,9 @@ test('a changed-line miss is not listed twice under another path form', () => {
   const misses = ['app/lib/a.dart:3: changed by this branch and not covered', 'backend/internal/x.go:9: changed by this branch and not covered'];
   assert.deepEqual(otherGaps(['lib/a.dart:3', 'lib/a.dart:4', 'github.com/o/r/backend/internal/x.go:9'], misses), ['lib/a.dart:4']);
 });
+
+test('a floor below 100 must be raised to 100 once coverage gets there', () => {
+  const v = verdict({ hit: 10, total: 10, floor: 99.95 });
+  assert.equal(v.ok, false);
+  assert.match(v.errors.join(' '), /set the "floor" .* to 100/);
+});

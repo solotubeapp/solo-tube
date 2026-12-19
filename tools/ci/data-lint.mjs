@@ -92,7 +92,6 @@ export function lintDir(dir) {
   return out;
 }
 
-/* c8 ignore start -- the command line; the checks above are unit tested */
 if (import.meta.url === `file://${process.argv[1]}`) {
   const dirs = process.argv.slice(2);
   const { fresh, old } = triage(dirs.flatMap(lintDir), loadKnown());
@@ -101,4 +100,3 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`${dirs.join(', ')}: ${fresh.length} problem(s), ${old.length} known`);
   process.exit(fresh.length ? 1 : 0);
 }
-/* c8 ignore stop */

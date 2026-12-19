@@ -143,6 +143,7 @@ export function verdict({ hit, total, missingFiles = 0, ignores = 0, changedMiss
     if (!full) errors.push(ignores ? 'coverage must be 100 %, with no coverage:ignore comments' : 'unit test coverage must be 100 %');
   } else {
     if (pct2 < floor) errors.push(`coverage ${pct2} % fell below its floor of ${floor} %: it may only go up`);
+    else if (full) errors.push(`coverage is 100 %: set the "floor" in tools/ci/coverage-floor.json to 100 in this change, so it stays there`);
     else if (pct2 > floor + 0.1) errors.push(`coverage rose to ${pct2} %: raise the "floor" in tools/ci/coverage-floor.json to ${pct2} in this change, so it can't slip back`);
   }
   return { pct, full, ok: !errors.length, errors };

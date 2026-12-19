@@ -106,7 +106,8 @@ jobs:
     # The live site (wave 1) deploys only on a manual run (workflow_dispatch with
     # deploy=true) while its fixes are in flight; the wave 2 branch deploys its
     # "wave2" preview channel on every push that passes the gates.
-    if: github.ref_name == 'claude/project-thread-2x2b6p' || (github.event_name == 'workflow_dispatch' && inputs.deploy)
+    # The live preview deploys from main only (a preview channel can come from any branch).
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref_name == 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

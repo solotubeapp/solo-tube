@@ -27,7 +27,7 @@ test('the checked-in list is valid: known apps, devices and steps, with a reason
     assert.ok(k.device === '*' || names.has(k.device), `unknown device ${k.device}`);
     assert.ok(['watch', 'fullscreen', 'rotate', 'layout', 'keyboard', 'axe-dark', 'axe-light', 'behaviour', 'data-lint'].includes(k.step), JSON.stringify(k));
     assert.ok(k.problem && k.why, JSON.stringify(k));
-    if (k.problem.includes('black band')) assert.ok(k.sides && k.maxPx > 0, `band entries name sides and maxPx: ${JSON.stringify(k)}`);
+    if ([].concat(k.problem).join(' ').includes('black band')) assert.ok(k.sides && k.maxPx > 0, `band entries name sides and maxPx: ${JSON.stringify(k)}`);
   }
 });
 
@@ -39,4 +39,13 @@ test('device names are unique and every entry has a size or a profile', () => {
     assert.ok(d.profile || (d.width > 0 && d.height > 0), d.name);
     assert.ok(['phone', 'tablet', 'desktop'].includes(d.kind), d.name);
   }
+});
+
+test('problem pieces must all match, and oneOf limits where it may happen', () => {
+  const k = [{ app: 'web', device: '*', step: 'axe-light', problem: ['color-contrast'], oneOf: ['/settings:', '/words:'], why: 'w' }];
+  assert.equal(knownEntry(k, { app: 'web', device: 'd', step: 'axe-light', problem: '/settings: color-contrast (serious)' }), k[0]);
+  assert.equal(knownEntry(k, { app: 'web', device: 'd', step: 'axe-light', problem: '/premium: color-contrast (serious)' }), null);
+  const two = [{ app: 'web', device: '*', step: 'layout', problem: ['/watch/', 'button.hit'], why: 'w' }];
+  assert.ok(knownEntry(two, { app: 'web', device: 'd', step: 'layout', problem: '/watch/x: button.hit "0:01" is 40x22' }));
+  assert.equal(knownEntry(two, { app: 'web', device: 'd', step: 'layout', problem: '/clips/x: button.hit "0:01" is 40x22' }), null);
 });
