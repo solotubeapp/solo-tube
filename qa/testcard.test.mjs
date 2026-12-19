@@ -74,10 +74,28 @@ test('the app\'s own buttons and subtitles over the picture are fine', () => {
   const p = page();
   p.card(40, 20, 320, 180);
   p.fill(44, 24, 40, 40, [20, 30, 60]); // back button over the top-left corner
-  p.fill(120, 160, 160, 36, [10, 20, 40]); // subtitle box over the bottom edge
+  p.fill(120, 150, 160, 36, [10, 20, 40]); // subtitle box just above the bottom edge
+  p.fill(300, 180, 50, 20, [10, 20, 40]); // a small control over the bottom edge
   p.fill(40, 170, 320, 3, [200, 200, 200]); // a progress bar across the picture
   const a = analyzeFrame(p.img);
   assert.deepEqual(a.problems, []);
+});
+
+test('a bar of the app\'s over most of an edge fails (a header over the video)', () => {
+  const p = page();
+  p.card(40, 20, 320, 180);
+  p.fill(100, 20, 200, 40, [240, 240, 240]); // 62 % of the top edge, opaque
+  const a = analyzeFrame(p.img);
+  assert.ok(a.problems.some((m) => /^top edge .* cut off or covered/.test(m)), a.problems.join('; '));
+});
+
+test('a very dark scrim still shows where the picture is', () => {
+  const p = page();
+  p.card(40, 20, 320, 180);
+  p.fill(40, 20, 320, 180, [0, 0, 0], 0.75);
+  const a = analyzeFrame(p.img);
+  assert.equal(a.found, true);
+  assert.deepEqual(a.rect, { x: 40, y: 20, w: 320, h: 180 });
 });
 
 test('a dimming scrim over the picture (controls showing) is still measured', () => {

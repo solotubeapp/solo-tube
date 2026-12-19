@@ -2,20 +2,52 @@
   "_comment": "See known.mjs. Keep this list short: every entry is a bug someone owns.",
   "known": [
     {
-      "app": "app-web", "device": "desktop-1024x768", "step": "watch", "problem": "black band",
-      "why": "Flutter web Watch: video height is capped to leave room below (player_screen videoHeightFor), so the 16:9 picture is narrower than the player column and black side bars show on short desktop windows. Owner: mobile app (reported 2026-12-19)."
+      "app": "app-web",
+      "device": "desktop-1024x768",
+      "step": "watch",
+      "problem": "black band",
+      "why": "Flutter web Watch: video height is capped to leave room below (player_screen videoHeightFor), so the 16:9 picture is narrower than the player column and black side bars show on short desktop windows. Owner: mobile app (reported 2026-12-19).",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 64
     },
     {
-      "app": "app-web", "device": "desktop-1280x720", "step": "watch", "problem": "black band",
-      "why": "Same as desktop-1024x768 (side bars on short desktop windows)."
+      "app": "app-web",
+      "device": "desktop-1280x720",
+      "step": "watch",
+      "problem": "black band",
+      "why": "Same as desktop-1024x768 (side bars on short desktop windows).",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 106
     },
     {
-      "app": "app-web", "device": "desktop-1366x768", "step": "watch", "problem": "black band",
-      "why": "Same as desktop-1024x768 (side bars on short desktop windows)."
+      "app": "app-web",
+      "device": "desktop-1366x768",
+      "step": "watch",
+      "problem": "black band",
+      "why": "Same as desktop-1024x768 (side bars on short desktop windows).",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 64
     },
     {
-      "app": "app-web", "device": "short-1600x600", "step": "watch", "problem": "black band",
-      "why": "Same as desktop-1024x768 (side bars on short desktop windows)."
+      "app": "app-web",
+      "device": "short-1600x600",
+      "step": "watch",
+      "problem": "black band",
+      "why": "Same as desktop-1024x768 (side bars on short desktop windows).",
+      "sides": [
+        "left",
+        "right"
+      ],
+      "maxPx": 186
     }
   ]
 }

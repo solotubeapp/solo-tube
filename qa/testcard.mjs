@@ -12,8 +12,9 @@
 //   - the visible picture must be 16:9 (not squeezed, stretched or cut);
 //   - black bands around the picture (letterbox or side bars inside the player box,
 //     where YouTube's own UI would also show) are measured, and fail above `maxBand`.
-// The app's own controls and subtitles over the picture are fine: a side only needs its
-// stripe along part of its length (corners included), not all of it.
+// The app's own controls and subtitles over the picture are fine: a side needs its stripe
+// on most of its length (60 %), with no hidden stretch longer than 35 % of the edge; a
+// header or toolbar over the video fails.
 //
 // Used by the Flutter web matrix (deploy/web-preview/e2e/framing.mjs) and the web app's
 // Playwright matrix (web/e2e/framing.spec.ts).
@@ -44,7 +45,7 @@ html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
 function classify(d, i) {
   const r = d[i], g = d[i + 1], b = d[i + 2];
   const m = Math.max(r, g, b);
-  if (m < 60) return 0;
+  if (m < 30) return 0;
   const rn = r / m, gn = g / m, bn = b / m;
   if (bn === 1 && rn < 0.3 && gn < 0.55) return 1; // fill (30,80,200)
   if (rn === 1 && gn < 0.2 && bn < 0.45) return 2; // top (255,0,64)
@@ -61,11 +62,12 @@ const dark = (d, i, lim) => d[i] <= lim && d[i + 1] <= lim && d[i + 2] <= lim;
  *   { found, rect: {x, y, w, h} (the visible picture), aspect,
  *     thickness: {top, right, bottom, left} (stripe found, CSS px),
  *     coverage: {top, ...} (share of the edge where its stripe shows),
+ *     longestGap: {top, ...} (longest hidden stretch, share of the edge),
  *     bands: {top, right, bottom, left} (black next to the picture), problems: [string] }
  * `maxBand` (CSS px) is the largest black band allowed; `ignoreBands` lists sides where
  * black is the app's own design (e.g. the app's subtitle area under the video).
  */
-export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.2, ignoreBands = [] } = {}) {
+export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.6, maxGap = 0.35, ignoreBands = [] } = {}) {
   const { width: W, height: H, data: d } = img;
   const sides = ['top', 'right', 'bottom', 'left'];
   const kind = new Uint8Array(W * H); // 0 other, 1 fill, 2..5 stripes top/right/bottom/left
@@ -103,7 +105,6 @@ export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.2, ign
   // Each stripe, measured outward from the fill's edge at samples along the edge:
   // coverage = share of samples where it shows; thickness = its usual (median) width
   // where it shows. An overlay hides it in places; a crop thins or removes it everywhere.
-  const thickness = {}, coverage = {}, outer = {};
   const runFrom = (x, y, dx, dy, k) => {
     // A few px of blend between fill and stripe may come first (scaled platform views).
     let n = 0, skipped = 0;
@@ -115,11 +116,17 @@ export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.2, ign
     }
     return n ? n + skipped : 0;
   };
+  const thickness = {}, coverage = {}, outer = {}, longestGap = {};
   const measureSide = (side, k, from, to, at) => {
-    const runs = []; let samples = 0;
-    for (let p = from + 2; p <= to - 2; p += 3) { samples++; const n = at(p, k); if (n > 0) runs.push(n); }
+    const runs = []; let samples = 0, gap = 0, maxGap = 0;
+    for (let p = from + 2; p <= to - 2; p += 3) {
+      samples++;
+      const n = at(p, k);
+      if (n > 0) { runs.push(n); gap = 0; } else if (++gap > maxGap) maxGap = gap;
+    }
     runs.sort((a, b) => a - b);
     coverage[side] = samples ? runs.length / samples : 0;
+    longestGap[side] = samples ? maxGap / samples : 1;
     const med = runs.length ? runs[runs.length >> 1] : 0;
     thickness[side] = Math.round((med / dpr) * 10) / 10;
     outer[side] = med;
@@ -129,7 +136,7 @@ export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.2, ign
   measureSide('left', 5, rr.from, rr.to, (p, k) => runFrom(cr.from - 1, p, -1, 0, k));
   measureSide('right', 3, rr.from, rr.to, (p, k) => runFrom(cr.to + 1, p, 1, 0, k));
   for (const s of sides) {
-    if (coverage[s] < minCoverage) problems.push(`${s} edge of the video is cut off or covered (its stripe shows on ${Math.round(coverage[s] * 100)}% of the edge)`);
+    if (coverage[s] < minCoverage || longestGap[s] > maxGap) problems.push(`${s} edge of the video is cut off or covered (its stripe shows on ${Math.round(coverage[s] * 100)}% of the edge, longest hidden part ${Math.round(longestGap[s] * 100)}%)`);
     else if (thickness[s] < STRIPE - 1.01) problems.push(`${s} edge of the video is cut off by ${(STRIPE - thickness[s]).toFixed(1)} px`);
   }
   const x0 = cr.from - outer.left, x1 = cr.to + outer.right, y0 = rr.from - outer.top, y1 = rr.to + outer.bottom;
@@ -165,6 +172,6 @@ export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.2, ign
     found: true,
     rect: { x: x0 / dpr, y: y0 / dpr, w: w / dpr, h: h / dpr },
     aspect: Math.round(aspect * 1000) / 1000,
-    thickness, coverage, bands, problems,
+    thickness, coverage, longestGap, bands, problems,
   };
 }

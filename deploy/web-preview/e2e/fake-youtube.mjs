@@ -146,5 +146,7 @@ export async function installFakeYoutube(context, { durations = catalogDurations
   const body = fakeApi({ durations, ad });
   await context.route(/^https:\/\/www\.youtube\.com\/iframe_api/, (r) => r.fulfill({ contentType: 'text/javascript', body }));
   await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//, (r) => r.fulfill({ contentType: 'text/html', body: embed }));
-  await context.route(/^https:\/\/i\.ytimg\.com\//, (r) => r.fulfill({ status: 404, body: '' }));
+  // Thumbnails, avatars and anything else of YouTube's: never the network.
+  await context.route(/^https:\/\/([a-z0-9-]+\.)?(ytimg|ggpht)\.com\//, (r) => r.fulfill({ status: 404, body: '' }));
+  await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/(?!iframe_api|embed\/)/, (r) => r.fulfill({ status: 404, body: '' }));
 }

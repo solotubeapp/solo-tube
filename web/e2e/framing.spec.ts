@@ -106,8 +106,12 @@ test('the video shows whole and 16:9, inline and in fullscreen', async ({ page }
   await measure(page, info, 'watch');
 
   const full = page.getByRole('button', { name: 'Full screen (f)' }).first();
+  // iPhone Safari has no element fullscreen API, so no button there; everywhere else the
+  // button must be there.
+  const iphone = /^iphone/.test(String(info.project.metadata.device));
+  await wake(page);
+  if (!iphone) await expect(full, 'the Full screen button').toBeVisible();
   if (await full.isVisible().catch(() => false)) {
-    await wake(page);
     await press(page, full);
     await page.waitForTimeout(800);
     await idle(page);

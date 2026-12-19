@@ -12,7 +12,17 @@ export function loadKnown(file = FILE) {
   return JSON.parse(fs.readFileSync(file, 'utf8')).known || [];
 }
 
-/** The entry that covers this problem, or null. */
+/**
+ * The entry that covers this problem, or null. For bands an entry should also name the
+ * `sides` and the largest size (`maxPx`) it covers: a new band elsewhere, or a bigger
+ * one, is a new problem.
+ */
 export function knownEntry(known, { app, device, step, problem }) {
-  return known.find((k) => k.app === app && (k.device === '*' || k.device === device) && k.step === step && problem.includes(k.problem)) || null;
+  const band = /^black band ([\d.]+) px at the (\w+) /.exec(problem);
+  return known.find((k) => {
+    if (k.app !== app || (k.device !== '*' && k.device !== device) || k.step !== step || !problem.includes(k.problem)) return false;
+    if (band && k.sides && !k.sides.includes(band[2])) return false;
+    if (band && k.maxPx !== undefined && Number(band[1]) > k.maxPx) return false;
+    return true;
+  }) || null;
 }

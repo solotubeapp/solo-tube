@@ -42,7 +42,8 @@ export default defineConfig({
   testMatch: 'framing.spec.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // No retries: the measure is exact, and a crop that shows one time in two is a bug.
+  retries: 0,
   timeout: 60_000,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: { baseURL: BASE, trace: 'retain-on-failure' },

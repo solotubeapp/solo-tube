@@ -11,7 +11,7 @@ small, merge often.
   a flag rather than as one long-lived branch.
 - Push early and often: every push runs the full test set (below) on the branch.
 - Open a pull request into `main` when the branch is ready; merge it (squash) as soon as
-  "ci / required" is green and the one independent review round is done. Then delete
+  "ci-required" is green and the one independent review round is done. Then delete
   the branch and cut the next one from the new `main`.
 - A branch behind `main` must be updated (merge `main` in) before it merges, so the
   checks ran on what `main` will actually contain.
@@ -19,7 +19,7 @@ small, merge often.
 ## The test set (`.github/workflows/ci.yml`)
 
 Runs on every push to every branch. Only the parts the branch changed (against `main`)
-run; on `main` everything runs. One check, **ci / required**, sums it up, and `main`
+run; on `main` everything runs. One check, **ci-required**, sums it up, and `main`
 requires it.
 
 | Part | What | Where |
@@ -28,8 +28,8 @@ requires it.
 | backend | `go vet`, `go test -race`, coverage gate, build | ubuntu + Postgres (pgvector) + Redis |
 | app | `flutter analyze`, `flutter test --coverage` + gate, web build, Android APK builds | ubuntu |
 | app framing | every screen of `qa/devices.json`: watch, fullscreen, rotate | Chromium, 3 parallel jobs |
-| app Android | emulator (Pixel 7, API 35) walkthrough + Chrome Pixel 7 player flow | `android.yml` |
-| app Safari | iPhone + iPad portrait/landscape, real Mobile Safari in the iOS Simulator: no YouTube UI over the player | `sim-gate.yml`, macOS |
+| app Android | emulator (Pixel 7, API 35) walkthrough + Chrome Pixel 7 player flow | `android.yml`; on branches only for player / page-shell changes, always on main |
+| app Safari | iPhone + iPad portrait/landscape, real Mobile Safari in the iOS Simulator: no YouTube UI over the player | `sim-gate.yml`, macOS; same rule |
 | sites | lint, typecheck, vitest with 100 % thresholds, both builds | ubuntu |
 | sites e2e | web user flows (all engines/devices), landing, web framing matrix in Chrome, Firefox, Safari (WebKit) | ubuntu |
 
@@ -56,16 +56,23 @@ failing. Remove the entry with the fix.
 
 Target 100 % everywhere, no ignore comments to dodge it (device-only code goes behind
 thin interfaces that tests fake). `tools/ci/coverage-gate.mjs` checks Go and Flutter;
-the web and landing vitest configs have 100 % thresholds. A part still on its way to
-100 % has a floor in `tools/ci/coverage-floor.json`: coverage may only go up; raise the
-floor as it rises, 100 once there.
+the web and landing vitest configs have 100 % thresholds.
+
+- New code: every line a branch adds or changes must be covered, always.
+- A part still on its way to 100 % has a floor in `tools/ci/coverage-floor.json`. The
+  total may not drop below it, and when it rises by more than 0.1 the same change must
+  raise the floor (a ratchet). At 100 the gate is exact.
+- `coverage:ignore` comments are listed as gaps (and fail once the floor is 100, or when
+  a branch adds one). `*_web.dart` files (they need a browser) are left to the browser
+  lanes.
 
 ## Deploys
 
-From `main` only, after its checks: `web-preview.yml` (app web preview), `websites.yml`
-(landing + web app, then checks of the deployed sites).
+`web-preview.yml` (app web preview) and `websites.yml` (landing + web app, then checks
+of the deployed sites) deploy from `main`; each runs its own build and gates before it
+deploys.
 
 ## Main's protection (GitHub settings)
 
-Branch protection on `main`: pull request required, status check `ci / required`
+Branch protection on `main`: pull request required, status check `ci-required`
 required and the branch up to date, no force pushes, no deletion.

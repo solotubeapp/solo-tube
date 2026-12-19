@@ -13,6 +13,13 @@ test('matches app, device (or *), step and a piece of the problem', () => {
   assert.equal(knownEntry(K, { app: 'web', device: 'desktop-1280x720', step: 'fullscreen', problem: 'black band' }), null);
 });
 
+test('a band entry covers only its sides and sizes', () => {
+  const k = [{ app: 'web', device: 'd', step: 'watch', problem: 'black band', sides: ['left', 'right'], maxPx: 110, why: 'w' }];
+  assert.equal(knownEntry(k, { app: 'web', device: 'd', step: 'watch', problem: 'black band 100 px at the left of the video' }), k[0]);
+  assert.equal(knownEntry(k, { app: 'web', device: 'd', step: 'watch', problem: 'black band 100 px at the top of the video' }), null);
+  assert.equal(knownEntry(k, { app: 'web', device: 'd', step: 'watch', problem: 'black band 140 px at the right of the video' }), null);
+});
+
 test('the checked-in list is valid: known apps, devices and steps, with a reason', () => {
   const names = new Set(devices.devices.map((d) => d.name));
   for (const k of loadKnown()) {
@@ -20,6 +27,7 @@ test('the checked-in list is valid: known apps, devices and steps, with a reason
     assert.ok(k.device === '*' || names.has(k.device), `unknown device ${k.device}`);
     assert.ok(['watch', 'fullscreen', 'rotate'].includes(k.step), JSON.stringify(k));
     assert.ok(k.problem && k.why, JSON.stringify(k));
+    if (k.problem.includes('band')) assert.ok(k.sides && k.maxPx > 0, `band entries name sides and maxPx: ${JSON.stringify(k)}`);
   }
 });
 

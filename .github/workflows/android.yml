@@ -12,7 +12,7 @@ name: android
 on:
   workflow_dispatch:
   # Run by ci.yml on every push that touches the app (one of the checks behind
-  # "ci / required").
+  # "ci-required").
   workflow_call:
 permissions:
   contents: write
