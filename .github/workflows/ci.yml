@@ -87,9 +87,10 @@ jobs:
           base=""
           if git fetch --quiet --depth=1 origin main 2>/dev/null; then base="--base FETCH_HEAD"; fi
           node tools/ci/lint-migrations.mjs backend/migrations $base
-      # Subtitles and dictionary shipped to learners (web app + app web preview).
+      # Subtitles and dictionary shipped to learners (the source data; web/public/data is
+      # built from it by web/scripts/prepare-data.mjs).
       - name: Lint content data
-        run: node tools/ci/data-lint.mjs web/public/data deploy/web-preview/data
+        run: node tools/ci/data-lint.mjs deploy/web-preview/data
 
   backend:
     needs: changes

@@ -134,13 +134,6 @@
       "why": "Zero-length cue 338 at 645.63 s (the transcript shows the same time twice: open web item 'duplicate transcript timestamps'). Found by the new data lint (2026-12-19); listed for Quoc to decide, owner: subtitle/dictionary pipeline (fix in the pipeline, then regenerate the data)."
     },
     {
-      "app": "data",
-      "device": "*",
-      "step": "data-lint",
-      "problem": "m4sSThxGQL4.json cue 338: ends at",
-      "why": "Zero-length cue 338 at 645.63 s (the transcript shows the same time twice: open web item 'duplicate transcript timestamps'). Found by the new data lint (2026-12-19); listed for Quoc to decide, owner: subtitle/dictionary pipeline (fix in the pipeline, then regenerate the data)."
-    },
-    {
       "app": "web",
       "device": "fold-280x653",
       "step": "rotate",
