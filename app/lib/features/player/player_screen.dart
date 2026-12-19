@@ -15,6 +15,7 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../home/feed_controller.dart';
 import '../translate/word_sheet.dart';
+import 'chrome_mask.dart';
 import 'player_session.dart';
 import 'subtitle_band.dart';
 import 'transcript.dart';
@@ -271,7 +272,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       ],
                     ),
                   ),
-                  if (cue != null)
+                  if (cue != null && !s.adShowing)
                     Positioned(
                       left: 16,
                       right: 16,
@@ -310,7 +311,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         color: StColors.black,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         alignment: Alignment.center,
-        child: s.playerError != null
+        child: s.adShowing
+            ? const Text(
+                'Ad. Your video continues after it.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: StColors.muted, fontSize: 13),
+              )
+            : s.playerError != null
             ? const Text(
                 "YouTube can't play this video right now. Try another one.",
                 textAlign: TextAlign.center,
@@ -333,7 +340,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 scale: prefs.subSize,
               ),
       ),
-      _ProgressBar(session: s),
+      _AdDisabled(ad: s.adShowing, child: _ProgressBar(session: s)),
       Expanded(
         child: ColoredBox(
           color: context.pal.bg,
@@ -384,7 +391,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                 sliver: SliverToBoxAdapter(
-                  child: _ControlsRow(session: s, prefs: prefs, onSpeed: _pickSpeed),
+                  child: _AdDisabled(
+                    ad: s.adShowing,
+                    child: _ControlsRow(session: s, prefs: prefs, onSpeed: _pickSpeed),
+                  ),
                 ),
               ),
               if (_transcriptOpen)
@@ -527,6 +537,10 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             // in portrait the screen draws subtitles below the video (see _portrait).
             final size = MediaQuery.sizeOf(context);
             final fullscreen = widget.fullscreen || (s.pseudoFullscreen && size.width > size.height);
+            // During an ad YouTube's own UI (Skip, "Visit advertiser") must take taps:
+            // no mask, no gesture layer, no tap interceptor over the video.
+            // Fullscreen hides the screen's own back button, so the overlay has one.
+            if (s.adShowing) return _AdOverlay(showBack: fullscreen || s.pseudoFullscreen, onBack: s.exitFullscreen);
             return PointerInterceptor(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -598,7 +612,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             ? _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen)
             : _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
-      Center(child: _PlayPause(session: s, size: 56)),
+      Center(child: _PlayPause(session: s, size: s.playing ? 56 : _pausedPlaySize)),
     ],
   );
 
@@ -650,7 +664,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                   size: 52,
                 ),
                 const SizedBox(width: 64),
-                _PlayPause(session: s, size: 64),
+                _PlayPause(session: s, size: s.playing ? 64 : _pausedPlaySize),
                 const SizedBox(width: 64),
                 _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: 52),
               ],
@@ -683,6 +697,10 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
   }
 }
 
+/// Our play button while paused: as big as YouTube's own centre button (0.18 of a
+/// 402 pt wide box = 72 pt) and nearly opaque, so YouTube's never shows around it.
+const _pausedPlaySize = 72.0;
+
 class _PlayPause extends StatelessWidget {
   const _PlayPause({required this.session, required this.size});
   final PlayerSession session;
@@ -694,22 +712,32 @@ class _PlayPause extends StatelessWidget {
     label: session.playing ? 'Pause' : 'Play',
     onTap: session.togglePlay,
     size: size,
+    opacity: session.playing ? 0.5 : 0.8,
   );
 }
 
 class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({required this.icon, required this.label, required this.onTap, this.size = 44});
+  const _RoundIcon({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.size = 44,
+    this.opacity = 0.5,
+  });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final double size;
+
+  /// Opacity of the black disc behind the icon.
+  final double opacity;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     label: label,
     child: Material(
-      color: Colors.black.withValues(alpha: 0.5),
+      color: Colors.black.withValues(alpha: opacity),
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
@@ -1121,16 +1149,14 @@ class _SheetFrame extends StatelessWidget {
   );
 }
 
-/// Hides YouTube's own chrome (title bar, "More videos", logo bar, end screen) that
-/// the embedded player draws whenever it isn't playing: our title, channel and
-/// up-next list are already on the page (Quoc, 2026-12-18). Before the first play and
-/// at the end the video's thumbnail covers the player; while paused, black bands
-/// cover the top and bottom strips where YouTube draws, so the paused frame stays
-/// visible for context (e.g. during a word lookup). The bands also stay for a few
-/// seconds after every start, resume and seek, and the top band for the first ~11 s
-/// of the first play. Taps never reach YouTube (ytLockInput), so it has no reason to
-/// show its chrome while playing. A WebKit iPhone test guards this before every
-/// deploy (deploy/web-preview/e2e).
+/// Hides YouTube's own UI (title bar with avatar, "More videos" row, logo, cued and
+/// end screens) that the embedded player draws even with controls off: our title,
+/// channel and up-next list are already on the page (Quoc, 2026-12-18). Which parts
+/// are covered in which state is decided by [chromeMaskFor] (unit-tested); band
+/// sizes come from [ChromeBands]. Bands appear at once (a fade-in would let
+/// YouTube's UI show through) and have a short soft edge on the picture side. The
+/// mask never takes input (IgnorePointer). A WebKit iPhone test guards this before
+/// every deploy (deploy/web-preview/e2e).
 class _YoutubeChromeMask extends StatelessWidget {
   const _YoutubeChromeMask({required this.session});
   final PlayerSession session;
@@ -1138,41 +1164,133 @@ class _YoutubeChromeMask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session;
-    final state = s.playerState;
-    // YouTube also flashes its title bar and logo while buffering after a seek.
-    final clean = state == PlayerState.playing && !s.recentlySeeked;
-    if (clean && !s.firstStartTop) return const SizedBox.shrink();
-    final thumb = s.detail?.card.thumbnailUrl ?? '';
-    if (!s.started || state == PlayerState.ended) {
+    final mask = chromeMaskFor(
+      state: s.playerState,
+      started: s.started,
+      recentlySeeked: s.recentlySeeked,
+      firstStartTop: s.firstStartTop,
+      ad: s.adShowing,
+    );
+    if (mask.isNone) return const SizedBox.shrink();
+    if (mask.thumbnail) {
       return IgnorePointer(
         child: ColoredBox(
           color: Colors.black,
-          child: ThumbImage(videoId: s.videoId, url: thumb),
+          child: ThumbImage(videoId: s.videoId, url: s.detail?.card.thumbnailUrl ?? ''),
         ),
       );
     }
     return IgnorePointer(
       child: LayoutBuilder(
-        builder: (context, c) => Stack(
-          children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: c.maxHeight * 0.24,
-              child: const ColoredBox(color: Colors.black),
-            ),
-            if (!clean)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: c.maxHeight * 0.28,
-                child: const ColoredBox(color: Colors.black),
-              ),
-          ],
+        builder: (context, c) {
+          final h = c.maxHeight;
+          return Stack(
+            children: [
+              // Paused: the frame stays visible for context, dimmed under our play button.
+              if (mask.dim) Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.45))),
+              if (mask.top)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: ChromeBands.top(h) + ChromeBands.fade,
+                  child: _Band(solid: ChromeBands.top(h), fromTop: true),
+                ),
+              if (mask.bottom)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: ChromeBands.bottom(h) + ChromeBands.fade,
+                  child: _Band(solid: ChromeBands.bottom(h), fromTop: false),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A black band, opaque for [solid] logical pixels from the box edge, then fading
+/// to nothing over [ChromeBands.fade] towards the middle of the picture.
+class _Band extends StatelessWidget {
+  const _Band({required this.solid, required this.fromTop});
+  final double solid;
+  final bool fromTop;
+
+  @override
+  Widget build(BuildContext context) {
+    final stop = solid / (solid + ChromeBands.fade);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+          end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: [Colors.black, Colors.black, Colors.black.withValues(alpha: 0)],
+          stops: [0, stop, 1],
         ),
       ),
     );
   }
+}
+
+/// Greys out and disables controls that would act on the ad's timeline.
+class _AdDisabled extends StatelessWidget {
+  const _AdDisabled({required this.ad, required this.child});
+  final bool ad;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: ad,
+    child: Opacity(opacity: ad ? 0.35 : 1, child: child),
+  );
+}
+
+/// What the player shows over an ad: only a back button (fullscreen; in portrait
+/// the screen's own back button stays) and a small "Ad" label at the top centre,
+/// away from YouTube's Skip button (bottom right) and its advertiser links. Nothing
+/// else catches taps, so YouTube's ad UI works.
+class _AdOverlay extends StatelessWidget {
+  const _AdOverlay({required this.showBack, required this.onBack});
+  final bool showBack;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      if (showBack)
+        Positioned(
+          left: 16,
+          top: 12,
+          child: PointerInterceptor(
+            child: _RoundIcon(icon: Icons.arrow_back_ios_new_rounded, label: 'Back', onTap: onBack, size: 40),
+          ),
+        ),
+      Positioned(
+        top: 10,
+        left: 0,
+        right: 0,
+        child: IgnorePointer(
+          child: Center(
+            child: Semantics(
+              label: 'Ad playing. Your video continues after it.',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'Ad',
+                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }

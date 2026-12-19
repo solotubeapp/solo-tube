@@ -59,6 +59,35 @@ void main() {
       expect(r.onPosition(cues(), 5.95, playing: true).pauses, isTrue);
     });
 
+    test('loop and auto-pause together: loop jumps back without pausing', () {
+      final r = SentenceRules()
+        ..loop = true
+        ..autoPause = true;
+      r.onPosition(cues(), 3.5, playing: true); // inside cue 2 (3.0-6.0)
+      for (final t in [5.90, 5.93, 5.94]) {
+        expect(r.onPosition(cues(), t, playing: true).pauses, isFalse, reason: 't=$t');
+      }
+      final a = r.onPosition(cues(), 5.96, playing: true);
+      expect(a.pauses, isFalse);
+      expect(a.seeks, isTrue);
+      expect(a.to, 3.0);
+      // A long cue gap that skips past the end: still a jump back, no pause.
+      r.resetAfterSeek();
+      r.onPosition(cues(), 3.5, playing: true);
+      final b = r.onPosition(cues(), 7.2, playing: true);
+      expect(b.pauses, isFalse);
+      expect(b.to, 3.0);
+    });
+
+    test('auto-pause alone still pauses after loop is turned off', () {
+      final r = SentenceRules()
+        ..loop = true
+        ..autoPause = true;
+      r.onPosition(cues(), 1.5, playing: true);
+      r.loop = false;
+      expect(r.onPosition(cues(), 2.95, playing: true).pauses, isTrue);
+    });
+
     test('paused player is left alone', () {
       final r = SentenceRules()
         ..autoPause = true

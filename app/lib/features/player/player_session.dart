@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -8,6 +9,7 @@ import '../../core/platform/browser_fullscreen.dart';
 import '../../core/platform/yt_direct.dart';
 import '../../data/repository.dart';
 import '../../models/models.dart';
+import 'ad_detector.dart';
 
 /// Index of the cue playing at [t] (binary search), or -1 before the first cue.
 /// Between two cues the previous one stays current so the subtitle band does not
@@ -29,6 +31,10 @@ int cueIndexAt(List<Cue> cues, double t) {
 /// Learning-mode playback rules on top of the YouTube player: loop one sentence,
 /// pause after each sentence, previous/next sentence, resume after a word lookup.
 /// Pure logic, unit-tested without a player.
+///
+/// With both on, Loop wins: the sentence jumps back with a seek and never pauses,
+/// because a paused YouTube player shows its own UI, which the player then has to
+/// mask for the whole pause.
 class SentenceRules {
   bool loop = false;
   bool autoPause = false;
@@ -50,13 +56,13 @@ class SentenceRules {
         return RuleAction.seek(looping.start);
       }
     }
-    // Auto-pause: once per sentence, at its end.
-    if (autoPause && t >= cue.end - 0.08 && _pausedAt != i) {
+    // Auto-pause: once per sentence, at its end (Loop, when on, has jumped back).
+    if (autoPause && !loop && t >= cue.end - 0.08 && _pausedAt != i) {
       _pausedAt = i;
       _lastIndex = i;
       return const RuleAction.pause();
     }
-    if (autoPause && i > _lastIndex && _lastIndex >= 0 && _pausedAt != _lastIndex) {
+    if (autoPause && !loop && i > _lastIndex && _lastIndex >= 0 && _pausedAt != _lastIndex) {
       // Skipped past the end between two ticks (long cue gap): pause at the boundary.
       _pausedAt = _lastIndex;
       final prev = _lastIndex;
@@ -123,8 +129,13 @@ class PlayerSession extends ChangeNotifier {
     // Progress is saved every 30 s while playing, on pause and on close: at scale a
     // timer that also fires while paused would be pure database write load.
     _saveTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (playing) saveProgress();
+      if (playing && !ads.suspect) saveProgress();
     });
+    // Reads the player a few times a second for the ad detector. On the web the
+    // read is a direct, synchronous call into the player's frame; natively it is one
+    // script in the webview.
+    _clock.start();
+    _adTimer = Timer.periodic(Duration(milliseconds: kIsWeb ? 250 : 500), (_) => _probeAd());
     _load();
   }
 
@@ -135,6 +146,12 @@ class PlayerSession extends ChangeNotifier {
   late final YoutubePlayerController controller;
 
   final rules = SentenceRules();
+
+  /// Tells when YouTube plays an ad in place of [videoId] (see [adShowing]).
+  late final AdDetector ads = AdDetector(videoId: videoId);
+  final _clock = Stopwatch();
+  Timer? _adTimer;
+  bool _probing = false;
   StreamSubscription<YoutubeVideoState>? _sub;
   StreamSubscription<YoutubePlayerValue>? _valueSub;
   Timer? _saveTimer;
@@ -184,7 +201,11 @@ class PlayerSession extends ChangeNotifier {
       if (_disposed) return;
       detail = results[0] as VideoDetail;
       cues = results[1] as List<Cue>;
-      if (duration == 0) duration = detail!.card.durationSec.toDouble();
+      // The catalog's duration is our video's; one read from the player may have
+      // been an ad's.
+      final catalogDuration = detail!.card.durationSec.toDouble();
+      if (catalogDuration > 0) duration = catalogDuration;
+      ads.expectedDuration = catalogDuration;
       // Resume where the user left off (a couple of seconds early, for context).
       if (_resumeAt == 0 && detail!.card.positionSec > 5 && !detail!.card.completed) {
         _resumeAt = (detail!.card.positionSec - 2).clamp(0, double.infinity).toDouble();
@@ -218,18 +239,30 @@ class PlayerSession extends ChangeNotifier {
   void _onValue(YoutubePlayerValue v) {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
+      _probeAd(); // an ad starts and ends with a state change: read the player now
       // YouTube shows its title bar for a few seconds whenever playback starts or
       // resumes; on the very first start some videos also show a "paid promotion"
       // label in the top-left for up to ~10 s. Mask both (see recentlySeeked).
-      if (nowPlaying) _markSeek(firstStart: !started);
+      // An ad's start is not ours: that is marked when the ad ends (_onAdChanged).
+      if (nowPlaying && !ads.suspect) {
+        _markSeek(firstStart: !started);
+        started = true;
+      }
       playerState = v.playerState;
-      if (nowPlaying) started = true;
-      if (kIsWeb) ytLockInput(videoId);
+      if (kIsWeb && !adShowing) ytLockInput(videoId);
       notifyListeners();
     }
     if (v.error != YoutubeError.none && v.error != playerError) {
       playerError = v.error;
       notifyListeners();
+    }
+    if (ads.suspect) {
+      // An ad's play/pause/end is not our video's: no progress, speed or events.
+      if (nowPlaying != playing) {
+        playing = nowPlaying;
+        notifyListeners();
+      }
+      return;
     }
     if (v.playerState == PlayerState.ended && !ended) {
       ended = true;
@@ -239,16 +272,19 @@ class PlayerSession extends ChangeNotifier {
     if (nowPlaying != playing) {
       playing = nowPlaying;
       if (!playing) unawaited(saveProgress());
-      if (playing) {
-        ended = false;
-        _hideYoutubeCaptions();
-        if (_rate != 1.0) controller.setPlaybackRate(_rate);
-        if (!_startLogged) {
-          _startLogged = true;
-          events.log('video_start', videoId: videoId, positionSec: position);
-        }
-      }
+      if (playing) _ourPlaybackStarted();
       notifyListeners();
+    }
+  }
+
+  /// Our video (not an ad) starts or resumes playing.
+  void _ourPlaybackStarted() {
+    ended = false;
+    _hideYoutubeCaptions();
+    if (_rate != 1.0) controller.setPlaybackRate(_rate);
+    if (!_startLogged) {
+      _startLogged = true;
+      events.log('video_start', videoId: videoId, positionSec: position);
     }
   }
 
@@ -280,16 +316,21 @@ class PlayerSession extends ChangeNotifier {
 
   void _onVideoState(YoutubeVideoState s) {
     final t = s.position.inMilliseconds / 1000;
+    if (ads.suspect) {
+      // The clock may be the ad's: subtitles, progress and the sentence rules wait.
+      _lastTick = -1;
+      return;
+    }
     if (playing && _lastTick >= 0) {
       final dt = t - _lastTick;
       if (dt > 0 && dt < 2) _watched += dt; // ignore seeks
     }
     _lastTick = t;
     position = t;
-    if (duration == 0 && !_durationAsked) {
+    if (duration == 0 && !_durationAsked && !ads.suspect) {
       _durationAsked = true;
       controller.duration.then((d) {
-        if (d > 0) {
+        if (d > 0 && !ads.suspect) {
           duration = d;
         } else {
           _durationAsked = false; // not known yet; ask again on a later tick
@@ -328,6 +369,7 @@ class PlayerSession extends ChangeNotifier {
   }
 
   Future<void> seekTo(double t) async {
+    if (adShowing) return; // the player's timeline is the ad's
     final to = t.clamp(0, duration > 0 ? duration - 0.5 : t).toDouble();
     rules.resetAfterSeek();
     position = to;
@@ -343,6 +385,7 @@ class PlayerSession extends ChangeNotifier {
   /// (see ytDirectCall), so the player is called directly there.
   Future<void> _seek(double t) async {
     _markSeek();
+    ads.noteSeek(_clock.elapsed);
     if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
     await controller.seekTo(seconds: t, allowSeekAhead: true);
   }
@@ -366,6 +409,83 @@ class PlayerSession extends ChangeNotifier {
       _firstStartTimer = Timer(const Duration(seconds: 11), () => notifyListeners());
     }
     notifyListeners();
+  }
+
+  // Ads ---------------------------------------------------------------------
+
+  /// Whether YouTube is playing an ad in place of our video. While it is, the
+  /// player's input lock is lifted so the ad's Skip button can be tapped, the
+  /// screen hides the mask, subtitles and controls (a back button and a small "Ad"
+  /// label stay), and the session neither logs progress nor applies speed,
+  /// auto-pause or loop. Everything comes back when the ad is over.
+  bool get adShowing => ads.showing;
+
+  /// Reads the player for the ad detector. Never throws.
+  Future<void> _probeAd() async {
+    if (_disposed || _probing) return;
+    final at = _clock.elapsed;
+    AdSample? sample;
+    if (kIsWeb) {
+      final r = ytDirectRead(videoId);
+      if (r != null) {
+        sample = AdSample(
+          at: at,
+          state: PlayerState.fromCode(r.state),
+          time: r.time,
+          duration: r.duration,
+          videoId: r.videoId,
+        );
+      }
+    } else {
+      _probing = true;
+      try {
+        final result = await controller.webViewController
+            .runJavaScriptReturningResult(_nativeProbe)
+            .timeout(const Duration(seconds: 2));
+        sample = parseNativeAdProbe(at, result);
+      } catch (_) {
+        // The page or the player isn't ready yet.
+      } finally {
+        _probing = false;
+      }
+    }
+    if (sample == null || _disposed) return;
+    if (ads.add(sample)) _onAdChanged();
+  }
+
+  /// One script for the native webview: the same four readings as ytDirectRead.
+  static const _nativeProbe =
+      '(function(){try{var d=player.getVideoData()||{};return JSON.stringify({s:player.getPlayerState(),'
+      "t:player.getCurrentTime(),d:player.getDuration(),v:d.video_id||''});}catch(e){return '';}})()";
+
+  void _onAdChanged() {
+    final ad = adShowing;
+    _setInputLocked(!ad);
+    if (!ad) {
+      // Our video is back: YouTube shows its title bar for it (mask it like a
+      // start), our clock restarts, and the user's speed applies again.
+      _lastTick = -1;
+      rules.resetAfterSeek();
+      _markSeek(firstStart: playing && !started);
+      if (playing) {
+        started = true;
+        _ourPlaybackStarted();
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Lets taps reach the YouTube player (ads only) or keeps them out.
+  void _setInputLocked(bool locked) {
+    if (kIsWeb) {
+      ytSetInputLocked(videoId, locked);
+    } else {
+      // The plugin's page sets pointer-events on <html> from PlayerParams; the
+      // player's iframe inherits it.
+      controller.webViewController
+          .runJavaScript("document.documentElement.style.pointerEvents='${locked ? 'none' : 'auto'}';")
+          .catchError((Object _) {});
+    }
   }
 
   /// Web only: the iframe player has no fullscreen of its own there, so the player
@@ -396,6 +516,7 @@ class PlayerSession extends ChangeNotifier {
   }
 
   Future<void> previousSentence() async {
+    if (adShowing) return;
     if (cues.isEmpty) return seekBy(-5);
     // Restart the current sentence if we are more than 1.5 s into it.
     final i = index < 0 ? 0 : index;
@@ -405,6 +526,7 @@ class PlayerSession extends ChangeNotifier {
   }
 
   Future<void> nextSentence() async {
+    if (adShowing) return;
     if (cues.isEmpty) return seekBy(5);
     final i = index + 1;
     if (i >= cues.length) return;
@@ -413,6 +535,7 @@ class PlayerSession extends ChangeNotifier {
   }
 
   Future<void> replaySentence(int i) async {
+    if (adShowing) return;
     if (i < 0 || i >= cues.length) return;
     await seekTo(cues[i].start);
     await controller.playVideo();
@@ -421,6 +544,7 @@ class PlayerSession extends ChangeNotifier {
   Future<void> setRate(double r) async {
     _rate = r;
     notifyListeners();
+    if (adShowing) return; // applied when the ad is over
     await controller.setPlaybackRate(r);
   }
 
@@ -451,6 +575,7 @@ class PlayerSession extends ChangeNotifier {
   }
 
   Future<void> saveProgress() async {
+    if (ads.suspect) return; // the position may be the ad's
     if (position < 3 || (position - _savedAt).abs() < 1) return;
     final dur = duration > 0 ? duration.round() : (detail?.card.durationSec ?? 0);
     final delta = (_watched - _watchedSent).clamp(0.0, 600.0).toDouble();
@@ -463,7 +588,6 @@ class PlayerSession extends ChangeNotifier {
   }
 
   @override
-  @override
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
   }
@@ -471,6 +595,7 @@ class PlayerSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _adTimer?.cancel();
     _seekMaskTimer?.cancel();
     _firstStartTimer?.cancel();
     if (pseudoFullscreen) exitBrowserFullscreen();
@@ -481,5 +606,25 @@ class PlayerSession extends ChangeNotifier {
     unawaited(controller.close());
     positionListenable.dispose();
     super.dispose();
+  }
+}
+
+/// Parses the native probe's result (see PlayerSession._nativeProbe): a JSON
+/// string, which Android's webview returns quoted once more. Null if unreadable.
+AdSample? parseNativeAdProbe(Duration at, Object? result) {
+  try {
+    Object? v = result;
+    if (v is String && v.startsWith('"')) v = jsonDecode(v);
+    if (v is! String || v.isEmpty) return null;
+    final m = jsonDecode(v) as Map<String, dynamic>;
+    return AdSample(
+      at: at,
+      state: PlayerState.fromCode((m['s'] as num?)?.toInt() ?? -2),
+      time: (m['t'] as num?)?.toDouble() ?? 0,
+      duration: (m['d'] as num?)?.toDouble() ?? 0,
+      videoId: m['v'] as String? ?? '',
+    );
+  } catch (_) {
+    return null;
   }
 }
