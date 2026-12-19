@@ -88,7 +88,7 @@ class ProfileScreen extends ConsumerWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${info.cefr} ${info.title} · ${premium ? 'Premium' : 'Free plan'}',
-                          maxLines: 1,
+                          maxLines: 2, // a 320 pt phone wraps it beside Sign in (review #25)
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 14, color: p.muted),
                         ),
@@ -288,11 +288,11 @@ class ProfileStats extends ConsumerWidget {
                     child: Text(value, maxLines: 1, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: p.muted),
+                  // Shrinks rather than cutting "Words saved" on a 320 pt phone (#25).
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(label, maxLines: 1, style: TextStyle(fontSize: 12, color: p.muted)),
                   ),
                 ],
               ),

@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/core/device_identity.dart';
 import 'package:solo_tube/core/entitlements.dart';
+import 'package:solo_tube/core/onboarding_gate.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/premium/billing.dart';
@@ -443,6 +445,109 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(tester.getRect(find.byKey(const ValueKey('premium-cta'))).bottom, lessThanOrEqualTo(844));
+    });
+
+    testWidgets('scrolling never passes the page under the close button (review #27)', (tester) async {
+      await pumpApp(tester, location: '/premium', now: now);
+      tester.view.physicalSize = const Size(320 * 3, 568 * 3);
+      await tester.pumpAndSettle();
+      final close = tester.getRect(find.byKey(const ValueKey('premium-close')));
+      await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -150));
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byType(SingleChildScrollView).first);
+      expect(viewport.top, greaterThanOrEqualTo(close.bottom), reason: 'the scrolling page is clipped below the close bar');
+    });
+
+    group('guests sign in before buying (review #30)', () {
+      const account = AuthState(AuthKind.account, uid: 'u-42', email: 'lan@example.com');
+
+      testWidgets('Google in the sheet, then the purchase goes on', (tester) async {
+        final billing = FakeBilling()..onBuy = (p) => [purchased('tok-g')];
+        final auth = FakeAuth()
+          ..offersGoogle = true
+          ..googleAccount = account;
+        await pumpApp(tester, location: '/premium', now: now, repo: StoreRepo(), auth: auth, overrides: [billingProvider.overrideWithValue(billing)]);
+        await tester.tap(find.byKey(const ValueKey('premium-cta')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sign in to start Premium'), findsOneWidget);
+        expect(billing.bought, isEmpty, reason: 'no store sheet for a guest');
+
+        await tester.tap(find.text('Continue with Google'));
+        await tester.pumpAndSettle();
+        expect(billing.bought.single.$1, PremiumProducts.twelveMonths);
+        expect(find.text('Welcome to Premium'), findsOneWidget);
+      });
+
+      testWidgets('Not now: nothing is bought', (tester) async {
+        final billing = FakeBilling();
+        await pumpApp(tester, location: '/premium', now: now, repo: StoreRepo(), auth: FakeAuth()..offersGoogle = true, overrides: [billingProvider.overrideWithValue(billing)]);
+        await tester.tap(find.byKey(const ValueKey('premium-cta')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(billing.bought, isEmpty);
+        expect(find.byKey(const ValueKey('premium-cta')), findsOneWidget, reason: 'still on the paywall');
+      });
+
+      testWidgets('email: off to sign in, and back to this plan afterwards', (tester) async {
+        final billing = FakeBilling();
+        final h = await pumpApp(
+          tester,
+          location: '/premium?feature=AI%20explain',
+          now: now,
+          repo: StoreRepo(),
+          auth: FakeAuth()..offersEmail = true,
+          overrides: [billingProvider.overrideWithValue(billing)],
+        );
+        await tester.tap(find.text('6 months'));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('premium-cta')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continue with email'));
+        await tester.pumpAndSettle();
+        expect(find.text('route:signin'), findsOneWidget);
+        expect(billing.bought, isEmpty);
+        final back = Uri.parse(h.container.read(onboardingGateProvider).takePending());
+        expect(back.path, '/premium');
+        expect(back.queryParameters, {'feature': 'AI explain', 'buy': PremiumProducts.sixMonths});
+      });
+
+      testWidgets('back from sign-in with ?buy=: the chosen plan’s purchase starts once', (tester) async {
+        final billing = FakeBilling()..onBuy = (p) => [purchased('tok-r')];
+        await pumpApp(
+          tester,
+          location: '/premium?buy=${PremiumProducts.sixMonths}',
+          now: now,
+          repo: StoreRepo(),
+          auth: FakeAuth(state: account)..offersEmail = true,
+          overrides: [billingProvider.overrideWithValue(billing)],
+        );
+        await tester.pumpAndSettle();
+        expect(billing.bought.map((b) => b.$1), [PremiumProducts.sixMonths]);
+      });
+
+      testWidgets('?buy= for a guest does nothing by itself', (tester) async {
+        final billing = FakeBilling();
+        await pumpApp(
+          tester,
+          location: '/premium?buy=${PremiumProducts.sixMonths}',
+          now: now,
+          repo: StoreRepo(),
+          auth: FakeAuth()..offersEmail = true,
+          overrides: [billingProvider.overrideWithValue(billing)],
+        );
+        await tester.pumpAndSettle();
+        expect(billing.bought, isEmpty);
+      });
+
+      testWidgets('signed in: straight to the store', (tester) async {
+        final billing = FakeBilling()..onBuy = (p) => [purchased('tok-s')];
+        await pumpApp(tester, location: '/premium', now: now, repo: StoreRepo(), auth: FakeAuth(state: account)..offersGoogle = true, overrides: [billingProvider.overrideWithValue(billing)]);
+        await tester.tap(find.byKey(const ValueKey('premium-cta')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sign in to start Premium'), findsNothing);
+        expect(billing.bought, hasLength(1));
+      });
     });
 
     testWidgets('store purchase from the screen turns Premium on', (tester) async {

@@ -95,13 +95,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => NotifPermissionScreen(channelTitle: s.uri.queryParameters['channel']),
       ),
       GoRoute(path: '/following', builder: (_, _) => const FollowingScreen()),
-      // Premium, devices, detailed stats (wave 3). ?feature= says which limit opened it.
+      // Premium, devices, detailed stats (wave 3). ?feature= says which limit opened it;
+      // ?buy= continues a purchase that waited for sign-in (review #30).
       GoRoute(
         path: '/premium',
         pageBuilder: (_, s) => MaterialPage(
           key: s.pageKey,
           fullscreenDialog: true,
-          child: PremiumScreen(feature: s.uri.queryParameters['feature'] ?? ''),
+          child: PremiumScreen(feature: s.uri.queryParameters['feature'] ?? '', resumeBuy: s.uri.queryParameters['buy']),
         ),
       ),
       GoRoute(path: '/settings/devices', builder: (_, _) => const DevicesScreen()),

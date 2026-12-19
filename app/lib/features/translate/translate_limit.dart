@@ -31,6 +31,17 @@ class TranslationQuotaNotifier extends Notifier<TranslationQuota?> {
 
 final translationQuotaProvider = NotifierProvider<TranslationQuotaNotifier, TranslationQuota?>(TranslationQuotaNotifier.new);
 
+/// How many Free translations are left today, counting the referral bonus (null:
+/// unknown or unlimited).
+int? translationsLeft(TranslationQuota? q) {
+  if (q == null || q.premium || q.limit <= 0) return null;
+  return (q.limit - q.used).clamp(0, q.limit) + (q.bonus > 0 ? q.bonus : 0);
+}
+
+/// From the 17th translation of the day on, the word sheet says how many are left
+/// (review #26: the wall came without warning).
+const translationsWarnBelow = 3;
+
 /// A tapped word's translation: counts toward the Free daily translations. Throws
 /// [TranslateLimitException] when they are used up.
 final translateProvider = FutureProvider.autoDispose.family<DictEntry, (String, String)>((ref, key) async {

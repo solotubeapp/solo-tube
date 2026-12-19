@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/entitlements.dart' show showPremium;
 import '../../core/events.dart';
 import '../../core/providers.dart';
 import '../../data/channel_vocab.dart' show displayLemma;
@@ -208,6 +209,10 @@ class _WordSheetState extends ConsumerState<WordSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(e),
+        if (translationsLeft(ref.watch(translationQuotaProvider)) case final left? when left > 0 && left <= translationsWarnBelow) ...[
+          const SizedBox(height: 8),
+          _TranslationsLeft(left: left),
+        ],
         if (e.tip.isNotEmpty) ...[const SizedBox(height: 8), PronunciationTip(e.tip)],
         const SizedBox(height: 12),
         Row(
@@ -546,4 +551,44 @@ TextRange? tappedWordRange(String sentence, String word, int? wordIndex) {
     if (r != null) return r;
   }
   return null;
+}
+
+/// "3 free translations left today" (review #26); opens Premium.
+class _TranslationsLeft extends StatelessWidget {
+  const _TranslationsLeft({required this.left});
+  final int left;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        button: true,
+        child: Material(
+          color: p.raised,
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            key: const ValueKey('translations-left'),
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => showPremium(context, feature: 'Unlimited translations'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.translate_rounded, size: 14, color: p.text2),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$left free translation${left == 1 ? '' : 's'} left today',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

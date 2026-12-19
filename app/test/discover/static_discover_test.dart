@@ -57,10 +57,14 @@ final subs = {
 /// Serves the fixture snapshot instead of the network.
 class _Snapshot implements HttpClientAdapter {
   final paths = <String>[];
+
+  /// Subtitle requests fail as with no connection.
+  bool offline = false;
   @override
   Future<ResponseBody> fetch(RequestOptions o, Stream<Uint8List>? body, Future<void>? cancel) async {
     final path = o.uri.path;
     paths.add(path);
+    if (offline && path.contains('/subs/')) throw DioException.connectionError(requestOptions: o, reason: 'offline');
     Object? data;
     if (path.endsWith('/catalog.json')) data = catalog;
     final m = RegExp(r'/subs/(\w+)\.\w+\.json$').firstMatch(path);
@@ -79,9 +83,9 @@ class _Snapshot implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-Future<StaticRepository> repo([Map<String, Object> prefs = const {}]) async {
+Future<StaticRepository> repo([Map<String, Object> prefs = const {}, HttpClientAdapter? snapshot]) async {
   final local = await memoryStore({'level': 5.0, ...prefs});
-  return StaticRepository(local, dio: Dio()..httpClientAdapter = _Snapshot(), base: 'http://snapshot', now: () => DateTime.utc(2026, 12, 18, 12));
+  return StaticRepository(local, dio: Dio()..httpClientAdapter = snapshot ?? _Snapshot(), base: 'http://snapshot', now: () => DateTime.utc(2026, 12, 18, 12));
 }
 
 void main() {
@@ -99,6 +103,21 @@ void main() {
       expect(res.videos.single.id, 'city0000003');
       expect(res.spokenMatches, {'city0000003'});
       expect((await r.search('hanoi')).spokenMatches, isEmpty, reason: 'title and description matches are not marked');
+    });
+
+    test('offline: one failed subtitle request, not one per video, and a later search tries again (review #40)', () async {
+      final snap = _Snapshot()..offline = true;
+      final r = await repo(const {}, snap);
+      expect((await r.search('hanoi')).videos, hasLength(2), reason: 'titles still match');
+      expect((await r.search('shinkansen')).videos, isEmpty);
+      expect(snap.paths.where((p) => p.contains('/subs/')).length, lessThanOrEqualTo(8), reason: 'stops after the first batch of four, per search');
+      snap.offline = false;
+      snap.paths.clear();
+      expect((await r.search('shinkansen')).videos.single.id, 'city0000003', reason: 'back online, subtitles load');
+      expect(snap.paths.where((p) => p.contains('/subs/')), hasLength(6));
+      snap.paths.clear();
+      await r.search('shinkansen');
+      expect(snap.paths.where((p) => p.contains('/subs/')), isEmpty, reason: 'loaded once');
     });
 
     test('all words first, then any word', () async {

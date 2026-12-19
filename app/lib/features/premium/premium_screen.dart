@@ -13,6 +13,7 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/sheets.dart';
+import '../auth/guest_prompt.dart' show showSignInSheet;
 import 'billing.dart';
 import 'premium_format.dart';
 import 'purchase_controller.dart';
@@ -42,17 +43,31 @@ int? benefitFor(String feature) {
 /// preview there is no store: the plans are shown and buying is explained to happen
 /// in the iOS / Android app.
 class PremiumScreen extends ConsumerStatefulWidget {
-  const PremiumScreen({super.key, this.feature = ''});
+  const PremiumScreen({super.key, this.feature = '', this.resumeBuy});
 
   /// What the learner tried to use when this opened (highlighted in the list).
   final String feature;
+
+  /// A plan (product id) the learner chose before signing in with email: once the
+  /// store is ready and they are signed in, its purchase starts (review #30).
+  final String? resumeBuy;
 
   @override
   ConsumerState<PremiumScreen> createState() => _PremiumScreenState();
 }
 
 class _PremiumScreenState extends ConsumerState<PremiumScreen> {
-  String _selected = PremiumProducts.twelveMonths;
+  late String _selected = PremiumProducts.all.contains(widget.resumeBuy) ? widget.resumeBuy! : PremiumProducts.twelveMonths;
+  late bool _resumePending = PremiumProducts.all.contains(widget.resumeBuy);
+
+  /// Starts the purchase the learner chose before signing in, once.
+  void _maybeResume(PurchaseState st) {
+    if (!_resumePending || !st.storeReady || st.busy) return;
+    _resumePending = false;
+    if (!ref.read(authServiceProvider).current.signedIn || ref.read(entitlementProvider).isPremium) return;
+    final plan = st.plans.where((p) => p.productId == _selected).firstOrNull;
+    if (plan != null) ref.read(purchaseControllerProvider.notifier).buy(plan);
+  }
 
   @override
   void initState() {
@@ -79,6 +94,12 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     ref.listen(purchaseControllerProvider.select((s) => s.message), (_, m) {
       if (m != null && m.isNotEmpty) HapticFeedback.mediumImpact();
     });
+    if (_resumePending) {
+      ref.listen(purchaseControllerProvider, (_, st) => _maybeResume(st));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeResume(ref.read(purchaseControllerProvider));
+      });
+    }
     final Widget body;
     if (ent.isPremium) {
       body = _PremiumActive(ent: ent, justBought: purchase.phase == PurchasePhase.success);
@@ -86,20 +107,28 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
       body = _Paywall(feature: widget.feature, selected: _selected, onSelect: (id) => setState(() => _selected = id), ent: ent);
     }
     return Scaffold(
+      // The close button has its own bar: the page scrolls below it, never under it
+      // (review #27).
       body: SafeArea(
-        child: Stack(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Positioned.fill(child: body),
-            Positioned(
-              right: 8,
-              top: 4,
-              child: IconButton(
-                key: const ValueKey('premium-close'),
-                onPressed: _close,
-                icon: Icon(Icons.close_rounded, size: 24, color: context.pal.muted),
-                tooltip: 'Close',
+            SizedBox(
+              height: 52,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 4),
+                  child: IconButton(
+                    key: const ValueKey('premium-close'),
+                    onPressed: _close,
+                    icon: Icon(Icons.close_rounded, size: 24, color: context.pal.muted),
+                    tooltip: 'Close',
+                  ),
+                ),
               ),
             ),
+            Expanded(child: body),
           ],
         ),
       ),
@@ -208,15 +237,15 @@ class _Paywall extends ConsumerWidget {
       onCta = ctrl.loadPlans;
     } else {
       cta = trial ? 'Start 7-day free trial' : 'Continue';
-      onCta = st.storeReady ? () => ctrl.buy(plan) : null;
+      onCta = st.storeReady ? () => startPremiumPurchase(context, ref, plan, feature: feature) : null;
     }
     final busy = st.loading || st.busy;
 
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 44, 24, 16),
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight - 60),
+          constraints: BoxConstraints(minHeight: box.maxHeight - 16),
           child: IntrinsicHeight(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -439,6 +468,31 @@ class _Link extends StatelessWidget {
   );
 }
 
+/// Buys [plan]. A guest signs in first (review #30): a subscription bought on an
+/// anonymous account would only come back through Restore after a reinstall. Apple
+/// and Google sign in inside the sheet and the purchase goes on at once; the email
+/// flow leaves for the sign-in screen and comes back here with the plan, which then
+/// starts ([PremiumScreen.resumeBuy]). Without any sign-in method (a development
+/// build) the guest buys as before.
+Future<void> startPremiumPurchase(BuildContext context, WidgetRef ref, StorePlan plan, {String feature = ''}) async {
+  final auth = ref.read(authServiceProvider);
+  final ctrl = ref.read(purchaseControllerProvider.notifier);
+  if (!auth.current.signedIn && (auth.supportsApple || auth.supportsGoogle || auth.supportsEmail)) {
+    final back = Uri(path: '/premium', queryParameters: {if (feature.isNotEmpty) 'feature': feature, 'buy': plan.productId}).toString();
+    final signedIn = await showSignInSheet(
+      context,
+      ref,
+      icon: Icons.workspace_premium_outlined,
+      title: 'Sign in to start Premium',
+      body: 'Premium belongs to your account: it works on your other devices and comes back if you reinstall. Sign in and your purchase continues right away.',
+      emailReturnTo: back,
+    );
+    if (!signedIn || !context.mounted) return;
+    ctrl.accountChanged(); // the purchase goes to the account just signed in to
+  }
+  await ctrl.buy(plan);
+}
+
 /// Where the learner manages (cancels, changes) their store subscription.
 Uri manageSubscriptionUrl(SubscriptionInfo? s) {
   if (s?.platform == 'google' || (s == null && !kIsWeb && defaultTargetPlatform == TargetPlatform.android)) {
@@ -513,7 +567,7 @@ class _PremiumActive extends ConsumerWidget {
     }
     if (sub?.sandbox ?? false) line += ' This is a store test purchase.';
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 44, 24, 24),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       children: [
         const PremiumBadgeRow(),
         const SizedBox(height: 16),

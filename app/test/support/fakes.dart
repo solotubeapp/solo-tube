@@ -34,14 +34,22 @@ class FakeAuth implements AuthService {
   Future<void> ensureGuest() async {}
   @override
   Future<String?> idToken({bool forceRefresh = false}) async => 'dev:${state.uid}';
+  /// Sign-in methods offered (none by default, like a build without Firebase).
+  bool offersApple = false, offersGoogle = false, offersEmail = false;
   @override
-  bool get supportsApple => false;
+  bool get supportsApple => offersApple;
   @override
-  bool get supportsGoogle => false;
+  bool get supportsGoogle => offersGoogle;
   @override
-  bool get supportsEmail => false;
+  bool get supportsEmail => offersEmail;
+
+  /// Google sign-in: signs in to this account (null: the learner cancels).
+  AuthState? googleAccount;
   @override
-  Future<void> signInWithGoogle() async {}
+  Future<void> signInWithGoogle() async {
+    final a = googleAccount;
+    if (a != null) switchTo(a);
+  }
   @override
   Future<void> signInWithApple() async {}
   @override

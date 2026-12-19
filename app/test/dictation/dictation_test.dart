@@ -221,6 +221,12 @@ void main() {
       await answer(tester, 'trains here leave on time to the secant');
       expect(find.byKey(const ValueKey('dictation-result')), findsOneWidget);
       expect(find.textContaining('7 of 8 words right.'), findsOneWidget);
+      // Review #28: what was typed and the sentence are two separate lines.
+      String plain(String key) => (tester.widget<RichText>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(RichText))).text).toPlainText();
+      expect(plain('dictation-wrote'), 'Trains here leave on time, to the secant');
+      expect(plain('dictation-sentence'), isNot(contains('secant')));
+      expect(plain('dictation-sentence'), endsWith('second.'));
+      expect(find.text('YOU WROTE'), findsOneWidget);
       expect(find.textContaining('“second” here means'), findsOneWidget);
       expect(find.text('Tàu ở đây chạy đúng giờ, đến từng giây.'), findsOneWidget);
       expect(find.text('Hide hint'), findsNothing, reason: 'hint goes away once checked');

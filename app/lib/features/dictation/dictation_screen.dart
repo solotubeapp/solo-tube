@@ -572,11 +572,14 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Wrong word red (struck through), the right word green, missing words green and
-/// underlined, as in the design.
+/// Wrong words red (struck through); the right words green, missing ones underlined.
 Color _red(BuildContext context) => context.pal.danger;
 Color _green(BuildContext context) => context.pal.accent;
 
+/// The checked answer as two lines (review #28: one interleaved line was hard to
+/// read): what the learner wrote, wrong and extra words struck through in red; then
+/// the sentence, the words they missed or got wrong in green (missing ones
+/// underlined). A perfect answer is just the sentence.
 class _ResultView extends StatelessWidget {
   const _ResultView({required this.result});
   final DictationResult result;
@@ -585,28 +588,40 @@ class _ResultView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final red = TextStyle(color: _red(context), decoration: TextDecoration.lineThrough, decorationColor: _red(context));
-    final green = TextStyle(color: _green(context));
-    final spans = <InlineSpan>[];
-    void add(String text, [TextStyle? style]) {
-      if (spans.isNotEmpty) spans.add(const TextSpan(text: ' '));
-      spans.add(TextSpan(text: text, style: style));
-    }
+    final green = TextStyle(color: _green(context), fontWeight: FontWeight.w700);
+    List<InlineSpan> join(Iterable<(String, TextStyle?)> words) => [
+      for (final (i, (text, style)) in words.indexed) ...[if (i > 0) const TextSpan(text: ' '), TextSpan(text: text, style: style)],
+    ];
 
-    for (final t in result.tokens) {
-      switch (t.mark) {
-        case WordMark.correct:
-          add(t.text);
-        case WordMark.typo:
-          add(t.text, green);
-        case WordMark.wrong:
-          add(t.typed, red);
-          add(t.text, green);
-        case WordMark.missing:
-          add(t.text, green.copyWith(decoration: TextDecoration.underline, decorationColor: _green(context), decorationStyle: TextDecorationStyle.dotted));
-        case WordMark.extra:
-          add(t.typed, red);
-      }
-    }
+    final wrote = join([
+      for (final t in result.tokens)
+        switch (t.mark) {
+          WordMark.correct => (t.text, null),
+          WordMark.typo => (t.typed.isEmpty ? t.text : t.typed, null),
+          WordMark.wrong || WordMark.extra => (t.typed, red),
+          WordMark.missing => ('…', TextStyle(color: p.muted)),
+        },
+    ]);
+    final sentence = join([
+      for (final t in result.tokens)
+        if (t.mark != WordMark.extra)
+          switch (t.mark) {
+            WordMark.correct => (t.text, null),
+            WordMark.missing => (
+              t.text,
+              green.copyWith(decoration: TextDecoration.underline, decorationColor: _green(context), decorationStyle: TextDecorationStyle.dotted),
+            ),
+            _ => (t.text, green),
+          },
+    ]);
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: p.muted),
+      ),
+    );
+    final style = TextStyle(fontSize: 17, height: 1.5, color: p.text);
     return Container(
       key: const ValueKey('dictation-result'),
       constraints: const BoxConstraints(minHeight: 92),
@@ -617,11 +632,17 @@ class _ResultView extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: p.border, width: 1.5),
       ),
-      child: Text.rich(
-        TextSpan(
-          style: TextStyle(fontSize: 17, height: 1.6, color: p.text),
-          children: spans,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!result.perfect) ...[
+            label('YOU WROTE'),
+            Text.rich(TextSpan(style: style, children: wrote), key: const ValueKey('dictation-wrote')),
+            const SizedBox(height: 12),
+            label('THE SENTENCE'),
+          ],
+          Text.rich(TextSpan(style: style, children: sentence), key: const ValueKey('dictation-sentence')),
+        ],
       ),
     );
   }

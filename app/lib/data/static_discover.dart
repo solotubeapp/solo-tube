@@ -18,19 +18,20 @@ mixin _StaticDiscover {
 
   static const _maxTranscripts = 300;
 
+  /// Offline: stops at the first failure and tries again on a later search (#40).
   Future<void> _loadTranscripts() => _transcriptsLoading ??= () async {
     final all = await _videos();
-    final ids = [for (final v in all.take(_maxTranscripts)) v.card.id];
-    for (var i = 0; i < ids.length; i += 4) {
-      await Future.wait([
-        for (final id in ids.skip(i).take(4))
-          _json('subs/$id.${_local.nativeLang}.json')
-              .then((j) {
-                final text = [for (final c in ((j as Map)['cues'] as List? ?? const [])) (c as Map)['en'] ?? ''].join(' ');
-                _transcripts[id] = WordSet(text);
-              })
-              .catchError((Object _) {}),
-      ]);
+    final ids = [
+      for (final v in all.take(_maxTranscripts))
+        if (!_transcripts.containsKey(v.card.id)) v.card.id,
+    ];
+    try {
+      await _walkSubtitles(_json, ids, _local.nativeLang, (id, j) {
+        final text = [for (final c in (j?['cues'] as List? ?? const [])) (c as Map)['en'] ?? ''].join(' ');
+        _transcripts[id] = WordSet(text);
+      });
+    } catch (_) {
+      _transcriptsLoading = null;
     }
   }();
 

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../auth/auth_service.dart';
+import '../../core/onboarding_gate.dart';
 import '../../core/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/legal_line.dart';
@@ -31,18 +32,29 @@ Future<void> showGuestPrompt(BuildContext context, WidgetRef ref) async {
 /// Apple and Google sign in right here and keep the learner where they are; email
 /// continues on the sign-in screen (it needs a code). Returns whether the learner
 /// signed in.
-Future<bool> showSignInSheet(BuildContext context, WidgetRef ref, {required IconData icon, required String title, required String body}) async {
+///
+/// [emailReturnTo]: where the email flow (which leaves for the sign-in screen)
+/// comes back to once signed in; by default it ends where sign-in usually does.
+Future<bool> showSignInSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required IconData icon,
+  required String title,
+  required String body,
+  String? emailReturnTo,
+}) async {
   final ok = await showAppSheet<bool>(
     context: context,
-    builder: (_) => SignInSheet(icon: icon, title: title, body: body),
+    builder: (_) => SignInSheet(icon: icon, title: title, body: body, emailReturnTo: emailReturnTo),
   );
   return ok == true;
 }
 
 class SignInSheet extends ConsumerStatefulWidget {
-  const SignInSheet({super.key, required this.icon, required this.title, required this.body});
+  const SignInSheet({super.key, required this.icon, required this.title, required this.body, this.emailReturnTo});
   final IconData icon;
   final String title, body;
+  final String? emailReturnTo;
 
   @override
   ConsumerState<SignInSheet> createState() => _SignInSheetState();
@@ -127,6 +139,8 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
               onPressed: _busy == null
                   ? () {
                       final router = GoRouter.of(context);
+                      final back = widget.emailReturnTo;
+                      if (back != null) ref.read(onboardingGateProvider).returnAfterSignIn(back);
                       Navigator.of(context).pop(false);
                       router.push('/signin');
                     }

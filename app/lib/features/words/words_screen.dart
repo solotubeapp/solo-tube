@@ -274,7 +274,12 @@ class _SummaryCard extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: _PillButton(label: 'Review flashcards', primary: true, onTap: () => context.push('/flashcards')),
+                // "Flashcards" on a 320 pt phone, where "Review flashcards" was cut (#25).
+                child: _PillButton(
+                  label: MediaQuery.sizeOf(context).width < 360 ? 'Flashcards' : 'Review flashcards',
+                  primary: true,
+                  onTap: () => context.push('/flashcards'),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(

@@ -62,18 +62,17 @@ mixin _StaticProfile {
     final dict = await _dictionary(lang);
     final forms = ((dict['forms'] as Map?) ?? const {}).cast<String, String>();
     final entries = ((dict['entries'] as Map?) ?? const {}).cast<String, dynamic>();
-    await Future.wait([
-      for (final v in all.take(300))
-        if (!_lemmas.containsKey(v.card.id))
-          _json('subs/${v.card.id}.$lang.json')
-              .then((j) {
-                final text = [for (final c in ((j as Map)['cues'] as List? ?? const [])) (c as Map)['en'] ?? ''].join(' ');
-                _lemmas[v.card.id] = lemmaCounts(text, forms);
-              })
-              .catchError((Object _) {
-                _lemmas[v.card.id] = null;
-              }),
-    ]);
+    try {
+      final ids = [
+        for (final v in all.take(300))
+          if (!_lemmas.containsKey(v.card.id)) v.card.id,
+      ];
+      await _walkSubtitles(_json, ids, lang, (id, j) {
+        _lemmas[id] = j == null ? null : lemmaCounts([for (final c in (j['cues'] as List? ?? const [])) (c as Map)['en'] ?? ''].join(' '), forms);
+      });
+    } catch (_) {
+      // Offline: words from what is counted so far; the rest is tried next time (#40).
+    }
     final counted = [for (final v in all) ?_lemmas[v.card.id]];
     final df = <String, int>{};
     for (final m in counted) {

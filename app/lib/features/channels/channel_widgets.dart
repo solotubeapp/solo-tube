@@ -104,11 +104,14 @@ class VideoRow extends StatelessWidget {
 
 /// Follow / Following pill. Calls the shared follow use-case.
 class FollowPill extends ConsumerWidget {
-  const FollowPill({super.key, required this.channelId, required this.following, this.title, this.height = 34, this.onChanged});
+  const FollowPill({super.key, required this.channelId, required this.following, this.title, this.height = 34, this.onChanged, this.dense = false});
   final String channelId;
   final String? title;
   final bool following;
   final double height;
+
+  /// Narrower (no check mark, less padding), for rows that also hold a long name.
+  final bool dense;
   final ValueChanged<bool>? onChanged;
 
   @override
@@ -127,11 +130,11 @@ class FollowPill extends ConsumerWidget {
           child: SizedBox(
             height: height,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 14),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (on) ...[Icon(Icons.check_rounded, size: 16, color: p.text), const SizedBox(width: 4)],
+                  if (on && !dense) ...[Icon(Icons.check_rounded, size: 16, color: p.text), const SizedBox(width: 4)],
                   Text(
                     on ? 'Following' : 'Follow',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? p.text : p.primaryInk),

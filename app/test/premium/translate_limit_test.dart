@@ -119,6 +119,35 @@ void main() {
     expect(c.read(translationQuotaProvider)!.used, 5);
   });
 
+  group('a warning before the wall (review #26)', () {
+    testWidgets('16th translation: no count yet', (t) async {
+      await pumpSheet(t, LimitRepo(used: 15));
+      expect(find.byKey(const ValueKey('translations-left')), findsNothing);
+    });
+
+    for (final light in [false, true]) {
+      testWidgets('17th: "3 free translations left today", which opens Premium (${light ? 'light' : 'dark'})', (t) async {
+        await pumpSheet(t, LimitRepo(used: 16), light: light);
+        expect(find.text('3 free translations left today'), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('translations-left')));
+        await t.pumpAndSettle();
+        expect(find.byType(PremiumScreen), findsOneWidget);
+      });
+    }
+
+    testWidgets('19th: "1 free translation left today"', (t) async {
+      await pumpSheet(t, LimitRepo(used: 18));
+      expect(find.text('1 free translation left today'), findsOneWidget);
+    });
+
+    test('the bonus counts; Premium and unknown quotas say nothing', () {
+      expect(translationsLeft(const TranslationQuota(used: 20, limit: 20, bonus: 2)), 2);
+      expect(translationsLeft(const TranslationQuota(used: 17, limit: 20)), 3);
+      expect(translationsLeft(const TranslationQuota(used: 3, limit: 20, premium: true)), isNull);
+      expect(translationsLeft(null), isNull);
+    });
+  });
+
   for (final light in [false, true]) {
     testWidgets('the 21st word: LimitTranslate sheet, then Premium (${light ? 'light' : 'dark'})', (t) async {
       final repo = LimitRepo(used: 20);

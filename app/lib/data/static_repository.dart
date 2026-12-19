@@ -30,6 +30,35 @@ part 'static_premium.dart';
 part 'static_profile.dart';
 part 'static_community.dart'; // wave 3
 
+/// Loads the subtitles of [ids] four at a time for an on-device index (search,
+/// channel words). A missing file is reported as null; any other failure (offline)
+/// stops the walk at once and rethrows, so a learner without a connection costs one
+/// failed request, not one per video, and nothing is remembered as missing (#40).
+Future<void> _walkSubtitles(
+  Future<dynamic> Function(String path) json,
+  List<String> ids,
+  String lang,
+  void Function(String id, Map<dynamic, dynamic>? subs) onLoad,
+) async {
+  for (var i = 0; i < ids.length; i += 4) {
+    Object? stop;
+    await Future.wait([
+      for (final id in ids.skip(i).take(4))
+        json('subs/$id.$lang.json').then(
+          (j) => onLoad(id, j as Map),
+          onError: (Object e) {
+            if (e is NotFoundException || (e is DioException && e.response?.statusCode == 404)) {
+              onLoad(id, null);
+            } else {
+              stop ??= e;
+            }
+          },
+        ),
+    ]);
+    if (stop != null) throw stop!;
+  }
+}
+
 /// Reads a published snapshot (catalog, subtitles, dictionary) and keeps the
 /// learner's own state on the device. Used for the web preview, which has no
 /// backend; ranking mirrors the server formula in a simplified form.

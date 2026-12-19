@@ -104,7 +104,7 @@ class _ChannelRow extends ConsumerWidget {
         child: Row(
           children: [
             ChannelAvatar(channel: channel.ref, size: 42),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,7 +129,8 @@ class _ChannelRow extends ConsumerWidget {
             ),
             const SizedBox(width: 8),
             if (following) ...[MuteBellButton(channel: channel.ref, muted: channel.muted, size: 36), const SizedBox(width: 6)],
-            FollowPill(channelId: channel.id, title: channel.title, following: true),
+            // Dense, so a name like "Marques Brownlee" stays on one line (review #29).
+            FollowPill(channelId: channel.id, title: channel.title, following: true, dense: true),
           ],
         ),
       ),

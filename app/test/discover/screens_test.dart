@@ -17,6 +17,7 @@ import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 
+import '../support/harness.dart' show loadFonts;
 import 'fakes.dart';
 
 const cityId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
@@ -291,6 +292,24 @@ void main() {
     final name = t.widget<Text>(find.textContaining('CNBC International'));
     expect((name.maxLines, name.overflow), (2, TextOverflow.ellipsis));
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('channels you follow: "Marques Brownlee" fits on one line beside the bell and the pill (review #29, ${brightness.name})', (t) async {
+      await t.runAsync(loadFonts);
+      t.view.physicalSize = const Size(393 * 3, 852 * 3);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      final repo = ScreensRepo()
+        ..followed = [
+          const ChannelSummary(id: cityId, title: 'Marques Brownlee', thumbnailUrl: '', videoCount: 3, levelMin: 6, levelMax: 8, following: true, topicId: 2),
+        ];
+      await pump(t, '/following', repo, brightness: brightness);
+      final name = find.text('Marques Brownlee');
+      expect(t.getSize(name).height, lessThan(15 * 1.3 * 2 - 1), reason: 'one line');
+      expect(find.text('Following'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('channels you follow: empty', (t) async {
     await pump(t, '/following', ScreensRepo());

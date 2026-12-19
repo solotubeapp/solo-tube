@@ -125,7 +125,7 @@ Future<Harness> pumpApp(
       // Premium (wave 3).
       GoRoute(
         path: '/premium',
-        builder: (_, s) => PremiumScreen(feature: s.uri.queryParameters['feature'] ?? ''),
+        builder: (_, s) => PremiumScreen(feature: s.uri.queryParameters['feature'] ?? '', resumeBuy: s.uri.queryParameters['buy']),
       ),
       GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
       GoRoute(path: '/settings/devices', builder: (_, _) => const DevicesScreen()),

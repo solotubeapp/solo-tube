@@ -17,7 +17,10 @@ class OnboardingGate {
   String? redirect({required String location, required String uri, required bool onboarded}) {
     if (!onboarded) {
       if (_public.any(location.startsWith)) return null;
-      if (location != '/home' && location != '/') _pending = uri;
+      if (location != '/home' && location != '/') {
+        _pending = uri;
+        _returnAt = null;
+      }
       return '/welcome';
     }
     if (location == '/welcome' || location.startsWith('/onboarding')) return '/home';
@@ -25,12 +28,31 @@ class OnboardingGate {
   }
 
   /// Where to go once onboarding (or a sign-in that finds a finished profile) is
-  /// done: the link kept by [redirect], once, else Home.
+  /// done: the link kept by [redirect] or [returnAfterSignIn], once, else Home.
   String takePending() {
     final link = _pending;
+    final at = _returnAt;
     _pending = null;
+    _returnAt = null;
+    // A screen that asked to be reopened after sign-in only counts for a while: a
+    // sign-in much later (the learner gave up on it) starts from Home.
+    if (at != null && _now().difference(at) > returnWindow) return '/home';
     return link ?? '/home';
   }
+
+  /// A screen sent the learner to sign in (the email flow leaves it): reopen [uri]
+  /// once they are signed in (review #30: the Premium purchase continues).
+  void returnAfterSignIn(String uri) {
+    _pending = uri;
+    _returnAt = _now();
+  }
+
+  DateTime? _returnAt;
+  static const returnWindow = Duration(minutes: 15);
+
+  /// The clock (tests).
+  DateTime Function() clock = DateTime.now;
+  DateTime _now() => clock();
 }
 
 final onboardingGateProvider = Provider<OnboardingGate>((ref) => OnboardingGate());
