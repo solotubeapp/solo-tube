@@ -960,7 +960,7 @@
 .pop {
   position: fixed;
   z-index: 30;
-  width: 328px;
+  width: min(328px, calc(100vw - 16px));
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   background: var(--s2);

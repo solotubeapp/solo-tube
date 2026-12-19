@@ -186,13 +186,24 @@ export function placeWordCard(o: {
   card: { width: number; height: number };
   /** The visible band (below the sticky header, above the bottom): the card stays inside it. */
   band?: { top: number; bottom: number };
+  /** Full screen: only the player shows, so the card always sits in it, above the captions. */
+  full?: boolean;
 }): Placement {
-  const p = placeInPlayer(o);
-  if (!o.band) return p;
-  const top = Math.max(o.band.top, Math.min(p.top, o.band.bottom - o.card.height));
-  const maxHeight = o.band.bottom - o.band.top;
+  const p = o.full ? placeOverCaptions(o) : placeInPlayer(o);
+  // Full screen: the room above the captions (a taller card scrolls inside), never over the word.
+  const band = o.full ? { top: 8, bottom: o.captionsTop - 14 } : o.band;
+  if (!band) return p;
+  const top = Math.max(band.top, Math.min(p.top, band.bottom - o.card.height));
+  const maxHeight = band.bottom - band.top;
   // Moved to stay on screen: the arrow would no longer point at the word.
   return top === p.top ? { ...p, maxHeight } : { ...p, top, arrow: null, maxHeight };
+}
+
+/** Full screen: by the word, above the captions, inside the screen (8 px margins). */
+function placeOverCaptions(o: { word: Box; captionsTop: number; viewport: number; card: { width: number; height: number } }): Placement {
+  const wx = o.word.left + o.word.width / 2;
+  const left = Math.max(Math.min(wx - o.card.width / 2, o.viewport - 8 - o.card.width), 8);
+  return { left, top: o.captionsTop - 14 - o.card.height, arrow: 'down', arrowX: wx - left };
 }
 
 /** Narrow players on narrow screens (tablets in portrait) get the card under the video. */

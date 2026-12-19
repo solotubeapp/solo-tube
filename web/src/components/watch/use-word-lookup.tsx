@@ -177,6 +177,7 @@ export function useWordLookup({
           viewport: document.documentElement.clientWidth,
           card: { width: c.offsetWidth, height: c.offsetHeight },
           band: { top: (full ? 0 : headerBottom()) + 8, bottom: window.innerHeight - 12 },
+          full,
         }),
       );
     };
