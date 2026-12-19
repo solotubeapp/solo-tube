@@ -132,6 +132,38 @@ void main() {
     expect(t.getRect(find.text('2:00')).bottom, lessThan(844));
   });
 
+  testWidgets("while the learner scrolls, and for 3 s after, the playing line doesn't pull the list back", (t) async {
+    await pumpPanel(t, lines: 200);
+    final list = find.byType(ListView);
+    ScrollPosition pos() => t.widget<ListView>(list).controller!.position;
+    final g = await t.startGesture(t.getCenter(list));
+    await g.moveBy(const Offset(0, -300));
+    await g.moveBy(const Offset(0, -300));
+    await t.pump();
+    final reading = pos().pixels;
+    expect(reading, greaterThan(0));
+    session
+      ..index = 150
+      ..notifyListeners();
+    await t.pump();
+    expect(pos().pixels, reading, reason: 'not while the finger is on the list');
+    await g.up();
+    await t.pumpAndSettle();
+    final after = pos().pixels;
+    session
+      ..index = 151
+      ..notifyListeners();
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(pos().pixels, after, reason: 'not right after letting go (it followed again at once)');
+    await t.pump(const Duration(seconds: 3));
+    session
+      ..index = 152
+      ..notifyListeners();
+    await t.pumpAndSettle();
+    expect(pos().pixels, greaterThan(after + 1000), reason: 'following again: line 152 in view');
+  });
+
   group('long transcripts (review #5)', () {
     testWidgets('only the lines near the viewport are built', (t) async {
       await pumpPanel(t, lines: 2000);

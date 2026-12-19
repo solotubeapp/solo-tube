@@ -26,6 +26,7 @@ import 'package:solo_tube/theme/colors.dart';
 import 'package:solo_tube/theme/seasonal.dart';
 import 'package:solo_tube/theme/seasonal_art.dart';
 
+import '../discover/fakes.dart' show card;
 import '../support/contrast.dart';
 import '../support/fake_browser.dart';
 import '../support/fakes.dart';
@@ -643,7 +644,14 @@ void main() {
   });
 
   group('playlist screen', () {
-    Future<void> pumpPlaylist(WidgetTester tester, String id, {List<SeasonalPack> listed = const [], Object? error, bool light = false}) async {
+    Future<void> pumpPlaylist(
+      WidgetTester tester,
+      String id, {
+      List<SeasonalPack> listed = const [],
+      Object? Function()? error,
+      List<VideoCard> videos = const [],
+      bool light = false,
+    }) async {
       final c = await seasonContainer(
         now: ict(2026, 12, 18, 9),
         source: FakeSource(() => SeasonalFetch(packs: listed)),
@@ -665,8 +673,9 @@ void main() {
             parent: c,
             overrides: [
               seasonalPlaylistProvider.overrideWith((ref, id) async {
-                if (error != null) throw error;
-                return const <VideoCard>[];
+                final e = error?.call();
+                if (e != null) throw e;
+                return videos;
               }),
             ],
           ),
@@ -691,8 +700,18 @@ void main() {
     }
 
     testWidgets('the server does not know the season: not found', (tester) async {
-      await pumpPlaylist(tester, 'tet', error: const NotFoundException());
+      await pumpPlaylist(tester, 'tet', error: () => const NotFoundException());
       expect(find.text('Playlist not found'), findsOneWidget);
+    });
+
+    testWidgets('a playlist that could not load offers Try again, which shows its videos', (tester) async {
+      Object? failure = Exception('offline');
+      await pumpPlaylist(tester, 'tet', error: () => failure, videos: [card('vidtet00001', title: 'Tết at home')]);
+      expect(find.text("Can't load this playlist"), findsOneWidget);
+      failure = null;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tết at home'), findsOneWidget);
     });
 
     testWidgets('a season that is not on now still says its videos are a sample (static preview)', (tester) async {

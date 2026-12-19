@@ -288,6 +288,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.calls, contains('entitlement'));
       expect(h.container.read(entitlementProvider).hasAccountPremium, isFalse);
+
+      // Coming back to the app right after a refresh does not ask the server again.
+      repo.calls.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(repo.calls, isNot(contains('entitlement')));
     });
 
     test('device ids live on the device', () async {
