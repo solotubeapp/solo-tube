@@ -18,7 +18,6 @@ import 'billing.dart';
 import 'premium_format.dart';
 import 'purchase_controller.dart';
 import '../../widgets/nav.dart';
-import '../../core/platform/app_platform.dart';
 
 /// The Premium benefits, in the design's order.
 const premiumBenefits = [
@@ -490,12 +489,9 @@ Future<void> startPremiumPurchase(BuildContext context, WidgetRef ref, StorePlan
 }
 
 /// Where the learner manages (cancels, changes) their store subscription.
-Uri manageSubscriptionUrl(SubscriptionInfo? s) {
-  if (s?.platform == 'google' || (s == null && !AppPlatform.isWeb && defaultTargetPlatform == TargetPlatform.android)) {
-    return Uri.https('play.google.com', '/store/account/subscriptions', {if (s != null) 'sku': s.productId, 'package': AppConfig.androidPackage});
-  }
-  return Uri.https('apps.apple.com', '/account/subscriptions');
-}
+Uri manageSubscriptionUrl(SubscriptionInfo s) => s.platform == 'google'
+    ? Uri.https('play.google.com', '/store/account/subscriptions', {'sku': s.productId, 'package': AppConfig.androidPackage})
+    : Uri.https('apps.apple.com', '/account/subscriptions');
 
 /// Web and static preview: Premium is bought in the iOS / Android app.
 Future<void> showGetInAppSheet(BuildContext context, {bool restore = false}) => showAppSheet<void>(

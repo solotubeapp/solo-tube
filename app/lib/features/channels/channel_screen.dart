@@ -194,76 +194,81 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
         }
         return false;
       },
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          const _BackRow(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Row(
-              children: [
-                ChannelAvatar(channel: c.ref, size: 56),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        c.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.3),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(meta, style: TextStyle(fontSize: 13, color: p.muted)),
-                    ],
+      // Pull to load the tab's list again ("Can't load videos. Pull to try again.").
+      child: RefreshIndicator(
+        onRefresh: () => _tab == ChannelTab.clips ? ref.read(channelClipsProvider(c.id).notifier).refresh() : ref.read(channelVideosProvider(key).notifier).refresh(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 32),
+          children: [
+            const _BackRow(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Row(
+                children: [
+                  ChannelAvatar(channel: c.ref, size: 56),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.3),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(meta, style: TextStyle(fontSize: 13, color: p.muted)),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (about.isNotEmpty)
+            if (about.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                child: _About(text: about),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-              child: _About(text: about),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: minTapTarget(context), // 44 px to look at (QA round 5: 44 dp on Android)
-                    child: FilledButton(
-                      onPressed: () => toggleFollow(context, ref, c.id, !following, title: c.title),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: following ? p.surface : p.primaryFill,
-                        foregroundColor: following ? p.text : p.primaryInk,
-                        fixedSize: const Size.fromHeight(44),
-                        tapTargetSize: MaterialTapTargetSize.padded,
-                        shape: const StadiumBorder(),
-                        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (following) ...[const Icon(Icons.check_rounded, size: 18), const SizedBox(width: 6)],
-                          Text(following ? 'Following' : 'Follow'),
-                        ],
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: minTapTarget(context), // 44 px to look at (QA round 5: 44 dp on Android)
+                      child: FilledButton(
+                        onPressed: () => toggleFollow(context, ref, c.id, !following, title: c.title),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: following ? p.surface : p.primaryFill,
+                          foregroundColor: following ? p.text : p.primaryInk,
+                          fixedSize: const Size.fromHeight(44),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          shape: const StadiumBorder(),
+                          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (following) ...[const Icon(Icons.check_rounded, size: 18), const SizedBox(width: 6)],
+                            Text(following ? 'Following' : 'Follow'),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                if (following) ...[const SizedBox(width: 8), MuteBellButton(channel: c.ref, muted: c.muted, size: 44)], // the bell's touch target adds 2 px
-              ],
+                  if (following) ...[const SizedBox(width: 8), MuteBellButton(channel: c.ref, muted: c.muted, size: 44)], // the bell's touch target adds 2 px
+                ],
+              ),
             ),
-          ),
-          ChannelWordsCard(channelId: c.id),
-          const SizedBox(height: 16),
-          _Tabs(value: _tab, onChanged: (t) => setState(() => _tab = t)),
-          Divider(height: 1, color: p.raised),
-          if (_tab == ChannelTab.clips) ..._clips(c) else ..._videos(key),
-        ],
+            ChannelWordsCard(channelId: c.id),
+            const SizedBox(height: 16),
+            _Tabs(value: _tab, onChanged: (t) => setState(() => _tab = t)),
+            Divider(height: 1, color: p.raised),
+            if (_tab == ChannelTab.clips) ..._clips(c) else ..._videos(key),
+          ],
+        ),
       ),
     );
   }
@@ -297,11 +302,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: VideoRow(video: v, menuShowsChannel: false, meta: '${v.channel.title} · ${formatDuration(v.durationSec)}'),
         ),
-      if (vids.cursor != null)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
+      if (vids.cursor != null) LoadMoreRow(onShown: ref.read(channelVideosProvider(key).notifier).loadMore),
     ];
   }
 
@@ -334,11 +335,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: ClipRow(clip: k),
         ),
-      if (s.cursor != null)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
+      if (s.cursor != null) LoadMoreRow(onShown: ref.read(channelClipsProvider(c.id).notifier).loadMore),
     ];
   }
 }

@@ -393,3 +393,30 @@ class ChoiceSemantics extends StatelessWidget {
     child: child,
   );
 }
+
+/// The spinner that ends a paged list while more pages wait. It asks for the next
+/// page ([onShown]) once it is built near the screen, so a first page too short to
+/// scroll (no scroll notification) still loads the rest.
+class LoadMoreRow extends StatefulWidget {
+  const LoadMoreRow({super.key, required this.onShown});
+  final VoidCallback onShown;
+
+  @override
+  State<LoadMoreRow> createState() => _LoadMoreRowState();
+}
+
+class _LoadMoreRowState extends State<LoadMoreRow> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onShown();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(16),
+    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+  );
+}
