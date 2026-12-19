@@ -105,6 +105,16 @@ d="$(project share-http)"; touch "$d/key.properties"
 run share-http fail bundleRelease "SHARE_BASE=http://solotube-preview.web.app is not an https:// URL" -- \
   -Pdart-defines="$(defines "${firebase[@]}" API_BASE=https://api.example.com SHARE_BASE=http://solotube-preview.web.app)"
 
+# QA round 7 L9: the public site (Terms, Privacy Policy) must be https too.
+d="$(project site-http)"; touch "$d/key.properties"
+run site-http fail bundleRelease "SITE_BASE=http://solotube-preview.web.app is not an https:// URL" -- \
+  -Pdart-defines="$(defines "${firebase[@]}" API_BASE=https://api.example.com SITE_BASE=http://solotube-preview.web.app)"
+run site-http fail bundleRelease "SITE_BASE=solotube.example is not an https:// URL" -- \
+  -Pdart-defines="$(defines DATA_SOURCE=static SITE_BASE=solotube.example)"
+d="$(project site-https)"; touch "$d/key.properties"
+run site-https pass bundleRelease - -- \
+  -Pdart-defines="$(defines "${firebase[@]}" API_BASE=https://api.example.com SITE_BASE=https://watchsolotube.com)"
+
 # Round 5 L6: no upload key, no Firebase, no Google client id, each reported.
 d="$(project nothing)"
 run nothing fail bundleRelease "android/key.properties not found" -- -Pdart-defines="$(defines API_BASE=https://api.example.com)"

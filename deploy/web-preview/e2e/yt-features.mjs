@@ -263,8 +263,15 @@ async function dictation(browser) {
     await sleep(400); // the field takes focus
     await page.keyboard.type('zzqx');
     await tapButton(page, 'Check');
-    // The answer: the sentence's words, with what was typed (marked wrong) among them.
-    const text = await waitFor(async () => (await appTexts(page)).find((t) => t.includes('qx') && norm(t).length > 2), 6000, 300);
+    // The answer: what was typed (marked wrong), then the sentence on its own line
+    // (review #28), or both in one label.
+    const text = await waitFor(async () => {
+      const texts = await appTexts(page);
+      const typed = texts.findIndex((t) => t.includes('qx'));
+      if (typed < 0) return null;
+      if (norm(texts[typed]).filter((w) => !w.includes('qx')).length > 2) return texts[typed];
+      return texts.slice(typed + 1).find((t) => !t.includes('qx') && norm(t).length > 2) || null;
+    }, 6000, 300);
     if (!text) { failures.push(`dictation: ${label}: could not read the sentence after Check`); return null; }
     const words = norm(text).filter((w) => !w.includes('qx')).slice(0, 4).join(' ');
     const starts = cues.filter((c) => norm(c.en).join(' ').startsWith(words)).map((c) => c.s);

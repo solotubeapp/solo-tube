@@ -14,6 +14,7 @@ import '../../models/models.dart';
 import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheet_or_panel.dart' show PanelSide, SheetForm;
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_target.dart';
 import '../auth/guest_prompt.dart';
@@ -44,9 +45,14 @@ class WordSheet extends ConsumerStatefulWidget {
     this.onReplay,
     this.cue,
     this.video,
+    this.resumesVideo = true,
   });
   final String word, sentence, videoId;
   final double at;
+
+  /// Whether closing the sheet resumes the video: the close button says so only
+  /// then (QA round 7 iPhone L7: a paused video stays paused).
+  final bool resumesVideo;
 
   /// The line [sentence] comes from and its video, for the share cards (wave 3):
   /// without them the sentence card is not offered.
@@ -97,39 +103,19 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     // video included, is in view without scrolling. It always leaves the player's
     // back button row uncovered.
     // On a tablet the player keeps the tapped line in view instead ([SheetRoom]).
-    final maxHeight = SheetRoom.limit(context, math.max(mq.size.height * 0.62, mq.size.height - mq.padding.top - 56));
+    //
+    // As a side panel (landscape) it takes the whole height, with no drag handle
+    // (QA round 7 Android L6: it ended halfway down a 360 px screen).
+    final form = SheetForm.maybeOf(context);
+    final panel = form?.panel ?? false;
+    final maxHeight = panel ? mq.size.height : SheetRoom.limit(context, math.max(mq.size.height * 0.62, mq.size.height - mq.padding.top - 56));
     // A short sheet (landscape: under a tablet's subtitle line, a sideways phone's
     // panel) puts the meaning right under the word, so the reason for the tap is in
     // view without scrolling (QA round 6 iPad M2).
     final meaningFirst = maxHeight < shortSheetHeight;
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: BoxDecoration(
-        color: context.pal.sheet,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(top: BorderSide(color: context.pal.border)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            // 4 px of the gap below sit inside the scrolling details: Share and Close
-            // rise 4 px above the word, and the list would cut their touch targets
-            // there (QA round 5: 48x44).
-            padding: EdgeInsets.only(top: 10, bottom: mq.size.height < 700 ? 6 : 10),
-            child: Center(
-              child: Container(
-                width: 40,
-                height: 5,
-                decoration: BoxDecoration(color: context.pal.handle, borderRadius: BorderRadius.circular(3)),
-              ),
-            ),
-          ),
-          // The details scroll; Save word and AI explain stay pinned below them, so
-          // they are on screen without scrolling even on a short phone browser.
-          Flexible(
-            child: SingleChildScrollView(
+    final rightPanel = form?.side != PanelSide.left;
+    final edge = BorderSide(color: context.pal.border);
+    final details = SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(20, 4, 20, e == null ? 24 + mq.padding.bottom : 14),
               child: entry.when(
                 data: (e) => _content(e, meaningFirst: meaningFirst),
@@ -148,13 +134,81 @@ class _WordSheetState extends ConsumerState<WordSheet> {
                   ],
                 ),
               ),
-            ),
-          ),
-          if (e != null) Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + mq.padding.bottom), child: _actions(e)),
-        ],
+            );
+    return Container(
+      key: const ValueKey('word-sheet-body'),
+      constraints: panel ? BoxConstraints.tightFor(height: maxHeight) : BoxConstraints(maxHeight: maxHeight),
+      decoration: BoxDecoration(
+        color: context.pal.sheet,
+        borderRadius: panel ? null : const BorderRadius.vertical(top: Radius.circular(24)),
+        border: panel ? Border(left: rightPanel ? edge : BorderSide.none, right: rightPanel ? BorderSide.none : edge) : Border(top: edge),
+      ),
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        // A notched phone held sideways: the panel's content clears the notch.
+        left: panel && !rightPanel,
+        right: panel && rightPanel,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (panel)
+              SizedBox(height: 12 + mq.padding.top)
+            else
+              Padding(
+                // 4 px of the gap below sit inside the scrolling details: Share and Close
+                // rise 4 px above the word, and the list would cut their touch targets
+                // there (QA round 5: 48x44).
+                padding: EdgeInsets.only(top: 10, bottom: mq.size.height < 700 ? 6 : 10),
+                child: Center(
+                  child: Container(
+                    width: 40,
+                    height: 5,
+                    decoration: BoxDecoration(color: context.pal.handle, borderRadius: BorderRadius.circular(3)),
+                  ),
+                ),
+              ),
+            // The details scroll; Save word and AI explain stay pinned below them, so
+            // they are on screen without scrolling even on a short phone browser.
+            // A panel keeps them at its bottom.
+            Flexible(fit: panel ? FlexFit.tight : FlexFit.loose, child: _watchOverflow(details)),
+            if (e != null)
+              Container(
+                key: const ValueKey('word-actions'),
+                padding: EdgeInsets.fromLTRB(20, _moreBelow ? 12 : 0, 20, 16 + mq.padding.bottom),
+                // More details under the pinned buttons: a hairline says the list
+                // goes on (QA round 7 iPhone L4: the chips looked cut in half).
+                decoration: BoxDecoration(
+                  color: context.pal.sheet,
+                  border: _moreBelow ? Border(top: edge) : null,
+                ),
+                child: _actions(e),
+              ),
+          ],
+        ),
       ),
     );
   }
+
+  /// Whether the details go on below the pinned buttons (they are scrolled).
+  bool _moreBelow = false;
+
+  Widget _watchOverflow(Widget details) => NotificationListener<Notification>(
+    onNotification: (n) {
+      final metrics = switch (n) {
+        ScrollMetricsNotification(:final metrics) => metrics,
+        ScrollUpdateNotification(:final metrics) when n.depth == 0 => metrics,
+        _ => null,
+      };
+      if (metrics != null) {
+        final more = metrics.extentAfter > 0.5;
+        if (more != _moreBelow) setState(() => _moreBelow = more);
+      }
+      return false;
+    },
+    child: details,
+  );
 
   static int? _status(Object err) => err is DioException ? err.response?.statusCode : null;
 
@@ -206,7 +260,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           child: IconButton(
             onPressed: () => Navigator.of(context).pop(),
             icon: Icon(Icons.close_rounded, color: context.pal.muted),
-            tooltip: 'Close and resume video',
+            tooltip: widget.resumesVideo ? 'Close and resume video' : 'Close',
           ),
         ),
       ],

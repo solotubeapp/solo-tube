@@ -27,7 +27,9 @@ class WordLimitSheet extends ConsumerWidget {
     const limit = FreeLimits.savedWords;
     final used = words.length.clamp(0, limit);
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      // Opened from the player's word sheet on a tablet: it stays under the
+      // subtitle line too (QA round 7 iPad M1).
+      constraints: BoxConstraints(maxHeight: SheetRoom.limit(context, MediaQuery.sizeOf(context).height * 0.85)),
       decoration: BoxDecoration(
         color: p.sheet,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),

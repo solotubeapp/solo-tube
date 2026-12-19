@@ -159,8 +159,10 @@ String _chipSized(String m) {
 /// How a lemma is printed on a chip or a word card. Lemmas are stored lower-case, so
 /// an initialism the dictionary keeps lower-case ("gdp") is shown in capitals ("GDP"):
 /// 2-5 letters with no vowel. Interjections, titles and units without vowels ("hmm",
-/// "mr", "km") are kept.
+/// "mr", "km") are kept. The pronoun "i" and its contractions ("i'm", "i'll", "i've",
+/// "i'd") are written with a capital I (QA round 7 Android L7).
 String displayLemma(String lemma) {
+  if (lemma == 'i' || RegExp(r"^i['’](m|ll|ve|d)$").hasMatch(lemma)) return 'I${lemma.substring(1)}';
   if (!RegExp(r'^[a-z]{2,5}$').hasMatch(lemma) || RegExp('[aeiouy]').hasMatch(lemma)) return lemma;
   return _noVowelWords.contains(lemma) ? lemma : lemma.toUpperCase();
 }

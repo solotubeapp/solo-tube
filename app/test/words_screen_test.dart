@@ -10,6 +10,7 @@ import 'package:solo_tube/features/words/words_pdf.dart';
 import 'package:solo_tube/features/words/word_limit_sheet.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/widgets/sheets.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
@@ -243,6 +244,16 @@ void main() {
     expect(find.text('Removed 1 mastered word'), findsOneWidget);
     expect(h.words, hasLength(49));
     expect(await h.container.read(savedWordsProvider.notifier).save(word('extra')), SaveResult.saved);
+  });
+
+  testWidgets('the limit sheet opened from the player\'s word sheet keeps its room under the subtitle line (QA round 7 iPad M1)', (tester) async {
+    final full = [for (var i = 0; i < 50; i++) word('w$i', card: reviewCard(now, inDays: 2))];
+    await pumpApp(tester, now: now, words: full);
+    final ctx = tester.element(find.text('My words'));
+    showAppSheet<void>(context: ctx, builder: (_) => const SheetRoom(maxHeight: 300, child: WordLimitSheet()));
+    await tester.pumpAndSettle();
+    final sheet = find.ancestor(of: find.text('Your word list is full'), matching: find.byType(SingleChildScrollView)).first;
+    expect(tester.getSize(sheet).height, lessThanOrEqualTo(300));
   });
 
   testWidgets('full Free list with nothing mastered: still a way to free a place (My words, swipe to remove)', (tester) async {

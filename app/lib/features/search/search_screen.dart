@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -521,8 +523,10 @@ class HomeSearchBar extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => context.push('/search'),
+            // Full size to touch (QA round 7 Android L4: 42 tall).
             child: SizedBox(
-              height: 42,
+              key: const ValueKey('home-search'),
+              height: math.max(42, minTapTarget(context)),
               child: Row(
                 children: [
                   const SizedBox(width: 14),

@@ -28,6 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The stand-in YouTube player the gate scripts use off macOS (no dependencies).
+      - name: Fake YouTube unit tests
+        timeout-minutes: 2
+        run: node --test deploy/web-preview/e2e/fake-youtube.test.mjs
       - uses: subosito/flutter-action@v2
         with: {flutter-version: "3.50.3", channel: stable, cache: true}
       - name: Build

@@ -154,16 +154,21 @@ class _TabLabel extends StatelessWidget {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Container(
-          padding: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+      // 48 px to touch on every platform (QA round 7 Android L4: 61x47 and 76x47).
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Container(
+            padding: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+            ),
           ),
         ),
       ),
@@ -350,6 +355,11 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     // slides in over the (paused) video from the left, so the line with the word
     // stays in view (QA round 6 iPhone M1); otherwise a bottom sheet. Chosen again
     // when the phone is turned while it is open.
+    // The Watch page opens its panel on the right instead, on purpose: there the
+    // subtitles are over the picture and move left of the panel, while here the
+    // lines are the right-hand column, which a panel on the right would cover.
+    // The lines move right of the panel where it is wider than the video
+    // (ClipLayout.panelOverlap, QA round 7 iPhone L3).
     await showSheetOrPanel<void>(
       context: context,
       panel: (c) => FrameInfo.of(c).phoneLandscape || ClipLayout.isSideBySide(MediaQuery.sizeOf(c)),
@@ -357,6 +367,8 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
       panelTheme: buildTheme(Brightness.dark),
       builder: (_) => WordSheet(
         word: word,
+        // Closing resumes the clip unless the learner had paused it themselves.
+        resumesVideo: wasPlaying || !(pb?.userPaused ?? true),
         sentence: cue.en,
         wordIndex: wordIndex,
         videoId: clip.videoId,

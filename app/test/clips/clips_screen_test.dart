@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/widgets/common.dart' show ChoiceSemantics;
 import 'package:solo_tube/auth/local_auth.dart';
 import 'package:solo_tube/core/connectivity.dart';
 import 'package:solo_tube/core/events.dart';
@@ -178,6 +179,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(WordSheet), findsNothing);
     expect(a.playing, isTrue);
+  });
+
+  testWidgets('the For You and Following tabs are 48 px to touch (QA round 7 Android L4: 61x47, 76x47)', (tester) async {
+    await pumpClips(tester, threeClips());
+    for (final label in ['For You', 'Following']) {
+      final text = find.text(label);
+      final area = tester.getRect(find.ancestor(of: text, matching: find.byType(GestureDetector)).first);
+      expect(area.height, greaterThanOrEqualTo(48), reason: label);
+      expect(area.width, greaterThanOrEqualTo(48), reason: label);
+      expect(area.center.dy, closeTo(tester.getRect(find.ancestor(of: text, matching: find.byType(Container)).first).center.dy, 0.5), reason: '$label: the label stays centered');
+    }
+    await tester.tapAt(tester.getRect(find.text('Following')).topCenter - const Offset(0, 7));
+    await tester.pump();
+    expect(find.byWidgetPredicate((w) => w is ChoiceSemantics && w.selected), findsOneWidget);
+    final selected = tester.widget<ChoiceSemantics>(find.ancestor(of: find.text('Following'), matching: find.byType(ChoiceSemantics)));
+    expect(selected.selected, isTrue, reason: 'a tap above the word switches tabs');
   });
 
   testWidgets('EN and VI toggles hide their lines', (tester) async {
@@ -687,6 +704,37 @@ void main() {
       expect(panel.height, sideways.height);
       expect(panel.right, lessThanOrEqualTo(line.left), reason: 'the line with the word is not covered');
       expect(a.playing, isFalse);
+    });
+
+    for (final size in const [Size(844, 390), Size(844, 330), Size(740, 300)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the lines start right of the word panel (QA round 7 iPhone L3)', (tester) async {
+        await tester.runAsync(loadFonts);
+        // Large text on a short window (a browser's bars): the lines need the height,
+        // the video column is narrower than the panel.
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final h = await pumpClips(tester, threeClips(), size: size);
+        h.recorder.of('a').tick(22);
+        await tester.pump();
+        await tester.tapOnText(find.textRange.ofSubstring('second'));
+        await tester.pumpAndSettle();
+        final panel = tester.getRect(find.byKey(const ValueKey('side-panel')));
+        for (final line in tester.widgetList(find.byKey(const ValueKey('clip-en')))) {
+          final rect = tester.getRect(find.byWidget(line));
+          if (rect.right <= 0 || rect.left >= size.width) continue; // another page
+          expect(rect.left, greaterThanOrEqualTo(panel.right), reason: 'the whole line is in view');
+        }
+        expect(tester.takeException(), isNull);
+        // Closed: the lines go back to their place.
+        await tester.tapAt(Offset(size.width - 20, size.height / 2));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('side-panel')), findsNothing);
+      });
+    }
+
+    test('ClipLayout.panelOverlap: how far the panel reaches past the video column', () {
+      expect(ClipLayout.panelOverlap(844, 372), closeTo(422 - 372, 0.01));
+      expect(ClipLayout.panelOverlap(844, 500), 0);
     });
 
     testWidgets('a word sheet open while the phone is turned changes form and keeps its state', (tester) async {

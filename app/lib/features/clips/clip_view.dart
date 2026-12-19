@@ -13,6 +13,7 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheet_or_panel.dart' show sidePanelWidth;
 import '../../widgets/speed_choices.dart';
 import '../../widgets/tap_target.dart';
 import 'clip_logic.dart';
@@ -84,6 +85,11 @@ class _ClipViewState extends ConsumerState<ClipView> {
         );
         final layout = ClipLayout.of(context, box.biggest, captions);
         final compact = layout.compact;
+        // Side by side with a word open: the word panel slides in from the left over
+        // the paused video, and is wider than it on a phone; the lines start right of
+        // it, so the one with the word is whole (QA round 7 iPhone L3).
+        final padding = compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding;
+        final clearOfPanel = side && highlight != null ? ClipLayout.panelOverlap(MediaQuery.sizeOf(context).width, layout.videoWidth) : 0.0;
         final video = SizedBox(
           key: _videoKey,
           height: layout.videoHeight,
@@ -91,7 +97,7 @@ class _ClipViewState extends ConsumerState<ClipView> {
           child: _ClipVideo(clip: clip, playback: pb, window: window),
         );
         final lines = Padding(
-          padding: compact ? ClipLayout.compactCaptionPadding : ClipLayout.captionPadding,
+          padding: padding.copyWith(left: padding.left + clearOfPanel),
           child: ClipRect(
             child: Align(
               // A tablet's page has room to spare under the lines: they sit in the
@@ -227,6 +233,11 @@ class ClipLayout {
   static const sideBySideAspect = 1.6;
 
   static bool isSideBySide(Size size) => size.height.isFinite && size.width >= size.height * sideBySideAspect;
+
+  /// Side by side, how far the word panel (opened from the left of a [window]
+  /// wide screen) reaches past a [videoWidth] wide video column: the lines move
+  /// right by that much while it is open.
+  static double panelOverlap(double window, double videoWidth) => math.max(0, sidePanelWidth(window) - videoWidth);
 
   /// The width the caption lines get on a page of [size].
   static double captionWidth(Size size) => (isSideBySide(size) ? size.width / 2 : size.width) - captionPadding.horizontal;

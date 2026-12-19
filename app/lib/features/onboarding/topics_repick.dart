@@ -7,15 +7,19 @@ import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/sheets.dart';
 
-/// Asks once, on Home, a learner whose topics lost a retired one (TV Shows) and
-/// now number fewer than three to pick again ([LocalStore.shouldAskToRepickTopics]);
-/// "Pick topics" opens the Settings topic picker. Shown at most once, whatever the
-/// answer.
+/// Asks, on Home, a learner whose topics lost a retired one (TV Shows) and now
+/// number fewer than three to pick again ([LocalStore.shouldAskToRepickTopics]);
+/// "Pick topics" opens the Settings topic picker.
+///
+/// It stops asking once the learner has answered: saving new topics (which ends
+/// the need) or "Not now". Closing the sheet, or leaving the picker without
+/// saving, asks again on the app's next start (QA round 7 Android M2: the flag
+/// was set as soon as it showed, so picks lost on Back were never asked for
+/// again). At most once per start, so Home never nags.
 Future<void> maybeAskToRepickTopics(BuildContext context, WidgetRef ref) async {
   final local = ref.read(localStoreProvider);
-  if (!local.shouldAskToRepickTopics) return;
-  await local.setAskedToRepickTopics();
-  if (!context.mounted) return;
+  if (!local.shouldAskToRepickTopics || _askedThisRun[local] == true) return;
+  _askedThisRun[local] = true;
   final left = ref.read(profileProvider).topics.length;
   final pick = await showAppSheet<bool>(
     context: context,
@@ -48,5 +52,9 @@ Future<void> maybeAskToRepickTopics(BuildContext context, WidgetRef ref) async {
       );
     },
   );
+  if (pick == false) await local.setAskedToRepickTopics();
   if (pick == true && context.mounted) await context.push('/settings/topics');
 }
+
+/// Whether this run of the app (this store) has asked already.
+final _askedThisRun = Expando<bool>('topics-repick-asked');
