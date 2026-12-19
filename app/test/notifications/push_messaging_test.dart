@@ -1,3 +1,6 @@
+// The app registers with FCM's token API on purpose (push_messaging.dart).
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';

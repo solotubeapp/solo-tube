@@ -45,8 +45,8 @@ void main() {
     await pump(t);
     expect(find.text('Coming soon'), findsNWidgets(5));
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-    expect(node(t, 'Vietnamese'), containsSemantics(isSelected: true, isEnabled: true, isButton: true));
-    expect(node(t, 'Japanese'), containsSemantics(hasEnabledState: true, isEnabled: false, isSelected: false));
+    expect(node(t, 'Vietnamese'), isSemantics(isSelected: true, isEnabled: true, isButton: true));
+    expect(node(t, 'Japanese'), isSemantics(hasEnabledState: true, isEnabled: false, isSelected: false));
     handle.dispose();
   });
 
