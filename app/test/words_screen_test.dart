@@ -290,6 +290,37 @@ void main() {
     expect(await h.container.read(savedWordsProvider.notifier).save(word('extra')), SaveResult.saved);
   });
 
+  testWidgets('the limit sheet\'s Premium option closes it and opens Premium', (tester) async {
+    final full = [for (var i = 0; i < 50; i++) word('w$i', card: reviewCard(now, inDays: 2))];
+    await pumpApp(tester, now: now, words: full);
+    showWordLimitSheet(tester.element(find.text('My words')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try Premium free for 7 days'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your word list is full'), findsNothing);
+    expect(find.byType(PremiumScreen), findsOneWidget);
+  });
+
+  testWidgets('the word detail sheet pronounces the word', (tester) async {
+    final h = await pumpApp(tester, now: now, words: sample());
+    await tester.tap(find.text('commute n.', findRichText: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Play pronunciation'));
+    await tester.pump();
+    expect(h.pronouncer.spoken, ['commute']);
+  });
+
+  testWidgets('a sentence without the saved form highlights the dictionary form', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(child: HighlightedSentence(sentence: 'I commute by train.', word: 'commuting', lemma: 'commute')),
+      ),
+    );
+    final rich = tester.widget<Text>(find.byType(Text)).textSpan! as TextSpan;
+    final bold = rich.children!.whereType<TextSpan>().singleWhere((s) => s.style?.fontWeight == FontWeight.w700);
+    expect(bold.text, 'commute');
+  });
+
   testWidgets('the limit sheet opened from the player\'s word sheet keeps its room under the subtitle line (QA round 7 iPad M1)', (tester) async {
     final full = [for (var i = 0; i < 50; i++) word('w$i', card: reviewCard(now, inDays: 2))];
     await pumpApp(tester, now: now, words: full);
