@@ -280,7 +280,11 @@ class YoutubeClipPlayback extends ClipPlayback {
   }
 
   void _onValue(YoutubePlayerValue v) {
-    if (v.error != YoutubeError.none) onError();
+    // YouTube's frame starts empty (the clip is cued into it), and on the web that
+    // empty embed reports "invalid parameter" a moment after it is ready, while the
+    // cued clip goes on to play. Our video ids come from the catalogue, so only the
+    // errors about the video itself (removed, private, not embeddable...) fail it.
+    if (v.error != YoutubeError.none && v.error != YoutubeError.invalidParam) onError();
     if (v.playerState == _state) return;
     _state = v.playerState;
     // Our bilingual lines replace YouTube's captions.

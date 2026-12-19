@@ -148,6 +148,18 @@ void main() {
     });
   });
 
+  test("the empty frame's \"invalid parameter\" report (web, before the clip is cued) does not fail the clip", () {
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      embed.setState(PlayerState.unknown, error: YoutubeError.invalidParam);
+      async.flushMicrotasks();
+      expect(pb.failed, isFalse);
+      pb.dispose();
+    });
+  });
+
   test('a player error shows the clip as failed', () {
     fakeAsync((async) {
       final pb = make();
