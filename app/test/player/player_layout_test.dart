@@ -161,6 +161,25 @@ void main() {
       await closePlayer(t);
     });
 
+    testWidgets('with a screen reader on, a tap never hides the controls (QA round 6 iPhone)', (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final handle = t.ensureSemantics();
+      final h = await pumpPlayer(t, view: sideways);
+      await t.pump();
+      await h.state(1);
+      await t.pump(const Duration(seconds: 5));
+      await tapOverVideo(t, const Offset(422, 150));
+      await t.pump(const Duration(seconds: 5));
+      expect(find.byType(HiddenPlayerControls), findsNothing);
+      for (final label in ['Previous sentence', 'Next sentence', 'Playback speed', 'Loop this sentence', 'Auto-pause after each sentence']) {
+        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+      }
+      expect(find.bySemanticsLabel(RegExp('^EN subtitles')), findsOneWidget);
+      handle.dispose();
+      await closePlayer(t);
+    });
+
     testWidgets('Back leaves the video', (t) async {
       await pumpPlayer(t, view: sideways);
       await t.pump();

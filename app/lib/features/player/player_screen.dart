@@ -750,6 +750,9 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
   }
 
   void _tap() {
+    // A screen reader keeps the controls on a tap too: hidden, they offer only the
+    // corner button and play / pause (QA round 6 iPhone).
+    if (_controls && MediaQuery.accessibleNavigationOf(context)) return;
     setState(() => _controls = !_controls);
     if (_controls) _scheduleHide();
   }
