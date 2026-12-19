@@ -313,6 +313,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('solo.test/i/MINH4K7'), findsOneWidget);
   });
+
+
+  testWidgets('Share invite opens the share sheet with the link; no sheet: copied instead', (tester) async {
+    MethodCall? shared;
+    var sheet = true;
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+      if (!sheet) throw PlatformException(code: 'none');
+      shared = c;
+      return 'dev.fluttercommunity.plus/share/success';
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final copied = mockClipboard(tester);
+    await pumpInvite(tester);
+    await tester.tap(find.byKey(const ValueKey('invite-share')));
+    await tester.pumpAndSettle();
+    final args = shared!.arguments as Map;
+    expect(args['text'], allOf(contains('+100 free translations'), endsWith('\nhttps://solo.test/i/MINH4K7')));
+    expect(args['subject'], 'Join me on Solo Tube');
+    expect(args['originWidth'], greaterThan(0), reason: 'the iPad popover points at the button');
+    expect(find.text('Link copied'), findsNothing);
+
+    sheet = false;
+    await tester.tap(find.byKey(const ValueKey('invite-share')));
+    await tester.pump();
+    await tester.pump();
+    expect(copied.single, contains('https://solo.test/i/MINH4K7'));
+    expect(find.text('Link copied'), findsOneWidget);
+  });
+
+  testWidgets('a clipboard that refuses says it could not copy', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'denied');
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await pumpInvite(tester);
+    await tester.tap(find.text('Copy'));
+    await tester.pump();
+    expect(find.text("Couldn't copy on this device."), findsOneWidget);
+  });
+
+  testWidgets('no friends yet, or more friends than the list shows', (tester) async {
+    await pumpInvite(tester, growth: FakeGrowth(info: referralInfo(friends: const [])));
+    expect(find.text('No friends yet. When someone signs up with your link, they show up here.'), findsOneWidget);
+    expect(find.text('+0 earned'), findsOneWidget);
+
+    final info = ReferralInfo.fromJson({
+      'code': 'MINH4K7',
+      'url': 'https://solo.test/i/MINH4K7',
+      'joined': 5,
+      'rewarded': 2,
+      'bonus_earned': 200,
+      'friends': [
+        {'name': 'Bao', 'joined_at': '2026-12-17T00:00:00Z', 'rewarded': true},
+        {'name': 'Linh Tran', 'joined_at': '2026-12-01T00:00:00Z', 'rewarded': true},
+      ],
+    });
+    await pumpInvite(tester, growth: FakeGrowth(info: info));
+    expect(find.text('and 3 more'), findsOneWidget);
+  });
+
+  testWidgets('a claim that fails without an answer says to check the connection', (tester) async {
+    final app = await pumpInvite(tester, growth: _Offline());
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('invite-code-field')), 200, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(find.byKey(const ValueKey('invite-code-field')), 'abcd234');
+    await tester.tap(find.byKey(const ValueKey('invite-code-apply')));
+    await tester.pumpAndSettle();
+    expect(app.growth.redeemed.single.$1, 'ABCD234');
+    expect(find.text(const RedeemException('offline').message), findsOneWidget);
+    expect(find.byKey(const ValueKey('invite-code-field')), findsOneWidget, reason: 'they can try again');
+  });
+}
+
+class _Offline extends FakeGrowth {
+  @override
+  Future<RedeemResult> redeem(String code, {required String deviceId}) async {
+    redeemed.add((code, deviceId));
+    throw Exception('socket closed');
+  }
 }
 
 class _FailingGrowth extends FakeGrowth {
