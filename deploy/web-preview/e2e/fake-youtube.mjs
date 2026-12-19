@@ -140,10 +140,11 @@ const EMBED = '<!doctype html><html><body style="margin:0;background:#111"></bod
 
 /// Serves the fake to every page of the Playwright [context]. Options:
 /// `durations` (by id; the catalog's by default) and `ad` ({seconds, at}, or
-/// parsed from E2E_FAKE_AD by default).
-export async function installFakeYoutube(context, { durations = catalogDurations(), ad = parseAd(process.env.E2E_FAKE_AD) } = {}) {
+/// parsed from E2E_FAKE_AD by default), `embed` (the embed page's HTML: the framing
+/// matrix passes the test card of qa/testcard.mjs).
+export async function installFakeYoutube(context, { durations = catalogDurations(), ad = parseAd(process.env.E2E_FAKE_AD), embed = EMBED } = {}) {
   const body = fakeApi({ durations, ad });
   await context.route(/^https:\/\/www\.youtube\.com\/iframe_api/, (r) => r.fulfill({ contentType: 'text/javascript', body }));
-  await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//, (r) => r.fulfill({ contentType: 'text/html', body: EMBED }));
+  await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//, (r) => r.fulfill({ contentType: 'text/html', body: embed }));
   await context.route(/^https:\/\/i\.ytimg\.com\//, (r) => r.fulfill({ status: 404, body: '' }));
 }

@@ -1,0 +1,23 @@
+{
+  "_comment": "The fixed screen matrix every push is tested on (Quoc, 2026-12-19). Phones and tablets use Playwright's device profiles (user agent, touch, pixel ratio); desktop entries are browser windows of that size, also tested in fullscreen. Add a size here and every matrix job picks it up.",
+  "devices": [
+    {"name": "iphone-se",          "kind": "phone",   "profile": "iPhone SE"},
+    {"name": "iphone-15",          "kind": "phone",   "profile": "iPhone 15"},
+    {"name": "iphone-15-land",     "kind": "phone",   "profile": "iPhone 15 landscape"},
+    {"name": "pixel-7",            "kind": "phone",   "profile": "Pixel 7"},
+    {"name": "pixel-7-land",       "kind": "phone",   "profile": "Pixel 7 landscape"},
+    {"name": "ipad-portrait",      "kind": "tablet",  "profile": "iPad Pro 11"},
+    {"name": "ipad-landscape",     "kind": "tablet",  "profile": "iPad Pro 11 landscape"},
+    {"name": "desktop-1024x768",   "kind": "desktop", "width": 1024, "height": 768},
+    {"name": "desktop-1280x720",   "kind": "desktop", "width": 1280, "height": 720},
+    {"name": "desktop-1366x768",   "kind": "desktop", "width": 1366, "height": 768},
+    {"name": "desktop-1440x900",   "kind": "desktop", "width": 1440, "height": 900},
+    {"name": "macbook-1512x982",   "kind": "desktop", "width": 1512, "height": 982},
+    {"name": "macbook-1728x1117",  "kind": "desktop", "width": 1728, "height": 1117},
+    {"name": "desktop-1920x1080",  "kind": "desktop", "width": 1920, "height": 1080},
+    {"name": "desktop-2560x1440",  "kind": "desktop", "width": 2560, "height": 1440},
+    {"name": "ultrawide-3440x1440","kind": "desktop", "width": 3440, "height": 1440},
+    {"name": "narrow-800x1000",    "kind": "desktop", "width": 800,  "height": 1000},
+    {"name": "short-1600x600",     "kind": "desktop", "width": 1600, "height": 600}
+  ]
+}

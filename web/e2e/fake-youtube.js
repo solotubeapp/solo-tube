@@ -2,7 +2,8 @@
 // tests: CI runners get YouTube's bot check and the dev container can't reach YouTube.
 // It plays on a wall clock, reports the same states and calls the same events, so the
 // page's own player layer, captions, learning controls and word card can be tested.
-// window.__ytEndAt (seconds) makes the video end there; window.__ytCalls records calls.
+// window.__ytEndAt (seconds) makes the video end there; window.__ytCalls records calls;
+// window.__ytCard (HTML) is what the embed shows (the framing test card).
 (function () {
   var calls = (window.__ytCalls = []);
   function Player(el, opts) {
@@ -10,6 +11,8 @@
     f.title = 'YouTube video player';
     f.src = 'about:blank';
     f.style.background = 'linear-gradient(135deg,#2E6EBF,#173A6B)';
+    // The framing matrix (e2e/framing.spec.ts) shows qa/testcard.mjs's test card here.
+    if (window.__ytCard) f.srcdoc = window.__ytCard;
     el.replaceWith(f);
     this.f = f;
     this.ev = opts.events || {};

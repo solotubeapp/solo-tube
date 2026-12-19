@@ -1,0 +1,5 @@
+{
+  "_comment": "Unit-test coverage floors (%), read by coverage-gate.mjs --floor <key>. Coverage may only go up: raise a floor whenever coverage rises, and set it to 100 once there (then the gate is exact). The target for every part is 100 (Quoc, 2026-12-19).",
+  "go": 100,
+  "flutter": 96.55
+}

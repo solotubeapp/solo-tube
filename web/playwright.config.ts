@@ -32,6 +32,8 @@ const projects = [
 
 export default defineConfig({
   testDir: './e2e',
+  // The framing matrix has its own config (playwright.framing.config.ts).
+  testIgnore: 'framing.spec.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

@@ -1,0 +1,322 @@
+# The fixed test set every push runs (Quoc, 2026-12-19): bugs are caught when the code
+# is written, not rounds later. One required check, "ci / required", sums it up; main
+# is protected by it (see docs/ci.md).
+#
+# What runs depends on what the branch changed against main (everything on main itself):
+#   always    qa unit tests (framing measurer, device list, coverage gate)
+#   backend/  go vet, go test -race with the 100 % coverage gate, build
+#   app/      flutter analyze, flutter test with the 100 % coverage gate, web build,
+#             Android APK builds (debug, release preflight);
+#             then on the built web app: the framing matrix (every screen of
+#             qa/devices.json in Chromium: watch, fullscreen, rotate), the Android lane
+#             (emulator + Chrome Pixel 7, android.yml) and the iPhone/iPad Safari gate
+#             (iOS Simulator, sim-gate.yml)
+#   web/, landing/, packages/
+#             lint, typecheck, unit tests with the 100 % coverage gate, both builds; then
+#             the user flows (web/e2e/app.spec.ts, landing/e2e) and the web framing
+#             matrix in Chrome, Firefox and Safari (WebKit) on the local build
+# Deploys are not here: web-preview.yml and websites.yml deploy from main.
+name: ci
+on:
+  push:
+  merge_group:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency: {group: "ci-${{ github.ref }}", cancel-in-progress: true}
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.out.outputs.backend }}
+      app: ${{ steps.out.outputs.app }}
+      sites: ${{ steps.out.outputs.sites }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      # Against main's merge base, so a later commit can't hide an earlier change
+      # from the checks. On main (and in the merge queue, and by hand) everything runs.
+      - id: out
+        env: {REF: "${{ github.ref_name }}", EVENT: "${{ github.event_name }}"}
+        run: |
+          if [ "$REF" = main ] || [ "$EVENT" != push ]; then
+            all=true
+          else
+            all=false
+            base=$(git merge-base origin/main HEAD 2>/dev/null || true)
+            [ -n "$base" ] || all=true
+          fi
+          changed() {
+            [ "$all" = true ] && { echo true; return; }
+            if git diff --name-only "$base" HEAD | grep -qE "$1"; then echo true; else echo false; fi
+          }
+          # Shared pieces (qa/, the CI itself) count for every part.
+          shared='^(qa/|tools/ci/|\.github/workflows/ci\.yml)'
+          echo "backend=$(changed "^backend/|$shared")" >> "$GITHUB_OUTPUT"
+          echo "app=$(changed "^app/|^deploy/web-preview/|\.github/workflows/(android|sim-gate)\.yml|$shared")" >> "$GITHUB_OUTPUT"
+          echo "sites=$(changed "^(web|landing|packages)/|^package(-lock)?\.json$|^deploy/web-preview/data/|$shared")" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node --test qa/*.test.mjs tools/ci/*.test.mjs
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: {POSTGRES_USER: solotube, POSTGRES_PASSWORD: solotube, POSTGRES_DB: solotube_test}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U solotube" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    defaults:
+      run: {working-directory: backend}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: go vet ./...
+      - name: Tests (race detector, coverage of every package by every test)
+        run: go test -race -count=1 -coverpkg=./... -coverprofile=cover.out ./...
+        env:
+          TEST_DATABASE_URL: postgres://solotube:solotube@localhost:5432/solotube_test?sslmode=disable
+          TEST_REDIS_URL: redis://localhost:6379/15
+      - name: Coverage 100 %
+        run: node ../tools/ci/coverage-gate.mjs go cover.out --floor go
+      - run: go build ./...
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run: {working-directory: app}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --coverage
+      # *_web.dart files need a browser (dart:js_interop): they are thin shims, tested
+      # by the browser lanes below.
+      - name: Coverage 100 %
+        run: node ../tools/ci/coverage-gate.mjs lcov coverage/lcov.info --root lib --skip '_web\.dart$' --floor flutter
+      - name: Web build (static preview data)
+        run: |
+          flutter build web --release --dart-define=DATA_SOURCE=static
+          rm -rf ../site && cp -r build/web ../site && cp -r ../deploy/web-preview/data ../site/data
+      - uses: actions/upload-artifact@v4
+        with: {name: site, path: site, retention-days: 3}
+
+  # QA round 6 Android N5: the Android app compiles, and the release preflight
+  # (android/app/release_preflight.gradle.kts) refuses store builds that miss the upload
+  # key, Firebase, Google sign-in, an https API_BASE, a SHARE_BASE on the app-links host
+  # or an https SITE_BASE. The preflight is tested on its own (the script), then on the
+  # real project (QA round 7 Android L9): a strict release build without the release
+  # setup must stop at the preflight, and one with stand-in values (a throwaway upload
+  # key, dummy Firebase and backend values) must build.
+  app-apk:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run: {working-directory: app}
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 5
+      - uses: actions/setup-java@v4
+        timeout-minutes: 5
+        with: {distribution: temurin, java-version: "17"}
+      # Gradle's dependency cache: Maven Central answers 429 to runners now and then
+      # (see android.yml).
+      - uses: gradle/actions/setup-gradle@v4
+        timeout-minutes: 5
+        with: {gradle-version: "8.14.3"}
+      - name: Release preflight tests
+        timeout-minutes: 10
+        run: android/test/release_preflight_test.sh
+      - uses: subosito/flutter-action@v2
+        timeout-minutes: 10
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - run: flutter pub get
+        timeout-minutes: 5
+      - name: Debug APK
+        timeout-minutes: 15
+        # One retry after a pause: a rate-limited dependency download is not an app bug.
+        run: flutter build apk --debug || { sleep 60; flutter build apk --debug; }
+      - name: "Real project, strict: a release without the release setup stops at the preflight"
+        timeout-minutes: 10
+        run: |
+          unready() {
+            RELEASE_STRICT=1 flutter build apk --release --dart-define=DATA_SOURCE=static > "$RUNNER_TEMP/unready.log" 2>&1
+          }
+          status=0
+          unready || status=$?
+          # Failed before the preflight (a rate-limited download): once more after a pause.
+          if [ "$status" -ne 0 ] && ! grep -q "Release preflight failed" "$RUNNER_TEMP/unready.log"; then
+            sleep 60; status=0; unready || status=$?
+          fi
+          tail -40 "$RUNNER_TEMP/unready.log"
+          if [ "$status" -eq 0 ]; then echo "::error::the release built without android/key.properties"; exit 1; fi
+          grep -q "Release preflight failed (RELEASE_STRICT=1)" "$RUNNER_TEMP/unready.log" || { echo "::error::the build failed, but not at the preflight"; exit 1; }
+          grep -q "android/key.properties not found" "$RUNNER_TEMP/unready.log"
+      - name: "Real project, strict: a release with stand-in store values builds"
+        timeout-minutes: 20
+        env: {RELEASE_STRICT: "1"}
+        run: |
+          # A throwaway upload key, never used for anything else.
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/ci-upload.jks" -storepass ci-store -keypass ci-store \
+            -alias upload -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI"
+          printf 'storeFile=%s\nstorePassword=ci-store\nkeyAlias=upload\nkeyPassword=ci-store\n' "$RUNNER_TEMP/ci-upload.jks" > android/key.properties
+          build() {
+            flutter build apk --release \
+              --dart-define=FIREBASE_ANDROID_APP_ID=1:000000000000:android:0000000000000000 \
+              --dart-define=FIREBASE_API_KEY_ANDROID=ci-dummy-key \
+              --dart-define=FIREBASE_MESSAGING_SENDER_ID=000000000000 \
+              --dart-define=GOOGLE_SERVER_CLIENT_ID=ci-dummy.apps.googleusercontent.com \
+              --dart-define=API_BASE=https://api.example.com \
+              --dart-define=SHARE_BASE=https://solotube-preview.web.app \
+              --dart-define=SITE_BASE=https://solotube-preview.web.app
+          }
+          build || { sleep 60; build; }
+          rm android/key.properties
+
+  # Every screen of qa/devices.json (Chromium; Flutter's WebGL runs on SwiftShader),
+  # three jobs in parallel.
+  app-framing:
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {shard: ["1/3", "2/3", "3/3"]}
+    defaults:
+      run: {working-directory: deploy/web-preview/e2e}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: site}
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Framing (watch, fullscreen, rotate)
+        env: {E2E_SHARD: "${{ matrix.shard }}", OUT: out-framing}
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory "$GITHUB_WORKSPACE/site" >/tmp/http.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          node framing.mjs http://127.0.0.1:8080
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-framing-${{ strategy.job-index }}
+          path: deploy/web-preview/e2e/out-framing
+          retention-days: 7
+          if-no-files-found: ignore
+
+  app-android:
+    needs: app
+    uses: ./.github/workflows/android.yml
+    permissions: {contents: write}
+
+  app-safari:
+    needs: app
+    uses: ./.github/workflows/sim-gate.yml
+    with: {site-artifact: site}
+
+  sites:
+    needs: changes
+    if: needs.changes.outputs.sites == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit tests (100 % coverage thresholds)
+        run: npm test
+      - name: Build the landing site
+        working-directory: landing
+        env: {SITE_BASE: "https://solotube-landing.web.app", APP_BASE: "https://solotube-web.web.app"}
+        run: npx next build
+      - name: Build the web app
+        working-directory: web
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: {name: landing-out, path: landing/out, retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: web-out, path: web/out, retention-days: 3}
+
+  # User flows and the framing matrix on the local builds, every engine and device.
+  sites-e2e:
+    needs: sites
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [web-flows, web-framing-1, web-framing-2, landing]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: {name: web-out, path: web/out}
+      - uses: actions/download-artifact@v4
+        with: {name: landing-out, path: landing/out}
+      - run: npx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 10
+      - name: Run ${{ matrix.suite }}
+        env: {E2E_SHOTS_DIR: "${{ github.workspace }}/shots", SUITE: "${{ matrix.suite }}"}
+        run: |
+          case "$SUITE" in
+            web-flows) cd web && npx playwright test ;;
+            web-framing-1) cd web && npx playwright test -c playwright.framing.config.ts --shard=1/2 ;;
+            web-framing-2) cd web && npx playwright test -c playwright.framing.config.ts --shard=2/2 ;;
+            landing) cd landing && npx playwright test ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "${{ matrix.suite }}-shots", path: shots, retention-days: 7, if-no-files-found: ignore}
+
+  # The one check main requires. Skipped parts (nothing changed there) are fine; a
+  # failed or cancelled one is not.
+  required:
+    if: always()
+    needs: [changes, qa, backend, app, app-apk, app-framing, app-android, app-safari, sites, sites-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env: {RESULTS: "${{ toJSON(needs) }}"}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json, sys
+          bad = {k: v["result"] for k, v in json.load(sys.stdin).items() if v["result"] not in ("success", "skipped")}
+          print("\n".join(f"{k}: {v}" for k, v in bad.items()) or "all checks passed or were not needed")
+          sys.exit(1 if bad else 0)'

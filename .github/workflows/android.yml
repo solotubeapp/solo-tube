@@ -11,9 +11,9 @@
 name: android
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/**"]
-    paths: ["app/**", "deploy/web-preview/**", ".github/workflows/android.yml"]
+  # Run by ci.yml on every push that touches the app (one of the checks behind
+  # "ci / required").
+  workflow_call:
 permissions:
   contents: write
 jobs:
