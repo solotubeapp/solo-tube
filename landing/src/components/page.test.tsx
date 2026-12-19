@@ -91,13 +91,29 @@ describe('sections', () => {
     );
     const jump = screen.getByRole('link', { name: en.hero.notify });
     expect(jump).toHaveAttribute('href', '#download');
-    jump.click();
+    const scroll = vi.fn();
+    const orig = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
+    jump.dispatchEvent(ev);
+    // no fragment navigation (it would take the focus away again): pushState + scroll instead
+    expect(ev.defaultPrevented).toBe(true);
+    expect(window.location.hash).toBe('#download');
+    expect(scroll).toHaveBeenCalledOnce();
     expect(document.getElementById('download-email')).toHaveFocus();
+    // a second tap does not add another history entry
+    const len = window.history.length;
+    jump.click();
+    expect(window.history.length).toBe(len);
+    window.history.replaceState(null, '', '/');
+    Element.prototype.scrollIntoView = orig;
   });
 
   it('the hero "Notify me" still jumps when the field is missing', () => {
     render(<Hero t={en} appBase="https://app.test" />);
-    expect(() => screen.getByRole('link', { name: en.hero.notify }).click()).not.toThrow();
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
+    screen.getByRole('link', { name: en.hero.notify }).dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false); // the plain #download jump
   });
 
   it('hero survives an app URL that is not a URL', () => {

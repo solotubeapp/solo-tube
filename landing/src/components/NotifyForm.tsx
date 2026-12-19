@@ -1,7 +1,7 @@
 'use client';
 
 import { Icon } from '@solotube/ui';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import type { Landing, Locale } from '@/content/landing';
 import { submitNotify, type NotifyResult, type NotifySource } from '@/lib/notify';
 import l from './Landing.module.css';
@@ -30,6 +30,7 @@ export function NotifyForm({
   const fieldId = inputId ?? id;
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<NotifyResult | null>(null);
 
   const onSubmit = async (e: FormEvent) => {
@@ -40,6 +41,8 @@ export function NotifyForm({
     setBusy(false);
     setResult(r);
     if (r === 'done') setEmail('');
+    // Back to the field, so the visitor can fix the address right away.
+    else if (r === 'invalid') input.current?.focus();
   };
 
   const message = result === null ? '' : t[result === 'done' ? 'done' : result];
@@ -51,6 +54,7 @@ export function NotifyForm({
           <Icon name="mail" size={17} />
           <span className="sr">{t.label}</span>
           <input
+            ref={input}
             id={fieldId}
             type="email"
             inputMode="email"

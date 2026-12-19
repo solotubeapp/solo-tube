@@ -18,8 +18,8 @@ export function Footer({ t, appBase, supportEmail }: { t: Landing; appBase: stri
         [f.links.open, appBase],
       ],
     },
-    { h: f.support, links: [[f.links.help + en, '/support', true], [f.links.contact, `mailto:${supportEmail}`], [f.links.deleteAccount + en, '/delete-account', true]] },
-    { h: f.legal, links: [[f.links.privacy + en, '/privacy', true], [f.links.terms + en, '/terms', true]] },
+    { h: f.support, links: [[f.links.help, '/support', true], [f.links.contact, `mailto:${supportEmail}`], [f.links.deleteAccount, '/delete-account', true]] },
+    { h: f.legal, links: [[f.links.privacy, '/privacy', true], [f.links.terms, '/terms', true]] },
   ];
   return (
     <footer className={l.foot}>
@@ -39,7 +39,15 @@ export function Footer({ t, appBase, supportEmail }: { t: Landing; appBase: stri
                 {c.links.map(([label, href, english]) => (
                   <li key={href}>
                     <a href={href} hrefLang={english && en ? 'en' : undefined}>
-                      {label}
+                      <span>
+                        {label}
+                        {english && en ? (
+                          <>
+                            {' '}
+                            <span className={l.nowrap}>{en}</span>
+                          </>
+                        ) : null}
+                      </span>
                     </a>
                   </li>
                 ))}

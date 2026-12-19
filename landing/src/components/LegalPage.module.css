@@ -63,7 +63,9 @@
 }
 
 .toc a {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   padding: 6px 0;
   color: var(--t2);
   text-decoration: none;

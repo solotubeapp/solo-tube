@@ -622,7 +622,7 @@ export const vi: Landing = {
     },
     rights: '© 2026 Solo Tube',
     disclaimer: 'YouTube là nhãn hiệu của Google LLC. Solo Tube là ứng dụng độc lập, không liên kết với và không được YouTube hay Google bảo trợ.',
-    inEnglish: '\u00a0(tiếng\u00a0Anh)',
+    inEnglish: '(tiếng Anh)',
   },
   shot: {
     paused: 'Đã tạm dừng',

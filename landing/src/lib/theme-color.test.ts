@@ -20,6 +20,13 @@ describe('themeColorScript', () => {
     await new Promise((r) => setTimeout(r, 0)); // MutationObserver callbacks are microtasks
     expect(meta.getAttribute('content')).toBe(THEME_COLORS.dark);
     expect(second.getAttribute('content')).toBe(THEME_COLORS.dark);
+    // a tag React adds to <head> later (hydration) is set too
+    const late = document.createElement('meta');
+    late.name = 'theme-color';
+    late.content = THEME_COLORS.light;
+    document.head.append(late);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(late.getAttribute('content')).toBe(THEME_COLORS.dark);
   });
 
   it('does nothing without the meta tag or MutationObserver', () => {

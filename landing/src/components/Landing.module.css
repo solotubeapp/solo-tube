@@ -111,6 +111,8 @@
 .seg a {
   position: relative;
   height: 28px;
+  min-width: 40px;
+  justify-content: center;
   padding: 0 10px;
   border-radius: 999px;
   display: flex;
@@ -186,6 +188,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-top: 20px;
+}
+.sheetOpen {
+  width: 100%;
   margin-top: 20px;
 }
 
@@ -1282,9 +1288,14 @@
   display: inline-flex;
   align-items: center;
   min-height: 40px;
+  min-width: 40px;
   padding: 6px 0;
   line-height: 1.35;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+/* Keeps "(tiếng Anh)" whole; the break goes before it. */
+.nowrap {
+  white-space: nowrap;
 }
 @media (pointer: coarse) {
   .fl a {

@@ -169,6 +169,9 @@ export function Nav({ t, appBase }: { t: Landing; appBase: string }) {
               <LangSwitch t={t} onFollow={follow} />
               <ThemeToggle toDark={t.nav.toDark} toLight={t.nav.toLight} className={l.themeBtn} />
             </div>
+            <a className={`btn primary lg ${l.sheetOpen}`} href={appBase}>
+              {t.nav.open}
+            </a>
           </div>
         </div>
       ) : null}

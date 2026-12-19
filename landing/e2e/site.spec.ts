@@ -209,11 +209,23 @@ async function belowHeader(page: Page, selector: string) {
     .toBeGreaterThanOrEqual(-1);
 }
 
-test('"Notify me when the app launches" shows the whole download card', async ({ page }) => {
+test('"Notify me when the app launches" shows the whole download card, cursor in its email field', async ({ page }) => {
   await page.goto('/');
   await page.locator('a[href="#download"]').first().click();
   await expect(page.locator('#download')).toBeInViewport();
   await belowHeader(page, '#download');
+  await expect(page).toHaveURL(/#download$/);
+  await page.waitForTimeout(800); // after the smooth scroll: the focus must still be there
+  await expect(page.locator('#download-email')).toBeFocused();
+});
+
+test('"(tiếng Anh)" in the Vietnamese footer never splits', async ({ page }) => {
+  await page.goto('/vi');
+  const heights = await page.locator('footer a[hreflang="en"] span span').evaluateAll((els) =>
+    els.map((e) => e.getClientRects().length),
+  );
+  expect(heights.length).toBe(4);
+  for (const n of heights) expect(n).toBe(1);
 });
 
 test('section links from a legal page go to that section of the landing page', async ({ page }) => {

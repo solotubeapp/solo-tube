@@ -52,6 +52,7 @@ describe('NotifyForm', () => {
     await userEvent.click(screen.getByRole('button', { name: en.notify.submit }));
     expect(await screen.findByText(en.notify.invalid)).toBeInTheDocument();
     expect(screen.getByLabelText('Email address')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Email address')).toHaveFocus(); // back in the field to fix it
     expect(f).not.toHaveBeenCalled();
     // typing again clears the error
     await userEvent.type(screen.getByLabelText('Email address'), 'x');
@@ -272,7 +273,9 @@ describe('Nav', () => {
       const close = screen.getByRole('button', { name: en.nav.closeMenu });
       expect(close).toHaveFocus();
       await user.tab({ shift: true });
-      const theme = within(dialog).getAllByRole('button').at(-1)!;
+      // the last stop is "Open Solo Tube", so the app is reachable from the menu on any phone
+      const theme = within(dialog).getByRole('link', { name: en.nav.open });
+      expect(theme).toHaveAttribute('href', 'https://app.test');
       expect(theme).toHaveFocus();
       await user.tab();
       expect(close).toHaveFocus();
