@@ -57,6 +57,8 @@ function contextOptions(d) {
     if (!p) throw new Error(`unknown Playwright profile "${d.profile}"`);
     return { ...p, deviceScaleFactor: Math.min(2, p.deviceScaleFactor || 1) };
   }
+  // A bare size: a desktop window, or a phone/tablet size no profile has (touch).
+  if (d.kind !== 'desktop') return { viewport: { width: d.width, height: d.height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
   return { viewport: { width: d.width, height: d.height }, deviceScaleFactor: 1 };
 }
 
