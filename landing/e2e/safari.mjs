@@ -53,6 +53,10 @@ try {
   await driver.executeScript("document.querySelector('a[href=\"#download\"]').click()");
   await driver.sleep(1500);
   check((await gap('#download')) >= -1, 'hero "Notify me" shows the whole download card');
+  check(
+    (await driver.executeScript('return document.activeElement && document.activeElement.id')) === 'download-email',
+    'hero "Notify me" leaves the cursor in the download email field',
+  );
   await driver.get(base + '/privacy');
   await driver.findElement(By.css('header nav a[href="/#pricing"]')).click();
   await driver.wait(until.urlContains('/#pricing'), 10_000);
