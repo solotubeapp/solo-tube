@@ -262,8 +262,9 @@ void main() {
           await doubleTap(0.8);
           final m = await at('$id-07-seek-paused', [300, 1500, 3000]);
           final after = (m['t'] as num?)?.toDouble();
-          if (before != null && after != null && after < before + 3)
+          if (before != null && after != null && after < before + 3) {
             fail('$id: double tap right did not seek forward ($before -> $after)');
+          }
         });
         await step('$id resume', () async {
           await showControls('Play');
@@ -276,8 +277,9 @@ void main() {
           await doubleTap(0.8);
           final m = await at('$id-09-seek-playing', [300, 1000, 2500]);
           final after = (m['t'] as num?)?.toDouble();
-          if (before != null && after != null && after < before + 3)
+          if (before != null && after != null && after < before + 3) {
             fail('$id: double tap right while playing did not seek forward ($before -> $after)');
+          }
           await doubleTap(0.2);
           await at('$id-10-seek-back', [300, 1500]);
         });
