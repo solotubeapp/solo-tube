@@ -1,9 +1,14 @@
 // Walks through every wave-1 screen on a real device/simulator and takes a
-// screenshot of each (UI review); the ios-screens workflow runs it on an iPhone simulator. Run with:
+// screenshot of each (UI review); the ios-screens workflow runs it on an iPhone
+// simulator and on an iPad simulator in portrait and in landscape. Run with:
 //   flutter drive --driver=test_driver/integration_test.dart \
 //     --target=integration_test/screens_test.dart -d <device> \
 //     --dart-define=DATA_SOURCE=static --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
-//     --dart-define=SIGNIN_PREVIEW=true
+//     --dart-define=SIGNIN_PREVIEW=true [--dart-define=ORIENTATION=landscape|portrait]
+//
+// Every step that fails, and every Flutter error (overflow, failed image, ...), is
+// listed in the test's failure message at the end; the tour itself never stops.
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
@@ -13,12 +18,26 @@ import 'package:solo_tube/features/home/video_card.dart';
 import 'package:solo_tube/features/player/subtitle_band.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/main.dart' as app;
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+/// '' leaves the device as it is; 'portrait' or 'landscape' turns the app first.
+const _orientation = String.fromEnvironment('ORIENTATION');
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('screens', (t) async {
     final failures = <String>[];
+
+    // Flutter errors (overflows, failed images, ...) are collected with their
+    // details instead of ending as an anonymous "Multiple exceptions (N)".
+    final errors = <String>[];
+    final testHandler = FlutterError.onError;
+    FlutterError.onError = (d) {
+      final where = d.context?.toDescription() ?? '';
+      final text = d.exceptionAsString().split('\n').take(6).join(' | ');
+      errors.add('${d.library ?? 'flutter'}: $text${where.isEmpty ? '' : ' ($where)'}');
+    };
 
     // Video playback never "settles", so wait by pumping frames for a while.
     Future<void> wait(int ms) async {
@@ -27,6 +46,18 @@ void main() {
         await t.pump(const Duration(milliseconds: 100));
       }
     }
+
+    // Waits up to [ms] for [done]; true if it happened.
+    Future<bool> waitFor(bool Function() done, {int ms = 20000}) async {
+      final end = DateTime.now().add(Duration(milliseconds: ms));
+      while (DateTime.now().isBefore(end)) {
+        if (done()) return true;
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      return done();
+    }
+
+    Size screen() => t.view.physicalSize / t.view.devicePixelRatio;
 
     Future<void> shot(String name, {int waitMs = 1200}) async {
       await wait(waitMs);
@@ -39,22 +70,32 @@ void main() {
 
     // One failing step must not stop the rest of the tour.
     Future<void> step(String name, Future<void> Function() body) async {
+      final before = errors.length;
       try {
         await body();
       } catch (e) {
-        failures.add('$name: $e');
+        failures.add('$name: ${e.toString().split('\n').first}');
         debugPrint('STEP FAILED $name: $e');
+      }
+      for (final e in errors.skip(before)) {
+        failures.add('$name: $e');
       }
     }
 
     Future<void> tapText(String text, {bool last = false}) async {
       final f = find.text(text);
-      await t.tap(last ? f.last : f.first, warnIfMissed: false);
+      if (f.evaluate().isEmpty) throw StateError('no "$text" on screen');
+      final target = last ? f.last : f.first;
+      await t.ensureVisible(target);
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(target, warnIfMissed: false);
       await wait(600);
     }
 
     Future<void> tapLabel(String label) async {
-      await t.tap(find.bySemanticsLabel(label).first, warnIfMissed: false);
+      final f = find.bySemanticsLabel(label);
+      if (f.evaluate().isEmpty) throw StateError('no "$label" on screen');
+      await t.tap(f.first, warnIfMissed: false);
       await wait(600);
     }
 
@@ -63,9 +104,91 @@ void main() {
       GoRouter.of(ctx).push(location, extra: extra);
     }
 
+    String location() {
+      final ctx = t.element(find.byType(Scaffold).last);
+      return GoRouter.of(ctx).routerDelegate.currentConfiguration.uri.path;
+    }
+
+    // The player (and the app's controls over it).
+    final playerFinder = find.byType(YoutubePlayer);
+    YoutubePlayerController controller() => t.widget<YoutubePlayer>(playerFinder.first).controller;
+    // No player on screen (natively a refused video is swapped for its thumbnail): unknown.
+    PlayerState state() => playerFinder.evaluate().isEmpty ? PlayerState.unknown : controller().value.playerState;
+    Rect playerRect() => t.getRect(playerFinder.first);
+    bool playing() => state() == PlayerState.playing || state() == PlayerState.buffering;
+
+    // YouTube refuses playback on some CI runners ("Sign in to confirm you're not
+    // a bot"); the app then shows its can't-play line. Steps that need a playing
+    // video are reported BLOCKED (skipped), not failed (owner's rule).
+    var blocked = false;
+    bool cantPlayShown() => find.textContaining("can't play this video").evaluate().isNotEmpty;
+    Future<void> needsPlayback(String name, Future<void> Function() body) async {
+      if (blocked || cantPlayShown()) {
+        blocked = true;
+        failures.add('BLOCKED $name: skipped, YouTube refused playback on this runner');
+        return;
+      }
+      await body();
+    }
+
+    // The app's controls hide 4 s after playback starts; a tap on the video shows them.
+    Future<void> showControls(String button) async {
+      for (var i = 0; i < 3; i++) {
+        final f = find.bySemanticsLabel(button);
+        if (f.evaluate().isNotEmpty) {
+          final op = t.widgetList<AnimatedOpacity>(find.ancestor(of: f.first, matching: find.byType(AnimatedOpacity)));
+          if (op.isEmpty || op.first.opacity > 0.5) return;
+        }
+        final r = controller().value.fullScreenOption.enabled ? Offset.zero & screen() : playerRect();
+        await t.tapAt(Offset(r.left + r.width * 0.3, r.top + r.height * 0.7));
+        await wait(700);
+      }
+    }
+
+    // Taps words of a subtitle line until the word sheet opens.
+    Future<bool> tapWord(Finder line) async {
+      for (final fx in [0.3, 0.6, 0.15, 0.8, 0.45]) {
+        if (find.byType(WordSheet).evaluate().isNotEmpty) break;
+        final lines = line.evaluate();
+        if (lines.isEmpty) {
+          await wait(1000);
+          continue;
+        }
+        final text = find.descendant(of: line.first, matching: find.byType(RichText)).first;
+        final r = t.getRect(text);
+        await t.tapAt(Offset(r.left + r.width * fx, r.top + 12));
+        await wait(1500);
+      }
+      return find.byType(WordSheet).evaluate().isNotEmpty;
+    }
+
+    // Closes a sheet or dialog by a tap on its barrier.
+    Future<void> tapBarrier(Offset at) async {
+      await t.tapAt(at);
+      await wait(1500);
+    }
+
+    if (_orientation == 'landscape') {
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    } else if (_orientation == 'portrait') {
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    }
+
     await (await SharedPreferences.getInstance()).clear();
     app.main();
     await wait(4000);
+
+    await step('orientation', () async {
+      final size = screen();
+      if (_orientation == 'landscape' && size.width <= size.height) {
+        await waitFor(() => screen().width > screen().height, ms: 8000);
+      }
+      final now = screen();
+      final landscape = now.width > now.height;
+      if ((_orientation == 'landscape' && !landscape) || (_orientation == 'portrait' && landscape)) {
+        throw StateError('the screen did not turn $_orientation (logical size $now)');
+      }
+    });
 
     await step('welcome', () => shot('01-welcome'));
     await step('language', () async {
@@ -96,50 +219,117 @@ void main() {
     });
     await step('player', () async {
       await t.tap(find.byType(VideoCardTile).first);
-      await shot('09-player-ready', waitMs: 6000);
-      await tapLabel('Play');
-      await shot('10-player-playing', waitMs: 9000);
-    });
-    await step('word sheet', () async {
-      final band = t.getRect(find.byType(BilingualLine).first);
-      for (final dx in [-0.2, 0.1, -0.05, 0.25, -0.3]) {
-        if (find.byType(WordSheet).evaluate().isNotEmpty) break;
-        await t.tapAt(Offset(band.center.dx + band.width * dx, band.top + 14));
-        await wait(1500);
-      }
-      await shot('11-word-sheet', waitMs: 2500);
-      await tapText('Save word');
-      await shot('12-word-saved');
-      await t.tapAt(const Offset(200, 60));
       await wait(1500);
+      // The thumbnail YouTube shows until the video is cued covers the app's
+      // controls (and swallows taps), so wait for the player first.
+      if (!await waitFor(
+        () =>
+            cantPlayShown() ||
+            (playerFinder.evaluate().isNotEmpty && state() != PlayerState.unknown && state() != PlayerState.unStarted),
+        ms: 45000,
+      )) {
+        failures.add('player: the video was not ready after 45 s (YouTube state ${state()})');
+      }
+      await shot('09-player-ready', waitMs: 1500);
+      if (cantPlayShown()) {
+        blocked = true;
+        for (var i = 0; i < failures.length; i++) {
+          if (failures[i].startsWith('player:')) failures[i] = 'BLOCKED ${failures[i]}';
+        }
+        throw StateError('BLOCKED: YouTube refused this video on this runner before it played');
+      }
+      await showControls('Play');
+      await tapLabel('Play');
+      if (!await waitFor(playing, ms: 20000)) {
+        failures.add(
+          "player: a tap on the app's Play button did not start playback (YouTube state ${state()}); started it through the controller",
+        );
+        if (playerFinder.evaluate().isNotEmpty) controller().playVideo();
+        if (!await waitFor(() => playing() || cantPlayShown(), ms: 20000) || cantPlayShown()) {
+          if (cantPlayShown()) {
+            blocked = true;
+            await shot('10-player-blocked');
+            // The earlier notes about this player were caused by the refusal too.
+            for (var i = 0; i < failures.length; i++) {
+              if (failures[i].startsWith('player:')) failures[i] = 'BLOCKED ${failures[i]}';
+            }
+            throw StateError('BLOCKED: the video did not play (YouTube state ${state()}); YouTube refused this runner');
+          }
+          throw StateError('the video did not play (YouTube state ${state()})');
+        }
+      }
+      // A subtitle line under the video.
+      await waitFor(
+        () => find.byWidgetPredicate((w) => w is BilingualLine && !w.overlay).evaluate().isNotEmpty,
+        ms: 20000,
+      );
+      await shot('10-player-playing', waitMs: 5000);
     });
+    await step(
+      'word sheet',
+      () => needsPlayback('word sheet', () async {
+        if (!await tapWord(find.byWidgetPredicate((w) => w is BilingualLine && !w.overlay))) {
+          throw StateError('a tap on a subtitle word did not open the word sheet');
+        }
+        await shot('11-word-sheet', waitMs: 2500);
+        await tapText('Save word');
+        await shot('12-word-saved');
+        await tapBarrier(const Offset(200, 60));
+        if (find.byType(WordSheet).evaluate().isNotEmpty) throw StateError('the word sheet did not close');
+      }),
+    );
     await step('speed', () async {
       await tapLabel('Playback speed');
       await shot('13-speed-sheet');
-      await t.tapAt(const Offset(200, 60));
-      await wait(1000);
+      await tapBarrier(const Offset(200, 60));
     });
     await step('transcript', () async {
       await tapText('Transcript');
       await shot('14-transcript', waitMs: 2500);
       await tapText('Hide');
     });
-    await step('fullscreen', () async {
-      final video = t.getRect(find.byType(BilingualLine).first);
-      await t.tapAt(Offset(video.center.dx, video.top - 100)); // show the video controls
-      await wait(400);
-      await tapLabel('Fullscreen');
-      await shot('15-fullscreen', waitMs: 4000);
-      await wait(4000); // controls fade out: clean fullscreen with subtitles only
-      await shot('16-fullscreen-clean');
-      final size = t.view.physicalSize / t.view.devicePixelRatio;
-      await t.tapAt(Offset(size.width / 2, size.height / 2));
-      await wait(500);
-      await tapLabel('Exit fullscreen');
-      await wait(2500);
-    });
+    await step(
+      'fullscreen',
+      () => needsPlayback('fullscreen', () async {
+        if (!playing()) controller().playVideo(); // the word sheet pauses the video
+        await waitFor(playing, ms: 10000);
+        await showControls('Fullscreen');
+        await tapLabel('Fullscreen');
+        await shot('15-fullscreen', waitMs: 4000);
+        await wait(4000); // controls fade out: clean fullscreen with subtitles only
+        await shot('16-fullscreen-clean');
+        // The word sheet in fullscreen: a side panel over the paused video.
+        final overlayLine = find.byWidgetPredicate((w) => w is BilingualLine && w.overlay);
+        await waitFor(() => overlayLine.evaluate().isNotEmpty, ms: 15000);
+        if (await tapWord(overlayLine)) {
+          await shot('16b-fullscreen-word-sheet', waitMs: 2000);
+          await tapBarrier(Offset(screen().width * 0.15, screen().height / 2));
+        } else {
+          failures.add('fullscreen: a tap on a subtitle word did not open the word panel');
+        }
+        await showControls('Exit fullscreen');
+        await tapLabel('Exit fullscreen');
+        await wait(2500);
+        if (controller().value.fullScreenOption.enabled) throw StateError('Exit fullscreen did not leave fullscreen');
+      }),
+    );
     await step('back home', () async {
+      if (playing()) controller().pauseVideo();
+      if (playerFinder.evaluate().isNotEmpty && controller().value.fullScreenOption.enabled) {
+        failures.add('back home: still in fullscreen after the fullscreen step; left it through the controller');
+        controller().exitFullScreen();
+        await wait(2500);
+      }
       await tapLabel('Back');
+      await wait(2000);
+      if (playerFinder.evaluate().isNotEmpty || location().startsWith('/watch')) {
+        failures.add(
+          "back home: a tap on the player's Back button did not leave the player (the button is under the video overlay); went back through the router",
+        );
+        GoRouter.of(t.element(playerFinder.evaluate().isNotEmpty ? playerFinder.first : find.byType(Scaffold).last))
+            .pop();
+        await wait(2000);
+      }
       await shot('17-home-continue-bar', waitMs: 2500);
     });
     await step('tabs', () async {
@@ -163,6 +353,14 @@ void main() {
       await shot('24-edit-topics', waitMs: 2000);
     });
 
-    if (failures.isNotEmpty) debugPrint('FAILED STEPS:\n${failures.join('\n')}');
-  }, timeout: const Timeout(Duration(minutes: 10)));
+    await SystemChrome.setPreferredOrientations([]);
+    FlutterError.onError = testHandler;
+    t.takeException(); // collected above, with details
+    final size = screen();
+    for (final f in failures.where((f) => f.startsWith('BLOCKED'))) {
+      debugPrint('SKIPPED (YouTube bot check): $f');
+    }
+    final real = failures.where((f) => !f.startsWith('BLOCKED') && !f.contains(': BLOCKED')).toList();
+    expect(real, isEmpty, reason: 'screen ${size.width.round()}x${size.height.round()}:\n${real.join('\n')}');
+  }, timeout: const Timeout(Duration(minutes: 15)));
 }
