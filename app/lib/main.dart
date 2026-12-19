@@ -34,6 +34,10 @@ import 'features/premium/premium_startup.dart';
 import 'firebase_options.dart';
 import 'widgets/config_error_app.dart';
 
+// coverage:ignore-start
+// The process bootstrap: Firebase, platform plugins and runApp do not exist in
+// `flutter test`. It is run by integration_test/ on devices; the pieces it wires
+// (repositories, auth, push, Premium startup, the router) have their own tests.
 Future<void> main() async {
   // Web: real paths (/words, /channel/xyz) instead of /#/words; hosting serves
   // index.html for every path. Old hash links are rewritten before the router starts.
@@ -116,6 +120,7 @@ Future<void> main() async {
   GoRouter.optionURLReflectsImperativeAPIs = true;
   runApp(UncontrolledProviderScope(container: container, child: const SoloTubeApp()));
 }
+// coverage:ignore-end
 
 /// Moves a guest's history into the account they just signed in to. Sign-in never
 /// fails because of it: on network trouble it retries, and if the server still can't
