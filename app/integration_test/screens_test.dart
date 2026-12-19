@@ -112,7 +112,8 @@ void main() {
     // The player (and the app's controls over it).
     final playerFinder = find.byType(YoutubePlayer);
     YoutubePlayerController controller() => t.widget<YoutubePlayer>(playerFinder.first).controller;
-    PlayerState state() => controller().value.playerState;
+    // No player on screen (natively a refused video is swapped for its thumbnail): unknown.
+    PlayerState state() => playerFinder.evaluate().isEmpty ? PlayerState.unknown : controller().value.playerState;
     Rect playerRect() => t.getRect(playerFinder.first);
     bool playing() => state() == PlayerState.playing || state() == PlayerState.buffering;
 
@@ -122,7 +123,8 @@ void main() {
     var blocked = false;
     bool cantPlayShown() => find.textContaining("can't play this video").evaluate().isNotEmpty;
     Future<void> needsPlayback(String name, Future<void> Function() body) async {
-      if (blocked) {
+      if (blocked || cantPlayShown()) {
+        blocked = true;
         failures.add('BLOCKED $name: skipped, YouTube refused playback on this runner');
         return;
       }
@@ -221,12 +223,21 @@ void main() {
       // The thumbnail YouTube shows until the video is cued covers the app's
       // controls (and swallows taps), so wait for the player first.
       if (!await waitFor(
-        () => playerFinder.evaluate().isNotEmpty && state() != PlayerState.unknown && state() != PlayerState.unStarted,
+        () =>
+            cantPlayShown() ||
+            (playerFinder.evaluate().isNotEmpty && state() != PlayerState.unknown && state() != PlayerState.unStarted),
         ms: 45000,
       )) {
         failures.add('player: the video was not ready after 45 s (YouTube state ${state()})');
       }
       await shot('09-player-ready', waitMs: 1500);
+      if (cantPlayShown()) {
+        blocked = true;
+        for (var i = 0; i < failures.length; i++) {
+          if (failures[i].startsWith('player:')) failures[i] = 'BLOCKED ${failures[i]}';
+        }
+        throw StateError('BLOCKED: YouTube refused this video on this runner before it played');
+      }
       await showControls('Play');
       await tapLabel('Play');
       if (!await waitFor(playing, ms: 20000)) {
@@ -304,7 +315,7 @@ void main() {
     );
     await step('back home', () async {
       if (playing()) controller().pauseVideo();
-      if (controller().value.fullScreenOption.enabled) {
+      if (playerFinder.evaluate().isNotEmpty && controller().value.fullScreenOption.enabled) {
         failures.add('back home: still in fullscreen after the fullscreen step; left it through the controller');
         controller().exitFullScreen();
         await wait(2500);

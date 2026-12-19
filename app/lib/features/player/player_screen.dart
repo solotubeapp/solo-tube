@@ -248,6 +248,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Web fullscreen is laid out here (see PlayerSession.pseudoFullscreen). The player
     // keeps the same place in the tree either way, so the iframe is never reloaded.
     final fs = s.pseudoFullscreen;
+    final nativeRefused = !kIsWeb && s.playerError != null;
     return PopScope(
       canPop: !fs,
       onPopInvokedWithResult: (didPop, _) {
@@ -259,10 +260,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             height: fs ? MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top : null,
             child: Stack(
               children: [
-                Center(child: player),
+                // Natively, once YouTube refuses the video the plugin keeps its own
+                // loading cover over our controls (state -1) and swallows taps: the
+                // player is swapped for the thumbnail, with the screen's back button.
+                Center(child: nativeRefused ? _RefusedVideo(session: s) : player),
                 // Natively the player is drawn in an overlay above this screen, so
                 // its back button lives in the player's overlay (_PlayerOverlay).
-                if (!fs && kIsWeb)
+                if (!fs && (kIsWeb || nativeRefused))
                   Positioned(
                     left: 8,
                     top: 8,
@@ -1330,5 +1334,23 @@ class _AdOverlay extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// The video's thumbnail in place of a player YouTube refused (native only).
+class _RefusedVideo extends StatelessWidget {
+  const _RefusedVideo({required this.session});
+  final PlayerSession session;
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 16 / 9,
+    child: ColoredBox(
+      color: Colors.black,
+      child: Opacity(
+        opacity: 0.5,
+        child: ThumbImage(videoId: session.videoId, url: session.detail?.card.thumbnailUrl ?? ''),
+      ),
+    ),
   );
 }

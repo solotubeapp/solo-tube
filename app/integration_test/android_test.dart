@@ -104,7 +104,11 @@ void main() {
       _hostGet('fail', {'msg': msg});
     }
 
-    Rect playerRect() => t.getRect(find.byType(YoutubePlayer).first);
+    // A video YouTube refused is shown as its thumbnail instead of the player.
+    Rect playerRect() {
+      final f = find.byType(YoutubePlayer);
+      return t.getRect(f.evaluate().isNotEmpty ? f.first : find.byType(AspectRatio).first);
+    }
 
     // One YouTube-UI checkpoint. Returns the host's answer (state, time, leaks).
     var videoId = '';
@@ -185,9 +189,11 @@ void main() {
         await body();
       } catch (e) {
         final cantPlay = find.textContaining("can't play this video right now").evaluate().isNotEmpty;
-        fail(blocked && cantPlay
-            ? 'BLOCKED (follows from YouTube\'s bot check: the app shows "YouTube can\'t play this video right now" instead of subtitles and controls): $name: $e'
-            : '$name: $e');
+        fail(
+          blocked && cantPlay
+              ? 'BLOCKED (follows from YouTube\'s bot check: the app shows "YouTube can\'t play this video right now" instead of subtitles and controls): $name: $e'
+              : '$name: $e',
+        );
       }
     }
 
@@ -219,9 +225,11 @@ void main() {
         }
         if (m['state'] != 1) {
           blocked = RegExp(r'not a bot|Sign in to confirm').hasMatch('${m['err'] ?? ''}');
-          fail(blocked
-              ? 'BLOCKED: $id: YouTube refused playback on this runner ("Sign in to confirm you\'re not a bot"); play, pause, seek, next/previous sentence and loop could not be tested'
-              : '$id: a tap on the app\'s Play button did not start playback (YouTube state ${m['state']}, t=${m['t']}, YouTube error "${m['err'] ?? ''}")');
+          fail(
+            blocked
+                ? 'BLOCKED: $id: YouTube refused playback on this runner ("Sign in to confirm you\'re not a bot"); play, pause, seek, next/previous sentence and loop could not be tested'
+                : '$id: a tap on the app\'s Play button did not start playback (YouTube state ${m['state']}, t=${m['t']}, YouTube error "${m['err'] ?? ''}")',
+          );
         }
       });
       // The YouTube-UI check still runs in the state YouTube is in; the steps that
@@ -233,56 +241,58 @@ void main() {
         await at('$id-04-tap-video', [400, 1200, 3000]);
       });
       if (!blocked) {
-      await step('$id playing', () async {
-        await at('$id-03-playing', [6000]);
-      });
-      await step('$id tap on video', () async {
-        final r = playerRect();
-        await t.tapAt(Offset(r.left + r.width * 0.2, r.top + r.height * 0.5));
-        await at('$id-04-tap-video', [400, 1200, 3000]);
-        await t.tapAt(Offset(r.left + r.width * 0.8, r.top + r.height * 0.3));
-        await at('$id-05-tap2-video', [400, 2000]);
-      });
-      await step('$id pause', () async {
-        await showControls('Pause');
-        await tapLabel('Pause');
-        final m = await at('$id-06-paused', [500, 2000, 6000]);
-        if (m['state'] != 2) fail('$id: the app\'s Pause button did not pause (YouTube state ${m['state']})');
-      });
-      await step('$id seek while paused', () async {
-        final before = await time();
-        await doubleTap(0.8);
-        final m = await at('$id-07-seek-paused', [300, 1500, 3000]);
-        final after = (m['t'] as num?)?.toDouble();
-        if (before != null && after != null && after < before + 3) fail('$id: double tap right did not seek forward ($before -> $after)');
-      });
-      await step('$id resume', () async {
-        await showControls('Play');
-        await tapLabel('Play');
-        final m = await at('$id-08-resume', [300, 1500, 4000]);
-        if (m['state'] != 1) fail('$id: Play after pause did not resume (YouTube state ${m['state']})');
-      });
-      await step('$id seek while playing', () async {
-        final before = await time();
-        await doubleTap(0.8);
-        final m = await at('$id-09-seek-playing', [300, 1000, 2500]);
-        final after = (m['t'] as num?)?.toDouble();
-        if (before != null && after != null && after < before + 3) fail('$id: double tap right while playing did not seek forward ($before -> $after)');
-        await doubleTap(0.2);
-        await at('$id-10-seek-back', [300, 1500]);
-      });
-      await step('$id next and previous sentence', () async {
-        await tapLabel('Next sentence');
-        await at('$id-11-next-sentence', [300, 1500]);
-        await tapLabel('Previous sentence');
-        await at('$id-12-previous-sentence', [300, 1500]);
-      });
-      await step('$id loop', () async {
-        await tapLabel('Loop this sentence');
-        await at('$id-13-loop', [1000, 6000]);
-        await tapLabel('Loop this sentence');
-        await wait(500);
-      });
+        await step('$id playing', () async {
+          await at('$id-03-playing', [6000]);
+        });
+        await step('$id tap on video', () async {
+          final r = playerRect();
+          await t.tapAt(Offset(r.left + r.width * 0.2, r.top + r.height * 0.5));
+          await at('$id-04-tap-video', [400, 1200, 3000]);
+          await t.tapAt(Offset(r.left + r.width * 0.8, r.top + r.height * 0.3));
+          await at('$id-05-tap2-video', [400, 2000]);
+        });
+        await step('$id pause', () async {
+          await showControls('Pause');
+          await tapLabel('Pause');
+          final m = await at('$id-06-paused', [500, 2000, 6000]);
+          if (m['state'] != 2) fail('$id: the app\'s Pause button did not pause (YouTube state ${m['state']})');
+        });
+        await step('$id seek while paused', () async {
+          final before = await time();
+          await doubleTap(0.8);
+          final m = await at('$id-07-seek-paused', [300, 1500, 3000]);
+          final after = (m['t'] as num?)?.toDouble();
+          if (before != null && after != null && after < before + 3)
+            fail('$id: double tap right did not seek forward ($before -> $after)');
+        });
+        await step('$id resume', () async {
+          await showControls('Play');
+          await tapLabel('Play');
+          final m = await at('$id-08-resume', [300, 1500, 4000]);
+          if (m['state'] != 1) fail('$id: Play after pause did not resume (YouTube state ${m['state']})');
+        });
+        await step('$id seek while playing', () async {
+          final before = await time();
+          await doubleTap(0.8);
+          final m = await at('$id-09-seek-playing', [300, 1000, 2500]);
+          final after = (m['t'] as num?)?.toDouble();
+          if (before != null && after != null && after < before + 3)
+            fail('$id: double tap right while playing did not seek forward ($before -> $after)');
+          await doubleTap(0.2);
+          await at('$id-10-seek-back', [300, 1500]);
+        });
+        await step('$id next and previous sentence', () async {
+          await tapLabel('Next sentence');
+          await at('$id-11-next-sentence', [300, 1500]);
+          await tapLabel('Previous sentence');
+          await at('$id-12-previous-sentence', [300, 1500]);
+        });
+        await step('$id loop', () async {
+          await tapLabel('Loop this sentence');
+          await at('$id-13-loop', [1000, 6000]);
+          await tapLabel('Loop this sentence');
+          await wait(500);
+        });
       }
       await step('$id fullscreen${blocked ? ' (while YouTube refused playback)' : ''}', () async {
         await showControls('Fullscreen');
