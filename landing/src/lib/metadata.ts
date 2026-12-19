@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { config, SITE_NAME } from './config';
+import { THEME_COLORS } from './theme-color';
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#212121' },
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-  ],
+  // Dark is the site's default theme; RootShell's script follows the visitor's choice.
+  themeColor: THEME_COLORS.dark,
   colorScheme: 'dark light',
 };
 

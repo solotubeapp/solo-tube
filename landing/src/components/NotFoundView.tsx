@@ -1,5 +1,4 @@
 import { Logo } from '@solotube/ui';
-import Link from 'next/link';
 import { config } from '@/lib/config';
 import { PageShell } from './PageShell';
 
@@ -11,9 +10,11 @@ export function NotFoundView() {
         <h1 className="h1">This page isn’t here</h1>
         <p className="muted">The page you are looking for may have moved or been removed.</p>
         <p style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
-          <Link className="btn primary" href="/">
+          {/* A plain link: the static host does not serve Next's client-navigation payloads (*.txt). */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a className="btn primary" href="/">
             Go to the homepage
-          </Link>
+          </a>
           <a className="btn ghost" href={config.appBase}>
             Open Solo Tube
           </a>

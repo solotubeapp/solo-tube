@@ -196,3 +196,73 @@ test('unknown pages show the 404 page', async ({ page }) => {
   expect(res?.status()).toBe(404);
   await expect(page.getByRole('link', { name: /home|trang chủ|Solo Tube/i }).first()).toBeVisible();
 });
+
+/** The top of a section is not hidden under the sticky header. */
+async function belowHeader(page: Page, selector: string) {
+  await expect
+    .poll(async () =>
+      page.evaluate((sel) => {
+        const header = document.querySelector('header')!.getBoundingClientRect().bottom;
+        return Math.round(document.querySelector(sel)!.getBoundingClientRect().top - header);
+      }, selector),
+    )
+    .toBeGreaterThanOrEqual(-1);
+}
+
+test('"Notify me when the app launches" shows the whole download card', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('a[href="#download"]').first().click();
+  await expect(page.locator('#download')).toBeInViewport();
+  await belowHeader(page, '#download');
+});
+
+test('section links from a legal page go to that section of the landing page', async ({ page }) => {
+  await page.goto('/privacy');
+  const menuBtn = page.locator('button[aria-controls="landing-menu"]');
+  if (await menuBtn.isVisible()) await menuBtn.click();
+  await page.getByRole('link', { name: 'Pricing' }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/#pricing$/);
+  await expect(page.locator('#pricing')).toBeInViewport();
+  await belowHeader(page, '#pricing');
+});
+
+test('phone menu: Back closes it, Tab stays inside it', async ({ page }) => {
+  await page.goto('/');
+  const menuBtn = page.locator('button[aria-controls="landing-menu"]');
+  test.skip(!(await menuBtn.isVisible()), 'wide screens have no menu sheet');
+  const url = page.url();
+  await menuBtn.click();
+  const menu = page.getByRole('dialog');
+  await expect(menu).toBeVisible();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    expect(await menu.evaluate((m) => m.contains(document.activeElement))).toBe(true);
+  }
+  await page.goBack();
+  await expect(menu).toBeHidden();
+  expect(page.url()).toBe(url);
+  // a section link: one Back returns to the top of the page, not to an empty menu entry
+  await menuBtn.click();
+  await menu.getByRole('link', { name: 'FAQ' }).click();
+  await expect(page).toHaveURL(/#faq$/);
+  await belowHeader(page, '#faq');
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+});
+
+test('touch screens get 44 px targets', async ({ page }) => {
+  await page.goto('/');
+  test.skip(!(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)), 'mouse devices');
+  const small = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('footer a, button[aria-pressed], nav[aria-label="Language"] a')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width) continue;
+      const after = getComputedStyle(el, '::after');
+      const extra = after.content !== 'none' ? -2 * parseFloat(after.top || '0') : 0;
+      if (r.height + extra < 43.5) out.push(`${el.textContent?.trim()} ${Math.round(r.height + extra)}`);
+    }
+    return out;
+  });
+  expect(small).toEqual([]);
+});

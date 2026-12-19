@@ -17,7 +17,8 @@ import { libraryMonth } from '@/lib/library';
 import { AudioChip } from './AudioChip';
 import l from './Landing.module.css';
 import { NotifyForm } from './NotifyForm';
-import { Frame, PhoneShot } from './Shots';
+import { ClipsShot, PhoneShot } from './PhoneShots';
+import { Frame } from './Shots';
 import { Pointer } from './Pointer';
 
 const Check = () => <Icon name="check" size={14} strokeWidth={2.6} className={l.check} />;
@@ -33,7 +34,9 @@ export function Thumb({ id, size = 'mq', className, children }: { id: string; si
 }
 
 export function Library({ t, stats }: { t: Landing; stats: LibraryStats }) {
-  const n = (v: number) => v.toLocaleString('en-US');
+  // No data (a build without the library export): show nothing rather than zeros.
+  if (stats.videos === 0) return null;
+  const n = (v: number) => v.toLocaleString(t.locale === 'vi' ? 'vi-VN' : 'en-US');
   const values = [stats.videos, stats.clips, stats.lines, stats.words];
   const month = libraryMonth(stats.exportedAt, t.locale);
   return (
@@ -112,13 +115,13 @@ export function Features({ t }: { t: Landing }) {
                 <span lang={t.locale}>{f.click.noun}</span>
               </div>
               <div className={l.auds}>
-                <AudioChip className={l.aud} src={WORD_DEMO.audio.us} label={`US ${WORD_DEMO.word}`}>
+                <AudioChip className={l.aud} src={WORD_DEMO.audio.us} label={fill(sh.listen.us, { word: WORD_DEMO.word })}>
                   US {WORD_DEMO.ipaUs}
                 </AudioChip>
-                <AudioChip className={l.aud} src={WORD_DEMO.audio.uk} label={`UK ${WORD_DEMO.word}`}>
+                <AudioChip className={l.aud} src={WORD_DEMO.audio.uk} label={fill(sh.listen.uk, { word: WORD_DEMO.word })}>
                   UK {WORD_DEMO.ipaUk}
                 </AudioChip>
-                <AudioChip className={l.aud} src={WORD_DEMO.audio.slow} label={`${sh.slow} ${WORD_DEMO.word}`}>
+                <AudioChip className={l.aud} src={WORD_DEMO.audio.slow} label={fill(sh.listen.slow, { word: WORD_DEMO.word })}>
                   <span lang={t.locale}>{sh.slow}</span>
                 </AudioChip>
               </div>
@@ -457,9 +460,9 @@ function StoreBadge({ kind, t, href }: { kind: 'ios' | 'android'; t: Landing['do
   const inner = (
     <>
       <Icon name={kind === 'ios' ? 'apple' : 'gplay'} size={26} />
-      <span>
+      <span aria-hidden={href ? undefined : true}>
         <span className={l.badgeSmall} style={{ display: 'block' }}>
-          {href ? (kind === 'ios' ? 'Download on the' : 'Get it on') : t.soon}
+          {href ? (kind === 'ios' ? t.onAppStore : t.onGooglePlay) : t.soon}
         </span>
         <span className={l.badgeBig} style={{ display: 'block' }}>
           {kind === 'ios' ? t.appStore : t.googlePlay}
@@ -472,7 +475,7 @@ function StoreBadge({ kind, t, href }: { kind: 'ios' | 'android'; t: Landing['do
       {inner}
     </a>
   ) : (
-    <span className={l.badge} aria-label={`${kind === 'ios' ? t.appStore : t.googlePlay}: ${t.soon}`}>
+    <span className={l.badge} role="img" aria-label={`${kind === 'ios' ? t.appStore : t.googlePlay}: ${t.soon}`}>
       {inner}
     </span>
   );
@@ -498,7 +501,13 @@ export function Download({ t, apiBase, stores }: { t: Landing; apiBase: string; 
             <div className={l.dlOnce}>{d.once}</div>
           </div>
           <div className={l.dlPhone}>
-            <PhoneShot t={t} alt={d.phoneAlt} />
+            {/* Desktop and tablet: the Watch screen; phones already saw it in the hero, so the Clips screen. */}
+            <div className={l.dlWatch}>
+              <PhoneShot t={t} alt={d.phoneAlt} />
+            </div>
+            <div className={l.dlClips}>
+              <ClipsShot t={t} alt={d.clipsAlt} />
+            </div>
           </div>
         </div>
       </div>

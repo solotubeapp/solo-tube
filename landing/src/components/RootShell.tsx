@@ -2,6 +2,7 @@ import { themeInitScript } from '@solotube/ui';
 import { Inter } from 'next/font/google';
 import type { ReactNode } from 'react';
 import type { Locale } from '@/content/landing';
+import { themeColorScript } from '@/lib/theme-color';
 import '../app/globals.css';
 
 const inter = Inter({
@@ -17,6 +18,7 @@ export function RootShell({ lang, children }: { lang: Locale; children: ReactNod
       <body>
         {/* Blocking and first in <body>: applies a saved light theme before anything paints. */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeColorScript }} />
         {children}
       </body>
     </html>

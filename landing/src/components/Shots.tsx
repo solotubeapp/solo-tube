@@ -1,4 +1,4 @@
-import { Icon, Logo } from '@solotube/ui';
+import { Icon } from '@solotube/ui';
 import { WATCH, ytThumb } from '@/content/demo';
 import { fill, type Landing } from '@/content/landing';
 import s from './Shot.module.css';
@@ -79,13 +79,13 @@ export function WatchShot({ t, alt, host }: { t: Landing; alt: string; host: str
             <div className={s.card}>
               <div className={s.cardHead}>
                 <span className={s.cardWord}>{e.word}</span>
-                <span className={s.lvl}>{e.level} word</span>
+                <span className={s.lvl}>{fill(sh.levelWord, { level: e.level })}</span>
                 <span className={s.x}>
                   <Icon name="x" size={18} />
                 </span>
               </div>
               <div className={s.pos}>
-                noun · {sh.plural} <b>{e.lemma}</b>
+                {sh.noun} · {sh.plural} <b>{e.lemma}</b>
               </div>
               <Audios t={sh} />
               <div className={s.divider} />
@@ -181,89 +181,6 @@ export function WatchShot({ t, alt, host }: { t: Landing; alt: string; host: str
           </div>
         </div>
       </div>
-    </figure>
-  );
-}
-
-/**
- * Phone shot: the mobile Watch screen with the word card open as a bottom sheet
- * (pronunciation tip open, video paused behind it). Always dark, like the player.
- */
-export function PhoneShot({ t, alt, framed = true }: { t: Landing; alt: string; framed?: boolean }) {
-  const e = WATCH.entry;
-  const sh = t.shot;
-  const screen = (
-    <div className={s.screen} aria-hidden="true">
-      <div className={s.mtop}>
-        <Logo size={26} title={null} />
-        <span>Solo Tube</span>
-        <span className={s.grow} />
-        <Icon name="search" />
-        <Icon name="bell" />
-      </div>
-      <div className={s.mplayer}>
-        <Frame src={ytThumb(WATCH.videoId, 'hq')} />
-        <Caption />
-        <div className={s.bar}>
-          <b className={s.played} style={{ width: `${WATCH.progress * 100}%` }} />
-        </div>
-      </div>
-      <div className={s.mbody}>
-        <div className={s.mtitle}>{WATCH.title}</div>
-        <div className={s.mmeta}>{WATCH.channel}</div>
-        <div className={s.mlctl}>
-          <span className={s.lb}>
-            <Icon name="prev" />
-          </span>
-          <span className={s.lb}>
-            <Icon name="next" />
-          </span>
-          <span className={s.lb}>1x</span>
-          <span className={`${s.lb} ${s.lbOn}`}>EN</span>
-          <span className={`${s.lb} ${s.lbOn}`}>VI</span>
-          <span className={s.lb}>
-            <Icon name="loop" />
-          </span>
-        </div>
-      </div>
-      <div className={s.scrim} />
-      <div className={s.sheet}>
-        <div className={s.grab} />
-        <div className={s.cardHead}>
-          <span className={s.cardWord}>{e.word}</span>
-          <span className={s.lvl}>{e.level} word</span>
-        </div>
-        <div className={s.pos}>
-          noun · {sh.plural} <b>{e.lemma}</b>
-        </div>
-        <Audios t={sh} />
-        <div className={s.divider} />
-        <div className={s.mean}>{e.meaning}</div>
-        <div className={s.def}>{e.definition}</div>
-        <div className={s.tip}>
-          <div className={s.cardHead}>
-            <Icon name="mic" />
-            <span className={s.grow}>{sh.tip}</span>
-            <Icon name="chevUp" />
-          </div>
-          <p>{e.tip}</p>
-        </div>
-        <div className={s.actions}>
-          <span className={`${s.act} ${s.actPrimary}`}>
-            <Icon name="bookmark" />
-            {sh.saveWord}
-          </span>
-          <span className={s.act}>
-            <Icon name="sparkle" />
-            {sh.aiExplain}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-  return (
-    <figure className={s.shot} role="img" aria-label={alt}>
-      {framed ? <div className={s.phone}>{screen}</div> : <div className={s.mshot}>{screen}</div>}
     </figure>
   );
 }

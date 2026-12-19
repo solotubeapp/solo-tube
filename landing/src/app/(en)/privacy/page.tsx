@@ -32,8 +32,9 @@ export default function PrivacyPage() {
       toc={TOC}
       intro={
         <p>
-          Solo Tube helps you learn English with YouTube videos. This policy explains what we collect when you use the Solo Tube apps for iPhone and Android,
-          the Solo Tube web app and this website, why we collect it, and the choices you have. We do not sell your personal data and we do not show ads.
+          Solo Tube helps you learn English with YouTube videos. This policy explains what we collect when you use the Solo Tube apps for iPhone and Android
+          (once they launch), the Solo Tube web app and this website, why we collect it, and the choices you have. We do not sell your personal data, and Solo
+          Tube adds no ads of its own; videos play in YouTube’s player, which may show YouTube’s ads.
         </p>
       }
     >
@@ -83,7 +84,8 @@ export default function PrivacyPage() {
       <h3>This website</h3>
       <p>
         This website does not use advertising or analytics cookies. It stores your light or dark theme choice in your browser’s local storage. Our hosting and
-        CDN provider processes IP addresses to deliver and protect the site.
+        CDN provider processes IP addresses to deliver and protect the site. Video thumbnails on this website load directly from YouTube’s image servers
+        (i.ytimg.com), so Google receives your IP address and browser details when you view them.
       </p>
 
       <h2 id="youtube">YouTube and Google</h2>

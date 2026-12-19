@@ -2,7 +2,8 @@ import { Icon } from '@solotube/ui';
 import type { Landing } from '@/content/landing';
 import l from './Landing.module.css';
 import { Pointer } from './Pointer';
-import { PhoneShot, WatchShot } from './Shots';
+import { PhoneShot } from './PhoneShots';
+import { WatchShot } from './Shots';
 
 export function Hero({ t, appBase }: { t: Landing; appBase: string }) {
   const h = t.hero;
@@ -19,6 +20,7 @@ export function Hero({ t, appBase }: { t: Landing; appBase: string }) {
         <span className={l.pill}>
           <b>{h.pillTag}</b>
           {h.pill}
+          <Icon name="chevRight" size={14} />
         </span>
         <h1 className={l.disp} id="hero-title">
           {h.title}

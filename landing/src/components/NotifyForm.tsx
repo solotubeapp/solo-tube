@@ -39,7 +39,7 @@ export function NotifyForm({
   };
 
   const message = result === null ? '' : t[result === 'done' ? 'done' : result];
-  const ok = result === 'done';
+  const tone = result === 'done' ? l.notifyOk : result === 'preview' ? l.notifyInfo : l.notifyErr;
   return (
     <form className={`${dark ? l.dark : ''} ${className ?? ''}`} onSubmit={onSubmit} noValidate>
       <div className={l.notify}>
@@ -51,6 +51,7 @@ export function NotifyForm({
             type="email"
             inputMode="email"
             autoComplete="email"
+            enterKeyHint="send"
             placeholder={t.placeholder}
             value={email}
             onChange={(e) => {
@@ -66,7 +67,7 @@ export function NotifyForm({
           {busy ? t.sending : t.submit}
         </button>
       </div>
-      <p id={`${id}-msg`} role="status" className={`${l.notifyMsg} ${ok ? l.notifyOk : l.notifyErr}`}>
+      <p id={`${id}-msg`} role="status" className={`${l.notifyMsg} ${tone}`}>
         {message}
       </p>
     </form>

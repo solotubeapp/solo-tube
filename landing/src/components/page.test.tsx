@@ -9,7 +9,8 @@ import { NotFoundView } from './NotFoundView';
 import { PageShell } from './PageShell';
 import { RootShell } from './RootShell';
 import { Download, Library } from './Sections';
-import { PhoneShot, WatchShot } from './Shots';
+import { ClipsShot, PhoneShot } from './PhoneShots';
+import { WatchShot } from './Shots';
 
 describe('LandingPage', () => {
   it('renders every section in English', async () => {
@@ -21,6 +22,11 @@ describe('LandingPage', () => {
     expect(lib).toHaveTextContent('2,095');
     expect(lib).toHaveTextContent('1,858');
     expect(lib).toHaveTextContent('December 2026');
+    // the download card: the Watch phone on desktop, the Clips phone on phones
+    expect(screen.getByRole('img', { name: en.download.phoneAlt })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: en.download.clipsAlt, hidden: true })).toBeInTheDocument();
+    // site-wide links only exist in English: no "(in English)" marker here
+    expect(screen.getByRole('link', { name: en.footer.links.privacy })).not.toHaveAttribute('hreflang');
     // both plans, the 12-month plan picked
     expect(screen.getByRole('radio', { name: /12 months/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /6 months/ })).not.toBeChecked();
@@ -42,16 +48,28 @@ describe('LandingPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(viCopy.hero.title);
     expect(document.querySelector('.dispVi')).toBeNull();
     expect(screen.getAllByText('Câu 11 / 171').length).toBeGreaterThan(0);
+    // Vietnamese number grouping
+    const lib = screen.getByRole('heading', { name: viCopy.library.kicker }).closest('section')!;
+    expect(lib).toHaveTextContent('2.095');
+    // English-only pages are labelled as such
+    expect(screen.getByRole('link', { name: `${viCopy.footer.links.privacy} (tiếng Anh)` })).toHaveAttribute('hreflang', 'en');
   });
 
   it('builds metadata and JSON-LD per language', () => {
     expect(landingMetadata('en')).toMatchObject({ alternates: { canonical: '/' }, title: { absolute: en.meta.title } });
+    // the page's openGraph keeps the site-wide fields
+    expect(landingMetadata('vi').openGraph).toMatchObject({ siteName: 'Solo Tube', type: 'website', locale: 'vi_VN', url: '/vi' });
     expect(landingMetadata('vi')).toMatchObject({ alternates: { canonical: '/vi', languages: { vi: '/vi', en: '/' } } });
     expect(landingJsonLd('vi')).toMatchObject({ inLanguage: 'vi', offers: { price: '0' } });
   });
 });
 
 describe('sections', () => {
+  it('library is left out when there is no library data', () => {
+    const { container } = render(<Library t={en} stats={{ videos: 0, clips: 0, lines: 0, words: 0, exportedAt: '' }} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('library hides the note when the export date is unknown', () => {
     render(<Library t={en} stats={{ videos: 1, clips: 2, lines: 3, words: 4, exportedAt: '' }} />);
     expect(screen.queryByText(/Counted from/)).not.toBeInTheDocument();
@@ -89,9 +107,40 @@ describe('sections', () => {
         <WatchShot t={en} alt="watch" host="app.test" />
       </>,
     );
-    expect(container.querySelector('.phone')).toBeInTheDocument();
-    expect(container.querySelector('.mshot')).toBeInTheDocument();
+    expect(container.querySelector('.phone .screen.dark')).toBeInTheDocument();
+    // the bare phone (hero) follows the page theme
+    expect(container.querySelector('.bare .screen:not(.dark)')).toBeInTheDocument();
     expect(within(screen.getByRole('img', { name: 'watch' })).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByRole('img', { name: 'framed' })).toHaveTextContent('B1 word');
+    expect(screen.getByRole('img', { name: 'framed' })).toHaveTextContent('noun · plural of resource');
+  });
+
+  it('shots are fully Vietnamese on the Vietnamese page', () => {
+    render(
+      <>
+        <PhoneShot t={viCopy} alt="phone" />
+        <WatchShot t={viCopy} alt="watch" host="app.test" />
+      </>,
+    );
+    for (const name of ['phone', 'watch']) {
+      const shot = screen.getByRole('img', { name });
+      expect(shot).toHaveTextContent('Từ B1');
+      expect(shot).toHaveTextContent('danh từ · số nhiều của resource');
+      expect(shot).not.toHaveTextContent('B1 word');
+    }
+    expect(screen.getByRole('img', { name: 'phone' })).toHaveTextContent('Theo dõi');
+  });
+
+  it('the Clips phone shot shows a playing clip, its buttons and the tab bar', () => {
+    render(<ClipsShot t={viCopy} alt="clips" />);
+    const shot = screen.getByRole('img', { name: 'clips' });
+    expect(shot).toHaveTextContent('It will seem completely impossible.');
+    expect(shot).toHaveTextContent('0:08 / 0:37');
+    expect(shot).toHaveTextContent('TIẾP THEO · vuốt lên');
+    expect(shot.querySelector('.navOn')).toHaveTextContent('Clip');
+    expect(shot.querySelector('.chipOn')).toHaveTextContent('Cho bạn');
+    expect(shot.querySelector('.wSaved')).toHaveTextContent('impossible');
+    expect(within(shot).queryAllByRole('button')).toHaveLength(0);
   });
 });
 
@@ -101,6 +150,7 @@ describe('shells', () => {
     expect(html).toContain('lang="vi"');
     expect(html).toContain('t-dark');
     expect(html).toContain('solotube.theme');
+    expect(html).toContain('theme-color');
   });
 
   it('PageShell wraps content in nav, main and footer', () => {
