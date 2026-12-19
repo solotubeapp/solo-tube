@@ -261,7 +261,12 @@ func (s *Server) postExplain(w http.ResponseWriter, r *http.Request) {
 	}
 	if !created {
 		// A concurrent request opened this line first (maybe about another word):
-		// keep this answer in that session.
+		// keep this answer in that session. That request spent the use, so the quota
+		// shown is read again rather than the one from before it.
+		if q, err = s.explainQuotaOf(r); err != nil {
+			s.internal(w, r, err)
+			return
+		}
 		if _, ok := sessionAnswer(e, in.Focus); !ok {
 			if e2, err := s.Store.AddExplainFocus(ctx, uid, e.ID, in.Focus, ab, ExplainMaxFocusWords); err == nil {
 				e = e2

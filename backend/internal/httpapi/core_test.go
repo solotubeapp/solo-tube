@@ -58,10 +58,11 @@ func (e *env) exec(sql string, args ...any) {
 
 // failQuery makes only the statements whose text matches the SQL LIKE pattern fail
 // when they read table, so a test can break one of several queries on the same table.
-// The table is swapped for an updatable view over it; the returned func restores it.
+// The table is swapped for an updatable view over it (the check is a one-time filter,
+// so it also fails reads that find no rows); the returned func restores it.
 func (e *env) failQuery(table, like string) (restore func()) {
 	e.t.Helper()
-	e.exec(`CREATE OR REPLACE FUNCTION test_fail_query(pat text) RETURNS boolean LANGUAGE plpgsql AS $$
+	e.exec(`CREATE OR REPLACE FUNCTION test_fail_query(pat text) RETURNS boolean LANGUAGE plpgsql STABLE AS $$
 		BEGIN
 			IF current_query() ILIKE pat THEN RAISE EXCEPTION 'injected failure'; END IF;
 			RETURN true;
