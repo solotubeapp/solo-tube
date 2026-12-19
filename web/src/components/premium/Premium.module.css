@@ -1,0 +1,359 @@
+/* Premium (before launch): pitch + plans side by side, then Free vs Premium. */
+.page {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+.hero {
+  display: flex;
+  gap: 48px;
+  align-items: flex-start;
+}
+.pitch {
+  flex: 1;
+  min-width: 0;
+}
+.badge {
+  height: 26px;
+  padding: 0 10px;
+  gap: 6px;
+  text-transform: uppercase;
+}
+.h1 {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -1.2px;
+  line-height: 1.1;
+  margin-top: 16px;
+  max-width: 420px;
+}
+.benefits {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 15px;
+}
+.benefits li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tick {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--gsoft);
+  color: var(--gt);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.freeNote {
+  margin-top: 24px;
+  font-size: 13px;
+  line-height: 19px;
+  max-width: 380px;
+}
+.buy {
+  width: 540px;
+  flex: none;
+}
+.plans {
+  display: flex;
+  gap: 16px;
+  border: 0;
+  margin: 0;
+  padding: 12px 0 0;
+}
+.plan {
+  flex: 1;
+  position: relative;
+  border-radius: 16px;
+  background: var(--s1);
+  padding: 20px;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+.sel {
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+.plan:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.planName {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 16px;
+}
+.rad {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--t3);
+  flex: none;
+}
+.sel .rad {
+  background: var(--green);
+  box-shadow: inset 0 0 0 5px var(--s1);
+}
+:global(.t-light) .plan {
+  background: #ffffff;
+}
+:global(.t-light) .sel .rad {
+  box-shadow: inset 0 0 0 5px #ffffff;
+}
+.save {
+  position: absolute;
+  top: -12px;
+  right: 16px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: var(--green);
+  color: #0b2614;
+  display: flex;
+  align-items: center;
+}
+.price {
+  margin-top: 16px;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+}
+.trial {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  align-items: flex-start;
+}
+.trial :global(svg),
+.opens > :global(svg),
+.yes :global(svg),
+.gt {
+  color: var(--gt);
+}
+.trial :global(svg) {
+  flex: none;
+  margin-top: 1px;
+}
+.notify {
+  margin-top: 16px;
+  padding: 20px;
+  background: var(--s2);
+}
+.opens {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.opens > :global(svg) {
+  flex: none;
+  margin-top: 1px;
+}
+.opens :global(.muted) {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--input);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t2);
+}
+.field:focus-within {
+  box-shadow: inset 0 0 0 2px var(--t1);
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+.field input::placeholder {
+  color: var(--t3);
+}
+.notify p {
+  margin: 8px 0 0;
+}
+.ok {
+  color: var(--gt);
+}
+.err {
+  color: #f2555a;
+}
+.compareT {
+  margin-top: 56px;
+}
+.tableBox {
+  margin-top: 16px;
+  overflow: hidden;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.table th,
+.table td {
+  padding: 12px 16px;
+  text-align: left;
+  font-size: 14px;
+  vertical-align: middle;
+}
+.table thead th {
+  padding-top: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t2);
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+.table thead th:nth-child(2) {
+  width: 200px;
+}
+.table thead th:nth-child(3) {
+  width: 300px;
+}
+.table thead th.gt {
+  color: var(--gt);
+}
+.table tbody th {
+  font-weight: 500;
+}
+.table tbody tr > * {
+  border-top: 1px solid var(--line);
+}
+.yes {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+.yes :global(svg) {
+  flex: none;
+}
+.mBar,
+.short {
+  display: none;
+}
+
+@media (max-width: 1099px) {
+  .hero {
+    flex-direction: column;
+    gap: 32px;
+  }
+  .buy {
+    width: 100%;
+    max-width: 560px;
+  }
+}
+@media (max-width: 699px) {
+  .page {
+    padding: 4px 16px 140px;
+  }
+  .h1 {
+    font-size: 30px;
+    letter-spacing: -0.8px;
+    line-height: 1.12;
+    margin-top: 12px;
+  }
+  .benefits {
+    margin-top: 18px;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .hero {
+    gap: 22px;
+  }
+  .freeNote,
+  .long {
+    display: none;
+  }
+  .short {
+    display: flex;
+  }
+  .plans {
+    gap: 10px;
+  }
+  .plan {
+    padding: 16px 14px;
+  }
+  .planName {
+    font-size: 15px;
+  }
+  .price {
+    margin-top: 12px;
+    font-size: 24px;
+    letter-spacing: -0.6px;
+  }
+  .plan :global(.muted) {
+    font-size: 13px;
+  }
+  .notify {
+    padding: 16px;
+  }
+  .inlineBtn {
+    display: none;
+  }
+  .compareT {
+    margin-top: 40px;
+  }
+  .table th,
+  .table td {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .table thead th:nth-child(2) {
+    width: 30%;
+  }
+  .table thead th:nth-child(3) {
+    width: 34%;
+  }
+  .mBar {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--bg) 24%);
+    text-align: center;
+  }
+  .mBar :global(.btn) {
+    width: 100%;
+  }
+  .mBar :global(.cap) {
+    margin-top: 8px;
+  }
+}

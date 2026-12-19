@@ -339,8 +339,12 @@
   .watchMode .main {
     padding-bottom: 0;
   }
-  .watchMode .mNav {
+  .watchMode .mNav,
+  .focus .mNav {
     display: none;
+  }
+  .focus .main {
+    padding-bottom: 0;
   }
 }
 .mSearch {

@@ -23,6 +23,8 @@ import Review, { metadata as reviewMeta } from './(en)/words/review/page';
 import ReviewVi, { metadata as reviewMetaVi } from './(vi)/vi/words/review/page';
 import Dictation, { metadata as dictationMeta } from './(en)/words/dictation/page';
 import DictationVi, { metadata as dictationMetaVi } from './(vi)/vi/words/dictation/page';
+import Premium, { metadata as premiumMeta } from './(en)/premium/page';
+import PremiumVi, { metadata as premiumMetaVi } from './(vi)/vi/premium/page';
 
 /** Pages return async server components; resolve them the way React would. */
 async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
@@ -134,6 +136,14 @@ describe('app routes', () => {
     expect(dictationMetaVi.title).toBe('Nghe chép');
     for (const P of [Words, WordsVi, Review, ReviewVi, Dictation, DictationVi]) render(await resolve(P())).unmount();
     vi.unstubAllGlobals();
+  });
+
+  it('renders Premium in both languages', async () => {
+    expect(premiumMeta).toMatchObject({ title: 'Premium', alternates: { canonical: '/premium' } });
+    expect(premiumMetaVi).toMatchObject({ alternates: { canonical: '/vi/premium' } });
+    render(await resolve(PremiumVi())).unmount();
+    render(await resolve(Premium()));
+    expect(screen.getByRole('heading', { level: 1, name: 'Understand every word you hear' })).toBeInTheDocument();
   });
 
   it('layouts set the document language and Open Graph locale', () => {

@@ -152,6 +152,7 @@ export function AppShell({
   mode = 'browse',
   query = '',
   searchPage = false,
+  focus = false,
   children,
 }: {
   active: NavKey;
@@ -160,6 +161,8 @@ export function AppShell({
   query?: string;
   /** Phones: the top bar is Back + the search box (Search page). */
   searchPage?: boolean;
+  /** Phones: a page of its own (Premium): only a close button on top, no tab bar. */
+  focus?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -188,7 +191,7 @@ export function AppShell({
       <a className="skip" href="#main">
         {t.common.skip}
       </a>
-      <div className={`${mode === 'watch' ? s.watchMode : ''} ${collapsed ? s.collapsed : ''}`}>
+      <div className={`${mode === 'watch' ? s.watchMode : ''} ${focus ? s.focus : ''} ${collapsed ? s.collapsed : ''}`}>
         <header className={s.top}>
           <div className={s.left}>
             <button type="button" className="ibtn" aria-label={t.shell.openMenu} onClick={toggleMenu} aria-expanded={drawer}>
@@ -209,7 +212,18 @@ export function AppShell({
             {signInButton('btn ghost')}
           </div>
         </header>
-        {searchPage ? (
+        {focus ? (
+          <header className={s.mTop} style={{ paddingLeft: 4 }}>
+            <button
+              type="button"
+              className="ibtn"
+              aria-label={t.common.close}
+              onClick={() => (window.history.length > 1 ? router.back() : router.push(href('/')))}
+            >
+              <Icon name="x" size={22} />
+            </button>
+          </header>
+        ) : searchPage ? (
           <header className={`${s.mTop} ${s.mTopSearch}`}>
             <button type="button" className="ibtn" aria-label={t.shell.back} onClick={() => router.back()}>
               <Icon name="chevLeft" size={24} />

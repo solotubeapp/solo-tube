@@ -43,6 +43,19 @@ describe('AppShell', () => {
     expect(document.querySelector('.watchMode')).not.toBeNull();
   });
 
+  it('focus pages: phones get a close button and no tab bar', () => {
+    const { container } = renderPage(shell({ active: 'premium', focus: true }));
+    expect(container.querySelector('.focus')).not.toBeNull();
+    const close = screen.getByRole('button', { name: 'Close', hidden: true });
+    const len = vi.spyOn(window.history, 'length', 'get').mockReturnValue(1);
+    fireEvent.click(close);
+    expect(router().push).toHaveBeenCalledWith('/');
+    len.mockReturnValue(3);
+    fireEvent.click(close);
+    expect(router().back).toHaveBeenCalled();
+    len.mockRestore();
+  });
+
   it('folds the sidebar on wide screens and opens the drawer elsewhere', () => {
     const m = mockMedia((q) => q === '(min-width: 1300px)');
     const { container } = renderPage(shell());
