@@ -127,7 +127,7 @@ void main() {
     test('every sign-in route explains that the preview is guest-only', () async {
       final auth = LocalAuthService(local);
       expect(auth.usesApple, isFalse);
-      expect([auth.supportsApple, auth.supportsGoogle, auth.supportsEmail].toSet(), hasLength(1));
+      expect({auth.supportsApple, auth.supportsGoogle, auth.supportsEmail}, hasLength(1));
       for (final call in <Future<Object?> Function()>[
         auth.signInWithGoogle,
         auth.signInWithApple,

@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/translate/pronouncer.dart';
-import 'package:solo_tube/models/models.dart';
 
 import '../just_audio_clip_player_test.dart' show FakeAudioPlayer;
 import '../support/fakes.dart' show FakeRepo;
