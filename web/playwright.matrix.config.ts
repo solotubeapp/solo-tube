@@ -37,9 +37,15 @@ const projects: Project[] = MATRIX.flatMap((d): Project[] => {
   }
   return ENGINES.map(([engine, p]) => ({
     name: `${d.name}-${engine}`,
-    // The screen is the window: fullscreen fills it (headless Firefox otherwise sizes a
-    // fullscreen element to its default 1366x768 screen, whatever the viewport).
-    use: { ...p, viewport: { width: d.width!, height: d.height! }, screen: { width: d.width!, height: d.height! }, deviceScaleFactor: 1 },
+    // The screen is the window: fullscreen fills it. Headless Firefox sizes a fullscreen
+    // element to its own screen (1366x768 unless MOZ_HEADLESS_WIDTH/HEIGHT say otherwise).
+    use: {
+      ...p,
+      viewport: { width: d.width!, height: d.height! },
+      screen: { width: d.width!, height: d.height! },
+      deviceScaleFactor: 1,
+      ...(engine === 'firefox' ? { launchOptions: { env: { ...process.env, MOZ_HEADLESS_WIDTH: String(d.width), MOZ_HEADLESS_HEIGHT: String(d.height) } } } : {}),
+    },
     metadata: { device: d.name, kind: d.kind },
   }));
 })

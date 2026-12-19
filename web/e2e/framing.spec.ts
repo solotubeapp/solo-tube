@@ -42,6 +42,8 @@ async function measure(page: Page, info: TestInfo, step: Step, { fullscreen = fa
       return { iframe: f ? [f.x, f.y, f.width, f.height].map(Math.round) : null, scrollY: Math.round(scrollY), inner: [innerWidth, innerHeight] };
     });
     problems[problems.length - 1] += ` (${JSON.stringify(where)})`;
+    // Artifacts may not be reachable from where the failure is read: the shot goes in the log.
+    if (process.env.CI) console.log(`E2E_SHOT ${file} ${png.toString('base64')}`);
   }
   if (a.found && a.rect && fullscreen) {
     const fillsW = a.rect.w >= vp.width - 2;
