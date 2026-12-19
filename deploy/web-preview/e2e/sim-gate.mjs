@@ -485,7 +485,7 @@ if (failures.length) {
   process.exit(1);
 }
 if (playbackSkipped) {
-  console.log(`\nPASSED, PLAYBACK SKIPPED: ${VIDEO} on ${DEVICE} ${ORIENT}: YouTube blocked this test machine ("${playbackSkipped}"). The real tap reached the app, the app asked YouTube to play inside the tap, and no YouTube UI showed. Check playback by hand from a home connection.`);
+  console.log(`\nPASSED, PLAYBACK SKIPPED: ${VIDEO} on ${DEVICE} ${ORIENT}: YouTube blocked this test machine ("${playbackSkipped}"). The real tap landed where aimed, the app asked YouTube to play while the tap’s user activation was active, and no YouTube UI showed. Check playback by hand from a home connection.`);
   summaryLine('⚠️ passed, playback skipped (YouTube blocked the CI machine): check playback by hand');
 } else {
   console.log(`\nPASSED: ${VIDEO} on ${DEVICE} ${ORIENT}: a tap starts the video and no YouTube UI is visible over the player (Safari, iOS Simulator).`);
