@@ -134,10 +134,7 @@ jobs:
           # The videos run one after another on this simulator (macOS runners are
           # few, and each boot costs minutes); every one must pass.
           # Every lane is recorded as a video for the owner (Quoc, 2026-12-19).
-          mkdir -p out
-          xcrun simctl io "$SIM_UDID" recordVideo --codec=h264 --force /tmp/flow.mp4 >/tmp/rec.log 2>&1 &
-          rec=$!
-          sleep 2
+          ../../ci/sim-record.sh start "$SIM_UDID"
           status=0
           for v in $(echo "$VIDEOS" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
             echo "::group::$v"
@@ -146,13 +143,7 @@ jobs:
             perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "$v" || status=1
             echo "::endgroup::"
           done
-          kill -INT $rec 2>/dev/null || true
-          perl -e 'alarm shift; exec @ARGV' 60 sh -c "while kill -0 $rec 2>/dev/null; do sleep 1; done" || true
-          if [ -s /tmp/flow.mp4 ]; then
-            perl -e 'alarm shift; exec @ARGV' 600 ffmpeg -loglevel error -y -i /tmp/flow.mp4 -vf "scale=-2:'min(960,ih)'" -r 15 \
-              -c:v libx264 -crf 30 -preset veryfast -an "out/flow-${{ matrix.target }}.mp4" \
-              || cp /tmp/flow.mp4 "out/flow-${{ matrix.target }}.mp4"
-          fi
+          ../../ci/sim-record.sh stop "out/flow-${{ matrix.target }}.mp4"
           exit $status
       - name: Keep gate screenshots
         if: always()

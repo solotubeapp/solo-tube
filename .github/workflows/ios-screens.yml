@@ -99,25 +99,15 @@ jobs:
         timeout-minutes: 50
         run: |
           # The whole walk is also recorded as a video for the owner (Quoc, 2026-12-19).
-          xcrun simctl io "${{ steps.sim.outputs.udid }}" recordVideo --codec=h264 --force /tmp/flow.mp4 >/tmp/rec.log 2>&1 &
-          rec=$!
-          sleep 2
-          status=0
+          ../deploy/ci/sim-record.sh start "${{ steps.sim.outputs.udid }}"
           flutter drive --driver=test_driver/integration_test.dart \
             --target=integration_test/screens_test.dart -d "${{ steps.sim.outputs.udid }}" \
             --dart-define=DATA_SOURCE=static \
             --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
             --dart-define=SIGNIN_PREVIEW=true \
-            --dart-define=ORIENTATION=${{ matrix.orientation }} 2>&1 | tee drive.log || status=$?
-          kill -INT $rec 2>/dev/null || true
-          perl -e 'alarm shift; exec @ARGV' 60 sh -c "while kill -0 $rec 2>/dev/null; do sleep 1; done" || true
-          mkdir -p build/screens
-          if [ -s /tmp/flow.mp4 ]; then
-            # Smaller for phones: 960 px tall, 15 fps; the original if ffmpeg is missing.
-            perl -e 'alarm shift; exec @ARGV' 600 ffmpeg -loglevel error -y -i /tmp/flow.mp4 -vf "scale=-2:'min(960,ih)'" -r 15 \
-              -c:v libx264 -crf 30 -preset veryfast -an "build/screens/flow-${{ matrix.lane }}.mp4" \
-              || cp /tmp/flow.mp4 "build/screens/flow-${{ matrix.lane }}.mp4"
-          fi
+            --dart-define=ORIENTATION=${{ matrix.orientation }} 2>&1 | tee drive.log
+          status=${PIPESTATUS[0]}
+          ../deploy/ci/sim-record.sh stop "build/screens/flow-${{ matrix.lane }}.mp4"
           ls -la build/screens
           exit $status
       - uses: actions/upload-artifact@v4
