@@ -246,6 +246,10 @@ void main() {
       await exportWordsPdf([word('commute', meaning: 'quãng đường đi làm')], now: now);
       expect(shared.single['name'], 'solo-tube-words-2026-12-18.pdf');
       expect(latin1.decode((shared.single['doc'] as List<int>).take(5).toList()), '%PDF-');
+      // Without a date it is named for today.
+      final today = DateTime.now();
+      await exportWordsPdf(const []);
+      expect(shared.last['name'], wordsPdfName(today));
     });
   });
 

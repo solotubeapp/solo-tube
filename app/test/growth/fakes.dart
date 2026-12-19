@@ -33,6 +33,8 @@ class FakeGrowth implements GrowthRepository {
     return RedeemResult(redemption: r, already: false, bonusTranslations: info.bonusTranslations);
   }
 
+  bool resolveOffline = false;
+
   @override
   Future<ShareUrl> shareUrl(ShareTarget target) async {
     linkRequests.add(target);
@@ -42,6 +44,7 @@ class FakeGrowth implements GrowthRepository {
 
   @override
   Future<ResolvedLink> resolve(String id) async {
+    if (resolveOffline) throw Exception('offline');
     final l = links[id];
     if (l == null) throw const NotFoundException();
     return l;

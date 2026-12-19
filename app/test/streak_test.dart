@@ -146,5 +146,33 @@ void main() {
       expect(e.repo.activity['2026-12-18']!.reviews, 1);
       expect(e.read(streakProvider).days, {'2026-12-18'});
     });
+
+    test("an account's unsent days, parked when it signed out, survive a restart and are sent when it signs in", () async {
+      final now = DateTime(2026, 12, 18, 9);
+      final e = await makeEnv(now: () => now, auth: FakeAuth(state: const AuthState(AuthKind.account, uid: 'acct')));
+      e.container.listen(streakProvider, (_, _) {});
+      await settle();
+      e.repo.offline = true;
+      await e.streak.recordActivity(ActivityKind.dictation);
+      await settle();
+      e.auth.switchTo(const AuthState(AuthKind.guest, uid: 'guest-9'));
+      await settle();
+      final raw = e.local.streak!;
+      expect((raw['parked'] as Map).keys, ['acct']);
+      // The app restarts as the guest, then the account signs in again online.
+      final e2 = await makeEnv(
+        now: () => now,
+        auth: FakeAuth(state: const AuthState(AuthKind.guest, uid: 'guest-9')),
+        prefs: {'streak': jsonEncode(raw)},
+      );
+      e2.container.listen(streakProvider, (_, _) {});
+      await settle();
+      expect(e2.repo.activity, isEmpty);
+      e2.auth.switchTo(const AuthState(AuthKind.account, uid: 'acct'));
+      await settle();
+      await e2.streak.sync();
+      expect(e2.repo.activity['2026-12-18']!.dictation, 1);
+      expect(e2.read(streakProvider).days, {'2026-12-18'});
+    });
   });
 }

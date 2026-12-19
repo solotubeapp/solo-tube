@@ -64,7 +64,7 @@ class CommunityRepo extends FakeRepo implements CommunityRepository {
   final votes = <(int, bool)>[];
   final suggestions = <String>[];
   final reports = <(String, UnavailableReason)>[];
-  ChannelVoteException? voteError;
+  Object? voteError;
   Completer<void>? voteGate;
   SuggestResult Function(String)? onSuggest;
   int loads = 0;
@@ -263,6 +263,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('214'), findsOneWidget);
       expect(find.text('You’ve used your 3 votes this week.'), findsOneWidget);
+    });
+
+    testWidgets('a vote lost on the way is rolled back and the learner asked to try again', (tester) async {
+      final repo = CommunityRepo()..voteError = Exception('connection reset');
+      await pumpScreen(tester, voteScreen, repo: repo);
+      await tester.tap(find.text('Slow News Daily'));
+      await tester.pumpAndSettle();
+      expect(repo.votes, hasLength(1));
+      expect(find.text('214'), findsOneWidget, reason: 'the count it had');
+      expect(find.text('Couldn’t send your vote. Check your connection and try again.'), findsOneWidget);
     });
 
     testWidgets('guests get the sign-in sheet instead of a vote', (tester) async {

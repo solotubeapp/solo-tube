@@ -36,6 +36,9 @@ Future<Uint8List> renderCardPng(RenderRepaintBoundary boundary) async {
   }
 }
 
+/// Makes the card's PNG; a test can swap in one that fails (a device out of memory).
+final cardPngRendererProvider = Provider<Future<Uint8List> Function(RenderRepaintBoundary)>((ref) => renderCardPng);
+
 class ShareCardScreen extends ConsumerStatefulWidget {
   const ShareCardScreen({super.key, required this.data});
   final ShareCardData data;
@@ -75,7 +78,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
     final boundary = _card.currentContext?.findRenderObject() as RenderRepaintBoundary?;
     if (boundary == null) return null;
     try {
-      return await renderCardPng(boundary);
+      return await ref.read(cardPngRendererProvider)(boundary);
     } catch (_) {
       return null;
     }

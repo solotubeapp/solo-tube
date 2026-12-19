@@ -127,8 +127,13 @@ class NoBilling implements Billing {
 
 /// App Store (StoreKit 2) and Google Play Billing through the official plugin.
 class InAppBilling implements Billing {
-  InAppBilling([InAppPurchase? iap]) : _iap = iap ?? InAppPurchase.instance;
+  InAppBilling([InAppPurchase? iap, @visibleForTesting Future<bool> Function(String productId)? introEligible])
+    : _iap = iap ?? InAppPurchase.instance,
+      _introEligible = introEligible ?? SK2Product.isIntroductoryOfferEligible;
   final InAppPurchase _iap;
+
+  /// StoreKit 2: whether the learner can still get the free trial of a product.
+  final Future<bool> Function(String productId) _introEligible;
 
   bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -175,7 +180,7 @@ class InAppBilling implements Billing {
     var trial = true;
     if (d is AppStoreProduct2Details) {
       try {
-        trial = await SK2Product.isIntroductoryOfferEligible(d.id);
+        trial = await _introEligible(d.id);
       } catch (_) {}
     }
     return StorePlan(

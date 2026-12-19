@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/billing_client_wrappers.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
+import 'package:in_app_purchase_storekit/in_app_purchase_storekit.dart';
+import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:solo_tube/features/premium/billing.dart';
 import 'package:solo_tube/models/premium.dart';
@@ -188,6 +190,42 @@ void main() {
       expect(plans.single.price, r'$9.99');
       expect(plans.single.freeTrial, isTrue, reason: 'not a StoreKit 2 product: trial assumed');
       expect(plans.single.currencyCode, 'USD');
+    });
+  });
+
+  group('App Store plans', () {
+    AppStoreProduct2Details sk2(String id, String price) => AppStoreProduct2Details.fromSK2Product(
+      SK2Product(
+        id: id,
+        displayName: 'Premium',
+        displayPrice: price,
+        description: '',
+        price: 9.99,
+        type: SK2ProductType.autoRenewable,
+        priceLocale: SK2PriceLocale(currencyCode: 'USD', currencySymbol: r'$'),
+      ),
+    );
+
+    test('StoreKit 2 says per product whether the free trial is still there; a failed check assumes it is', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      when(() => iap.queryProductDetails(any())).thenAnswer(
+        (_) async => ProductDetailsResponse(
+          productDetails: [sk2(PremiumProducts.sixMonths, r'$5.99'), sk2(PremiumProducts.twelveMonths, r'$9.99')],
+          notFoundIDs: const [],
+        ),
+      );
+      final asked = <String>[];
+      final plans = await InAppBilling(iap, (id) async {
+        asked.add(id);
+        if (id == PremiumProducts.sixMonths) throw StateError('StoreKit unavailable');
+        return false;
+      }).plans();
+      expect(asked, [PremiumProducts.twelveMonths, PremiumProducts.sixMonths]);
+      expect(plans.map((p) => (p.productId, p.price, p.months, p.freeTrial)), [
+        (PremiumProducts.twelveMonths, r'$9.99', 12, false),
+        (PremiumProducts.sixMonths, r'$5.99', 6, true),
+      ]);
+      expect(plans.first.details, isA<AppStoreProduct2Details>());
     });
   });
 

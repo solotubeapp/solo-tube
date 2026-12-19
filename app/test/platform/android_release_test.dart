@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -257,6 +258,16 @@ void main() {
       expect(calls, isEmpty);
       expect(await n.openSettings(), isTrue);
       expect(launched.toString(), 'app-settings:');
+    });
+
+    test('without a platform given it follows the one the app runs on', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await SystemNotifications(launch: (_) async => true).show(title: 'x', body: 'y');
+      expect(calls, isEmpty, reason: 'iOS shows foreground pushes itself');
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await SystemNotifications().show(title: 'x', body: 'y');
+      expect(calls.single.method, 'show');
     });
 
     test('Android opens the app\'s notification settings through the activity', () async {

@@ -17,6 +17,7 @@ class _Repo extends FakeRepo {
   int failLoads = 0;
   Object? removeError;
   Object? claimError;
+  Entitlement? claimAnswer;
 
   @override
   Future<DeviceList> devices() async {
@@ -38,6 +39,11 @@ class _Repo extends FakeRepo {
   Future<Entitlement> claimDevice() async {
     final e = claimError;
     if (e != null) throw e;
+    final answer = claimAnswer;
+    if (answer != null) {
+      calls.add('claim');
+      return entitlementAnswer = answer;
+    }
     return super.claimDevice();
   }
 }
@@ -139,6 +145,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('device-limit-cta')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Try again later, or keep going with Free here.'), findsOneWidget);
+    });
+
+    testWidgets('a claim the server answers without Premium (it ended meanwhile) leaves the page usable', (tester) async {
+      final repo = _repo(access: DeviceAccess.removed, devices: [dev('a', 'A')])
+        ..claimAnswer = const Entitlement(isPremium: false, accountPremium: false, device: DeviceAccess.ok);
+      await pumpApp(tester, location: '/devices/limit', now: now, repo: repo);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use Premium on this device'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.where((c) => c == 'claim'), hasLength(1));
+      expect(find.byType(DeviceLimitScreen), findsOneWidget, reason: 'not sent on as if Premium were on');
+      expect(find.text('Premium is on for this device'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'no longer busy');
     });
 
     testWidgets('a network failure says to check the connection', (tester) async {

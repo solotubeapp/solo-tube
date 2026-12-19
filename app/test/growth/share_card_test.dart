@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -83,7 +84,7 @@ final cards = <ShareCardData>[
   return (d.getUint32(16), d.getUint32(20));
 }
 
-Future<ProviderContainer> _container({FakeGrowth? growth}) async {
+Future<ProviderContainer> _container({FakeGrowth? growth, List<Override> overrides = const []}) async {
   SharedPreferences.setMockInitialValues({});
   final local = LocalStore(await SharedPreferences.getInstance());
   final c = ProviderContainer(
@@ -91,6 +92,7 @@ Future<ProviderContainer> _container({FakeGrowth? growth}) async {
       localStoreProvider.overrideWithValue(local),
       authServiceProvider.overrideWithValue(FakeAuth()),
       growthRepositoryProvider.overrideWithValue(growth ?? FakeGrowth()),
+      ...overrides,
     ],
   );
   addTearDown(c.dispose);
@@ -285,13 +287,19 @@ void main() {
   });
 
   group('Share screen', () {
-    Future<(ProviderContainer, FakeGrowth)> pumpScreen(WidgetTester tester, ShareCardData data, {FakeGrowth? growth, bool light = false}) async {
+    Future<(ProviderContainer, FakeGrowth)> pumpScreen(
+      WidgetTester tester,
+      ShareCardData data, {
+      FakeGrowth? growth,
+      bool light = false,
+      List<Override> overrides = const [],
+    }) async {
       await tester.runAsync(loadFonts);
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       final g = growth ?? FakeGrowth();
-      final c = await _container(growth: g);
+      final c = await _container(growth: g, overrides: overrides);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: c,
@@ -481,6 +489,18 @@ void main() {
       expect(calls, hasLength(1));
       expect('${calls.single.arguments}', contains('solo-tube-sentence.png'));
       expect('${calls.single.arguments}', isNot(contains('https://solo.test')));
+    });
+
+    testWidgets('an image that cannot be made says so and nothing is shared', (tester) async {
+      final calls = mockShare(tester);
+      await pumpScreen(
+        tester,
+        sentence,
+        overrides: [cardPngRendererProvider.overrideWithValue((_) async => throw StateError('out of memory'))],
+      );
+      await tapAndWait(tester, 'Save image', () => find.byType(SnackBar).evaluate().isNotEmpty);
+      expect(find.text("Couldn't make the image. Try again."), findsOneWidget);
+      expect(calls, isEmpty);
     });
 
     testWidgets('Save image without a share sheet says so', (tester) async {
