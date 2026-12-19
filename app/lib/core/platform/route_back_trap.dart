@@ -53,10 +53,11 @@ class PagelessRouteBackTrap extends NavigatorObserver {
         return;
       }
       if (route.isCurrent) {
-        // maybePop: a sheet that must not close yet (an action running) refuses; the
-        // Back was used up, so arm again for the next one.
-        nav.maybePop().then((popped) {
-          if (!popped && route.isActive && _traps[route] == trap) _arm(route, trap);
+        // maybePop: a sheet that must not close yet (an action running, PopScope)
+        // refuses, and maybePop still answers true then; the Back was used up, so
+        // arm again for the next one while the route stays open.
+        nav.maybePop().then((_) {
+          if (route.isActive && _traps[route] == trap) _arm(route, trap);
         });
       } else {
         nav.removeRoute(route);
