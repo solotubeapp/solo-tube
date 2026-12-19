@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -439,13 +440,20 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
 
   /// A message about the clip floats over the bottom of its video, not over the
   /// "Watch full video" button at the bottom of the page (QA round 5 Android L8),
-  /// nor over the captions and controls in between.
+  /// nor over the captions and controls in between; side by side, only as wide as
+  /// the video (QA round 6 Android L3: it covered the controls beside it).
   EdgeInsets? _overVideo(Clip clip) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
+    final video = _videoRect(context, BoxConstraints.tight(box.size), clip);
     // The snack bar floats up from the bottom of the page (the top of the tab bar).
-    final fromBottom = box.size.height - clipVideoHeight(context, BoxConstraints.tight(box.size), clip) + 12;
-    return EdgeInsets.fromLTRB(16, 0, 16, fromBottom.clamp(16, box.size.height).toDouble());
+    final fromBottom = box.size.height - video.bottom + 12;
+    return EdgeInsets.fromLTRB(
+      video.left + 16,
+      0,
+      math.max(16, box.size.width - video.right + 16),
+      fromBottom.clamp(16, box.size.height).toDouble(),
+    );
   }
 
   Future<void> _toggleFollow(Clip clip) async {
@@ -610,10 +618,6 @@ Rect _videoRect(BuildContext context, BoxConstraints box, Clip clip) {
   );
   return ClipLayout.of(context, box.biggest, captions).videoRect(box.biggest);
 }
-
-/// Where the bottom of [clip]'s video is on a page of [box]: the "Clip saved"
-/// snack bar floats just under it so it never covers "Watch full video".
-double clipVideoHeight(BuildContext context, BoxConstraints box, Clip clip) => _videoRect(context, box, clip).bottom;
 
 /// "Swipe up for next", shown on the first visit until the learner swipes.
 class _SwipeHint extends StatefulWidget {

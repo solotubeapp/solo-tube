@@ -276,6 +276,32 @@ void main() {
     });
   }
 
+  for (final size in const [Size(640, 360), Size(844, 390)]) {
+    testWidgets('side by side, "Clip saved" stays over the video, clear of the controls beside it (QA round 6 Android L3), ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+      await tester.runAsync(loadFonts);
+      await pumpClips(tester, threeClips(), shell: true, size: size);
+      await tester.pumpAndSettle();
+      final handle = tester.ensureSemantics();
+      final video = tester.getRect(find.byType(AspectRatio).first);
+      final controls = [
+        for (final label in ['Replay clip', 'Playback speed', 'English subtitles', 'Save clip', 'Share clip'])
+          tester.getRect(find.bySemanticsLabel(label).first),
+      ];
+      await tester.tap(find.bySemanticsLabel('Save clip').first);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      final toast = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
+      expect(toast.left, greaterThanOrEqualTo(video.left));
+      expect(toast.right, lessThanOrEqualTo(video.right));
+      expect(toast.bottom, lessThanOrEqualTo(video.bottom));
+      for (final c in controls) {
+        expect(toast.overlaps(c), isFalse, reason: 'covers a control at $c');
+      }
+      handle.dispose();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('Following with no clips shows an empty state that leads to For You', (tester) async {
     await pumpClips(tester, threeClips());
     await tester.tap(find.text('Following'));
