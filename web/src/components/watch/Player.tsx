@@ -319,7 +319,11 @@ export function Player({
     const onFs = () => setIsFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFs);
     const el = box.current!;
-    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    // Fractional sizes (not clientWidth's rounded ones), so no hairline gap at the edges.
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setSize({ w: r.width, h: r.height });
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);

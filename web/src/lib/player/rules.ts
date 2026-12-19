@@ -110,15 +110,20 @@ export interface Frame {
  * lands on the box's video area, and its own UI pinned to the iframe's edges (title bar,
  * "Includes paid promotion", its captions and buttons) falls in the part outside the box,
  * which the box clips. `extra` covers that UI on phones (about 60 px) and grows with the
- * player, as YouTube's UI does. During an ad the iframe is the box (the Skip button stays
+ * player, as YouTube's UI does. In a box much taller than the video (fullscreen on a phone
+ * or tablet held upright) the iframe still reaches past the box's own edges, so YouTube's UI
+ * never lands in the letterbox. During an ad the iframe is the box (the Skip button stays
  * in reach).
  */
+/** YouTube's UI at the iframe's edges is about 60 px tall on phones. */
+const MIN_EXTRA = 64;
+
 export function cropFrame(w: number, h: number, ad = false): Frame {
   if (ad || w <= 0 || h <= 0) return { left: 0, top: 0, width: w, height: h };
   const vw = Math.min(w, (h * 16) / 9);
   const vh = (vw * 9) / 16;
-  const extra = Math.round(Math.max(64, vh * 0.25));
-  return { left: (w - vw) / 2, top: (h - vh) / 2 - extra, width: vw, height: vh + 2 * extra };
+  const height = Math.max(vh + 2 * Math.round(Math.max(MIN_EXTRA, vh * 0.25)), h + 2 * MIN_EXTRA);
+  return { left: (w - vw) / 2, top: (h - height) / 2, width: vw, height };
 }
 
 /** Speeds offered by the Speed button, slowest first. */

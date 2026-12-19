@@ -547,13 +547,11 @@ describe('Watch page (desktop)', () => {
 
 describe('Watch page (phone and tablet)', () => {
   it('crops YouTube to the video: its UI falls outside the box, the picture fills it', async () => {
-    const w = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
-    const h = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(450);
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 800, height: 450 } as DOMRect);
     const { container } = await mount();
     const yt = container.querySelector<HTMLElement>('.player .yt')!;
     expect(yt.style).toMatchObject({ left: '0px', top: '-113px', width: '800px', height: '676px' });
-    w.mockRestore();
-    h.mockRestore();
+    rect.mockRestore();
   });
 
   it('makes the player again when the layout swaps its element after loading (desktop to phone)', async () => {

@@ -90,6 +90,8 @@ describe('cropFrame', () => {
     expect(cropFrame(2560, 1080)).toEqual({ left: 320, top: -270, width: 1920, height: 1620 });
     // Taller than 16:9 (fullscreen on a 16:10 screen): the video sits in the middle.
     expect(cropFrame(1440, 900)).toEqual({ left: 0, top: 45 - 203, width: 1440, height: 810 + 406 });
+    // Far taller than the video (fullscreen on an upright phone): still past both box edges.
+    expect(cropFrame(412, 839)).toEqual({ left: 0, top: -64, width: 412, height: 967 });
   });
   it('fills the box during an ad or before it is measured', () => {
     expect(cropFrame(800, 450, true)).toEqual({ left: 0, top: 0, width: 800, height: 450 });
