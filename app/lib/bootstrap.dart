@@ -33,6 +33,9 @@ import 'features/notifications/push_messaging.dart';
 // Premium, in-app purchase, devices (wave 3)
 import 'features/premium/premium_startup.dart';
 import 'firebase_options.dart';
+import 'models/explain_dictation.dart' show DictationLimitException;
+import 'models/learning.dart' show WordLimitException;
+import 'models/premium.dart' show DeviceLimitException, DeviceRemovalLimitException, PremiumRequiredException, TranslateLimitException;
 import 'widgets/config_error_app.dart';
 import 'core/platform/app_platform.dart';
 
@@ -178,11 +181,20 @@ Future<ProviderContainer?> bootstrap([AppBoot boot = const AppBoot()]) async {
 /// server refused (4xx: not a dictionary word, today's limit reached), is not
 /// fetched again; a request timeout and server or network trouble are.
 Duration? appRetry(int count, Object error) {
-  if (error is NotFoundException) return null;
+  if (error is NotFoundException || _refusal(error)) return null;
   final status = error is DioException ? error.response?.statusCode : null;
   if (status != null && status >= 400 && status < 500 && status != 408) return null;
   return ProviderContainer.defaultRetry(count, error);
 }
+
+/// The server's typed answers that asking again cannot change today.
+bool _refusal(Object e) =>
+    e is PremiumRequiredException ||
+    e is TranslateLimitException ||
+    e is DictationLimitException ||
+    e is WordLimitException ||
+    e is DeviceLimitException ||
+    e is DeviceRemovalLimitException;
 
 /// Moves a guest's history into the account they just signed in to. Sign-in never
 /// fails because of it: on network trouble it retries, and if the server still can't

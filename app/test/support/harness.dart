@@ -82,6 +82,7 @@ Future<Harness> pumpApp(
   FakeRepo? repo,
   FakeAuth? auth,
   List<Override> overrides = const [],
+  Duration? Function(int, Object)? retry,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -97,6 +98,7 @@ Future<Harness> pumpApp(
   final pron = FakePronouncer();
   final clock = now ?? DateTime.now();
   final container = ProviderContainer(
+    retry: retry,
     overrides: [
       localStoreProvider.overrideWithValue(local),
       authServiceProvider.overrideWithValue(auth ?? FakeAuth()),

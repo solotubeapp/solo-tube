@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/auth/firebase_auth_service.dart';
 
+import '../support/fake_browser.dart';
 import '../support/fake_server.dart';
 
 class _MockAuth extends Mock implements FirebaseAuth {}
@@ -79,6 +82,7 @@ void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() {
     registerFallbackValue(GoogleAuthProvider.credential(idToken: 'x'));
+    registerFallbackValue(GoogleAuthProvider());
   });
 
   late _MockAuth fb;
@@ -229,6 +233,69 @@ void main() {
       google.next = const GoogleSignInException(code: GoogleSignInExceptionCode.unknownError);
       await expectLater(service().signInWithGoogle(), throwsA(isA<AuthException>().having((e) => e.message, 'message', contains('Google sign-in failed'))));
     });
+  });
+
+  group('Google (web popup)', () {
+    setUp(() => useWeb());
+
+    test('links the Google account to the guest in a popup', () async {
+      when(() => guest.linkWithPopup(any())).thenAnswer((_) async => _MockCred());
+      await service().signInWithGoogle();
+      final provider = verify(() => guest.linkWithPopup(captureAny())).captured.single as GoogleAuthProvider;
+      expect(provider.providerId, 'google.com');
+      verifyNever(() => fb.signInWithPopup(any()));
+      expect(merged, isEmpty);
+    });
+
+    test('an existing Google account: switch to it and merge the guest', () async {
+      final existing = GoogleAuthProvider.credential(idToken: 'existing');
+      when(() => guest.linkWithPopup(any())).thenThrow(FirebaseAuthException(code: 'credential-already-in-use', credential: existing));
+      await service().signInWithGoogle();
+      verify(() => fb.signInWithCredential(existing)).called(1);
+      expect(merged, ['guest-token']);
+    });
+
+    test('no guest token: switch without a merge', () async {
+      when(() => guest.getIdToken()).thenAnswer((_) async => null);
+      when(() => guest.linkWithPopup(any())).thenThrow(
+        FirebaseAuthException(code: 'credential-already-in-use', credential: GoogleAuthProvider.credential(idToken: 'existing')),
+      );
+      await service().signInWithGoogle();
+      verify(() => fb.signInWithCredential(any())).called(1);
+      expect(merged, isEmpty);
+    });
+
+    test('in use without a credential, or another error, is shown', () async {
+      when(() => guest.linkWithPopup(any())).thenThrow(FirebaseAuthException(code: 'credential-already-in-use', message: 'In use.'));
+      await expectLater(service().signInWithGoogle(), throwsA(isA<AuthException>().having((e) => e.message, 'message', 'In use.')));
+      when(() => guest.linkWithPopup(any())).thenThrow(FirebaseAuthException(code: 'network-request-failed', message: 'Offline.'));
+      await expectLater(service().signInWithGoogle(), throwsA(isA<AuthException>().having((e) => e.message, 'message', 'Offline.')));
+      verifyNever(() => fb.signInWithCredential(any()));
+    });
+
+    test('closing the popup is not an error', () async {
+      for (final code in ['popup-closed-by-user', 'cancelled-popup-request']) {
+        when(() => guest.linkWithPopup(any())).thenThrow(FirebaseAuthException(code: code));
+        await service().signInWithGoogle();
+      }
+      verifyNever(() => fb.signInWithCredential(any()));
+    });
+
+    test('a signed-in account, or nobody, signs in with the popup', () async {
+      when(() => fb.signInWithPopup(any())).thenAnswer((_) async => _MockCred());
+      when(() => guest.isAnonymous).thenReturn(false);
+      await service().signInWithGoogle();
+      when(() => fb.currentUser).thenReturn(null);
+      await service().signInWithGoogle();
+      verify(() => fb.signInWithPopup(any())).called(2);
+      verifyNever(() => guest.linkWithPopup(any()));
+    });
+  });
+
+  test('without an auth given it uses the app\'s Firebase Auth', () async {
+    setupFirebaseCoreMocks();
+    await Firebase.initializeApp();
+    expect(FirebaseAuthService().runtimeType, FirebaseAuthService);
   });
 
   group('Apple', () {

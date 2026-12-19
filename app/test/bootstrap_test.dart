@@ -23,6 +23,9 @@ import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/features/notifications/push_messaging.dart';
 import 'package:solo_tube/main.dart' as app;
+import 'package:solo_tube/models/explain_dictation.dart';
+import 'package:solo_tube/models/learning.dart';
+import 'package:solo_tube/models/premium.dart';
 import 'package:solo_tube/widgets/config_error_app.dart';
 
 import 'discover/fakes.dart' show FakePush;
@@ -166,6 +169,16 @@ void main() {
     }
     for (final code in [408, 500, 503]) {
       expect(appRetry(0, status(code)), ProviderContainer.defaultRetry(0, status(code)), reason: '$code');
+    }
+    for (final refusal in <Object>[
+      const PremiumRequiredException(),
+      const TranslateLimitException(TranslationQuota(used: 20, limit: 20)),
+      const DictationLimitException(DictationDay(day: '2026-12-19', used: 5, limit: 5, premium: false)),
+      const WordLimitException(),
+      const DeviceLimitException(DeviceList(devices: [], max: 2, removalsLeft: 3, thisDevice: DeviceAccess.ok)),
+      const DeviceRemovalLimitException(),
+    ]) {
+      expect(appRetry(0, refusal), isNull, reason: '$refusal');
     }
     final offline = DioException(requestOptions: RequestOptions(path: '/x'), type: DioExceptionType.connectionError);
     expect(appRetry(0, offline), ProviderContainer.defaultRetry(0, offline));

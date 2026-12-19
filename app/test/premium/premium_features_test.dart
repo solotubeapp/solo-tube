@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +16,8 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/features/premium/premium_startup.dart';
+import 'package:solo_tube/bootstrap.dart' show appRetry;
+import 'package:solo_tube/features/premium/premium_screen.dart';
 import 'package:solo_tube/features/premium/stats_screen.dart';
 import 'package:solo_tube/features/words/words_pdf.dart';
 import 'package:solo_tube/models/models.dart';
@@ -108,6 +111,47 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    Future<FakeRepo> pumpFailing(WidgetTester tester, Object error) async {
+      final repo = FakeRepo()
+        ..statsError = error
+        ..entitlementAnswer = const Entitlement(isPremium: true, device: DeviceAccess.ok);
+      await pumpApp(
+        tester,
+        location: '/stats',
+        now: now,
+        repo: repo,
+        retry: appRetry,
+        prefs: {
+          'settings': jsonEncode({'dev_premium': true}),
+        },
+      );
+      await tester.pumpAndSettle();
+      return repo;
+    }
+
+    testWidgets('the server says Premium is needed on this device: the way to Premium, asked once', (tester) async {
+      final repo = await pumpFailing(tester, const PremiumRequiredException());
+      expect(find.text('Detailed stats need Premium on this device.'), findsOneWidget);
+      expect(repo.calls.where((c) => c.startsWith('stats')), hasLength(1));
+      await tester.tap(find.text('See Premium'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PremiumScreen>(find.byType(PremiumScreen)).feature, 'Detailed stats');
+    });
+
+    testWidgets('a failed load offers Try again; pulling down reloads the stats', (tester) async {
+      final repo = await pumpFailing(tester, DioException(requestOptions: RequestOptions(path: '/v1/me/stats'), response: Response<void>(requestOptions: RequestOptions(path: '/v1/me/stats'), statusCode: 400)));
+      expect(find.text('Couldn’t load your stats. Check your connection.'), findsOneWidget);
+      repo
+        ..statsError = null
+        ..statsAnswer = sampleStats();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('3h 25m'), findsOneWidget);
+      await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(repo.calls.where((c) => c.startsWith('stats')), hasLength(3));
+    });
 
     testWidgets('Free: a blurred teaser and the way to Premium, no stats call', (tester) async {
       final repo = FakeRepo();
