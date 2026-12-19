@@ -1,7 +1,8 @@
 // Gradle init script for CI (copied to ~/.gradle/init.d by the workflows): fetch Maven
 // Central artifacts from Google's public mirror first. Maven Central answers 429 (too
 // many requests) to busy GitHub runners, which failed Android builds before any app code
-// ran. The usual repositories stay as fallbacks.
+// ran. The usual repositories stay as fallbacks. Only the settings' repositories: the
+// Flutter build prefers them, and refuses repositories added to the projects.
 def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
 def prepend = { handler ->
   def m = handler.maven { url MIRROR; name 'MavenCentralMirror' }
@@ -11,8 +12,4 @@ def prepend = { handler ->
 beforeSettings { settings ->
   prepend(settings.pluginManagement.repositories)
   settings.dependencyResolutionManagement.repositories.with { prepend(it) }
-}
-allprojects {
-  buildscript { prepend(repositories) }
-  prepend(repositories)
 }
