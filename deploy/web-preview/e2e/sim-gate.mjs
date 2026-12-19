@@ -273,7 +273,11 @@ async function main() {
   // 1. Open the app in Mobile Safari. e2e-setup.html (same origin) sets the
   //    app's storage (onboarding done, Vietnamese, topics) and then loads the app.
   log('opening Safari');
-  await run('xcrun', ['simctl', 'openurl', UDID, `${BASE}/e2e-setup.html#${VIDEO}`], 60000);
+  // Right after boot the simulator can still refuse (ETIMEDOUT): retry.
+  for (let i = 1; ; i++) {
+    try { await run('xcrun', ['simctl', 'openurl', UDID, `${BASE}/e2e-setup.html#${VIDEO}`], 60000); break; }
+    catch (e) { if (i >= 4) throw e; log(`openurl failed (${e.message.split('\n')[0].slice(0, 120)}), retrying`); await sleep(15000); }
+  }
   await connect();
 
   // 2. Wait for the YouTube player inside the app.
