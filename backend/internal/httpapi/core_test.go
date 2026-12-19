@@ -56,6 +56,26 @@ func (e *env) exec(sql string, args ...any) {
 	must(e.t, err)
 }
 
+// failQuery makes only the statements whose text matches the SQL LIKE pattern fail
+// when they read table, so a test can break one of several queries on the same table.
+// The table is swapped for an updatable view over it; the returned func restores it.
+func (e *env) failQuery(table, like string) (restore func()) {
+	e.t.Helper()
+	e.exec(`CREATE OR REPLACE FUNCTION test_fail_query(pat text) RETURNS boolean LANGUAGE plpgsql AS $$
+		BEGIN
+			IF current_query() ILIKE pat THEN RAISE EXCEPTION 'injected failure'; END IF;
+			RETURN true;
+		END $$`)
+	e.exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_real`)
+	e.exec(`CREATE VIEW ` + table + ` AS SELECT * FROM ` + table + `_real WHERE test_fail_query(` + quoteLiteral(like) + `)`)
+	return func() {
+		e.exec(`DROP VIEW ` + table)
+		e.exec(`ALTER TABLE ` + table + `_real RENAME TO ` + table)
+	}
+}
+
+func quoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
 // Every JSON endpoint refuses malformed bodies and unknown fields with 400 bad_request.
 func TestMalformedBodies(t *testing.T) {
 	e := setup(t)
