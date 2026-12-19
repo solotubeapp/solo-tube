@@ -26,21 +26,30 @@ final authStateProvider = StreamProvider<AuthState>((ref) {
 /// The learner's profile as the app uses it. Local answers are the source of truth
 /// until the server confirms them, so onboarding works offline.
 class Profile {
-  const Profile({required this.nativeLang, required this.level, required this.topics, required this.onboarded});
+  const Profile({required this.nativeLang, required this.level, required this.topics, required this.onboarded, this.nativeLangChosen = false});
   final String nativeLang;
   final double level;
   final List<int> topics;
   final bool onboarded;
 
-  Profile copyWith({String? nativeLang, double? level, List<int>? topics, bool? onboarded}) =>
-      Profile(nativeLang: nativeLang ?? this.nativeLang, level: level ?? this.level, topics: topics ?? this.topics, onboarded: onboarded ?? this.onboarded);
+  /// Whether the learner confirmed [nativeLang] on the language picker (the first
+  /// screen of the first run), or brought it from their account.
+  final bool nativeLangChosen;
+
+  Profile copyWith({String? nativeLang, double? level, List<int>? topics, bool? onboarded, bool? nativeLangChosen}) => Profile(
+    nativeLang: nativeLang ?? this.nativeLang,
+    level: level ?? this.level,
+    topics: topics ?? this.topics,
+    onboarded: onboarded ?? this.onboarded,
+    nativeLangChosen: nativeLangChosen ?? this.nativeLangChosen,
+  );
 }
 
 class ProfileNotifier extends Notifier<Profile> {
   @override
   Profile build() {
     final l = ref.read(localStoreProvider);
-    return Profile(nativeLang: l.nativeLang, level: l.level, topics: l.topics, onboarded: l.onboarded);
+    return Profile(nativeLang: l.nativeLang, level: l.level, topics: l.topics, onboarded: l.onboarded, nativeLangChosen: l.nativeLangChosen);
   }
 
   LocalStore get _l => ref.read(localStoreProvider);
@@ -48,6 +57,14 @@ class ProfileNotifier extends Notifier<Profile> {
   Future<void> setNativeLang(String v) async {
     await _l.setNativeLang(v);
     state = state.copyWith(nativeLang: v);
+  }
+
+  /// The language picker's Continue: [v] is the learner's native language, and the
+  /// first run goes on to Welcome.
+  Future<void> chooseNativeLang(String v) async {
+    await _l.setNativeLang(v);
+    await _l.setNativeLangChosen(true);
+    state = state.copyWith(nativeLang: v, nativeLangChosen: true);
   }
 
   Future<void> setLevel(double v) async {
@@ -87,11 +104,12 @@ class ProfileNotifier extends Notifier<Profile> {
   Future<void> adoptServer(UserProfile p) async {
     if (!p.onboarded) return syncToServer();
     await _l.setNativeLang(p.nativeLang);
+    await _l.setNativeLangChosen(true);
     await _l.setLevel(p.level);
     final topics = Topic.activeOnly(p.topics);
     final keep = topics.length >= Topic.minPicked;
     if (keep) await _l.setTopics(topics);
-    state = state.copyWith(nativeLang: p.nativeLang, level: p.level, topics: keep ? topics : null);
+    state = state.copyWith(nativeLang: p.nativeLang, nativeLangChosen: true, level: p.level, topics: keep ? topics : null);
   }
 
   Future<void> reset() async {

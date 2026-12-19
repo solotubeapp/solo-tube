@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/site_links.dart';
+import '../l10n/onboarding_strings.dart';
 import '../theme/colors.dart';
 import 'tap_target.dart';
 
@@ -19,8 +20,20 @@ import 'tap_target.dart';
 /// words, and is its own link for VoiceOver / TalkBack (QA round 4 #13). The line
 /// keeps room above and below for those targets.
 class LegalConsentLine extends StatelessWidget {
-  const LegalConsentLine({super.key, this.prefix = 'By continuing you agree to our'});
-  final String prefix;
+  const LegalConsentLine({
+    super.key,
+    this.prefix = 'By continuing you agree to our',
+    this.terms = 'Terms',
+    this.and = 'and',
+    this.privacy = 'Privacy Policy',
+    this.linkHint = 'Opens in the browser',
+  });
+
+  /// The line in [s]'s language (sign-in during onboarding).
+  LegalConsentLine.of(OnboardingStrings s, {Key? key})
+    : this(key: key, prefix: s.legalPrefix, terms: s.legalTerms, and: s.legalAnd, privacy: s.legalPrivacy, linkHint: s.opensInBrowser);
+
+  final String prefix, terms, and, privacy, linkHint;
 
   static const _fontSize = 12.0, _lineHeight = 1.6;
 
@@ -29,14 +42,14 @@ class LegalConsentLine extends StatelessWidget {
     final p = context.pal;
     final base = DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: _fontSize, height: _lineHeight, color: p.muted));
     final linkStyle = base.copyWith(color: p.text2, fontWeight: FontWeight.w600, decoration: TextDecoration.underline, decorationColor: p.muted);
-    const links = [('Terms', SitePages.terms), ('Privacy Policy', SitePages.privacy)];
+    final links = [(terms, SitePages.terms), (privacy, SitePages.privacy)];
     final scaler = MediaQuery.textScalerOf(context);
     final min = minTapTarget(context);
     final ranges = <TextRange>[];
     var at = prefix.length + 1;
     for (final (name, _) in links) {
       ranges.add(TextRange(start: at, end: at + name.length));
-      at += name.length + ' and '.length;
+      at += name.length + ' $and '.length;
     }
     return _LinkAreas(
       ranges: ranges,
@@ -53,7 +66,7 @@ class LegalConsentLine extends StatelessWidget {
             children: [
               TextSpan(text: '$prefix '),
               TextSpan(text: links[0].$1, style: linkStyle),
-              const TextSpan(text: ' and '),
+              TextSpan(text: ' $and '),
               TextSpan(text: links[1].$1, style: linkStyle),
               const TextSpan(text: '.'),
             ],
@@ -65,7 +78,7 @@ class LegalConsentLine extends StatelessWidget {
             container: true,
             link: true,
             label: name,
-            hint: 'Opens in the browser',
+            hint: linkHint,
             onTap: () => openSite(page),
             excludeSemantics: true,
             child: MouseRegion(

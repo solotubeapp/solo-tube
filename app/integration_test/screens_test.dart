@@ -190,26 +190,31 @@ void main() {
       }
     });
 
-    await step('welcome', () => shot('01-welcome'));
+    // The first run opens the native language picker; Welcome and the steps after
+    // it are in the language picked (Vietnamese).
     await step('language', () async {
-      await tapText('Get started');
-      await shot('02-language');
+      await shot('01-language');
+      await tapText('Tiếng Việt');
+    });
+    await step('welcome', () async {
+      await tapText('Tiếp tục');
+      await shot('02-welcome');
     });
     await step('level', () async {
-      await tapText('Continue');
+      await tapText('Bắt đầu');
       await tapText('7');
       await shot('03-level');
     });
     await step('topics', () async {
-      await tapText('Continue');
+      await tapText('Tiếp tục');
       await shot('04-topics-empty');
-      for (final topic in ['Business & Startup', 'Tech & AI', 'Science & Explained', 'History']) {
+      for (final topic in ['Kinh doanh & Khởi nghiệp', 'Công nghệ & AI', 'Khoa học dễ hiểu', 'Lịch sử']) {
         await tapText(topic);
       }
       await shot('05-topics-picked');
     });
     await step('home', () async {
-      await tapText('Continue');
+      await tapText('Tiếp tục');
       await shot('06-home-for-you', waitMs: 5000);
       await tapText('Following');
       await shot('07-home-following', waitMs: 2500);

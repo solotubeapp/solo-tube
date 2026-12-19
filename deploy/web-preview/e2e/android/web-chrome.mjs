@@ -256,17 +256,21 @@ await step('onboarding', async () => {
   await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await sleep(4000);
   await enableSemantics();
-  await waitFor('Get started', 30000);
-  await screen('01-welcome');
-  await tap('Get started');
-  await screen('02-language');
-  await tap('Continue');
-  await tap('Level 7');
+  // The first run opens the native language picker; Welcome and the steps after it
+  // are in the language picked (Vietnamese).
+  await waitFor(/Vietnamese/, 30000);
+  await screen('01-language');
+  await tap(/Vietnamese/);
+  await tap('Tiếp tục');
+  await waitFor('Bắt đầu', 15000);
+  await screen('02-welcome');
+  await tap('Bắt đầu');
+  await tap(/^Cấp độ 7/);
   await screen('03-level');
-  await tap('Continue');
-  for (const topic of ['Business & Startup', 'Tech & AI', 'Science & Explained', 'History']) await tap(topic);
+  await tap('Tiếp tục');
+  for (const topic of ['Kinh doanh & Khởi nghiệp', 'Công nghệ & AI', 'Khoa học dễ hiểu', 'Lịch sử']) await tap(topic);
   await screen('04-topics');
-  await tap('Continue');
+  await tap('Tiếp tục');
   if (!(await waitFor(/^(For You|Following|Trending)$/, 20000))) throw new Error('Home did not open after onboarding');
   await sleep(4000);
   await screen('05-home');

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/colors.dart';
 import '../../auth/auth_service.dart';
 import '../../core/providers.dart';
+import '../../l10n/onboarding_strings.dart';
 import '../../widgets/common.dart';
 import 'sign_in_screen.dart';
 import '../../widgets/nav.dart';
@@ -40,7 +41,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (_) {
-      setState(() => _error = 'Something went wrong. Please try again.');
+      setState(() => _error = ref.read(signInStringsProvider).somethingWentWrong);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -49,7 +50,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   Future<void> _resend() async {
     try {
       await ref.read(authServiceProvider).startEmail(widget.email);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('New code sent')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ref.read(signInStringsProvider).codeSent)));
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     }
@@ -58,6 +59,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final s = ref.watch(signInStringsProvider);
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -72,12 +74,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                   child: IconButton(
                     onPressed: () => popOrGo(context, '/signin'),
                     icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-                    tooltip: 'Back',
+                    tooltip: s.back,
                   ),
                 ),
               ),
               const SizedBox(height: 16),
-              ScreenTitle('Enter the code', subtitle: 'We sent a 6-digit code to ${widget.email}. It works for 10 minutes.'),
+              ScreenTitle(s.otpTitle, subtitle: s.otpSubtitle(widget.email)),
               const SizedBox(height: 28),
               TextField(
                 controller: _code,
@@ -106,12 +108,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
               ),
               if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: TextStyle(fontSize: 14, color: context.pal.danger))],
               const SizedBox(height: 16),
-              PrimaryButton(label: 'Verify', height: 54, loading: _busy, onPressed: _verify),
+              PrimaryButton(label: s.verify, height: 54, loading: _busy, onPressed: _verify),
               const SizedBox(height: 8),
               TextButton(
                 onPressed: _resend,
                 style: TextButton.styleFrom(foregroundColor: p.muted),
-                child: const Text("Didn't get it? Send again"),
+                child: Text(s.resendCode),
               ),
             ],
           ),

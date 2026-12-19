@@ -11,6 +11,7 @@ import '../../core/onboarding_gate.dart';
 import '../../core/platform/back_trap.dart';
 import '../../core/platform/browser_history.dart';
 import '../../core/providers.dart';
+import '../../l10n/onboarding_strings.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
@@ -126,6 +127,9 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
   }
 
   Widget _page(BuildContext context, StPalette p, bool ready) {
+    // Onboarding speaks the learner's language; Settings is the app's English.
+    final s = widget.editing ? const EnOnboardingStrings() : ref.watch(onboardingStringsProvider);
+    final names = {for (final t in Topic.all) t.id: s.topicName(t)};
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -146,25 +150,20 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                   ),
                 )
               else
-                const StepHeader(step: 3),
+                StepHeader(step: 2, total: 2, label: s.stepOf(2, 2), backTooltip: s.back),
               Expanded(
                 child: CustomScrollView(
                   slivers: [
-                    const SliverPadding(
-                      padding: EdgeInsets.only(top: 24, bottom: 20),
-                      sliver: SliverToBoxAdapter(
-                        child: ScreenTitle(
-                          'What do you like to watch?',
-                          subtitle: 'Pick at least 3 topics. We’ll start your feed with videos on these at your level.',
-                        ),
-                      ),
+                    SliverPadding(
+                      padding: const EdgeInsets.only(top: 24, bottom: 20),
+                      sliver: SliverToBoxAdapter(child: ScreenTitle(s.topicsTitle, subtitle: s.topicsSubtitle)),
                     ),
                     // Two columns while a topic name fits a tile at the text size in
                     // use; one with large text on a narrow phone, so names wrap
                     // between words and are never cut (QA round 6 Android N4).
                     SliverLayoutBuilder(
                       builder: (context, c) {
-                        final layout = TopicGridLayout.of(c.crossAxisExtent, MediaQuery.textScalerOf(context));
+                        final layout = TopicGridLayout.of(c.crossAxisExtent, MediaQuery.textScalerOf(context), names: names.values);
                         return SliverGrid(
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: layout.columns,
@@ -172,7 +171,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                             crossAxisSpacing: 10,
                             mainAxisExtent: layout.tileHeight,
                           ),
-                          delegate: SliverChildListDelegate([for (final t in Topic.all) _topicTile(t, p)]),
+                          delegate: SliverChildListDelegate([for (final t in Topic.all) _topicTile(t, names[t.id]!, p)]),
                         );
                       },
                     ),
@@ -181,12 +180,16 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                widget.editing ? '${_picked.length} selected' : '${_picked.length} selected · change anytime in Profile',
+                widget.editing ? '${_picked.length} selected' : s.topicsCount(_picked.length),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: p.muted),
               ),
               const SizedBox(height: 10),
-              PrimaryButton(label: ready ? (widget.editing ? 'Save' : 'Continue') : 'Pick at least 3', onPressed: ready ? _continue : null, loading: _busy),
+              PrimaryButton(
+                label: ready ? (widget.editing ? 'Save' : s.continueLabel) : s.pickAtLeast(Topic.minPicked),
+                onPressed: ready ? _continue : null,
+                loading: _busy,
+              ),
             ],
           ),
         ),
@@ -194,7 +197,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
     );
   }
 
-  Widget _topicTile(Topic t, StPalette p) {
+  Widget _topicTile(Topic t, String name, StPalette p) {
     final on = _picked.contains(t.id);
     return ChoiceSemantics(
       selected: on,
@@ -219,7 +222,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                 Icon(topicIcons[t.id], size: 22, color: on ? p.accent : p.muted),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(t.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.25)),
+                  child: Text(name, style: TopicGridLayout.nameStyle),
                 ),
               ],
             ),
@@ -238,16 +241,43 @@ class TopicGridLayout {
   final int columns;
   final double tileHeight;
 
+  /// A topic name in its tile.
+  static const nameStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.25, fontFamily: 'Inter');
+
   /// Below this width per unit of text scale, a tile of a two-column grid can't
-  /// hold the longest names ("Business & Startup") in two lines.
+  /// hold the longest English names ("Business & Startup") in two lines.
   static const twoColumnsFrom = 260.0;
 
-  static TopicGridLayout of(double width, TextScaler scaler) {
+  /// Room in a tile beside its name: the padding, the icon and the gap after it.
+  static const _besideName = 12 + 22 + 10 + 12.0;
+
+  /// The layout for a [width] wide list at a text size. With the [names] shown
+  /// (the learner's language: Vietnamese names run longer), two columns only while
+  /// every one fits a tile in two lines without a word broken in two.
+  static TopicGridLayout of(double width, TextScaler scaler, {Iterable<String>? names}) {
     final scale = scaler.scale(14) / 14;
-    final columns = width / scale >= twoColumnsFrom ? 2 : 1;
+    var columns = width / scale >= twoColumnsFrom ? 2 : 1;
+    if (columns == 2 && names != null && !names.every((n) => fits(n, (width - 10) / 2 - _besideName, scaler))) columns = 1;
     // Two lines of the name (14 px, line height 1.25) and the padding, at least the
     // designed 56 px (a 48 px touch target with room around the icon).
     final height = math.max(56.0, scaler.scale(14) * 1.25 * 2 + 18);
     return TopicGridLayout(columns, height);
+  }
+
+  /// Whether [name] fits [width] in two lines with no word split.
+  static bool fits(String name, double width, TextScaler scaler) {
+    TextPainter painter(String text, double max) =>
+        TextPainter(text: TextSpan(text: text, style: nameStyle), textDirection: TextDirection.ltr, textScaler: scaler)..layout(maxWidth: max);
+    final whole = painter(name, width);
+    final lines = whole.computeLineMetrics().length;
+    whole.dispose();
+    if (lines > 2) return false;
+    for (final word in name.split(' ')) {
+      final w = painter(word, double.infinity);
+      final wide = w.width > width;
+      w.dispose();
+      if (wide) return false;
+    }
+    return true;
   }
 }

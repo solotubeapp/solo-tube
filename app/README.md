@@ -8,6 +8,7 @@ tap-to-translate. UI is English; the native language drives subtitles and the di
 - `lib/core` config (`--dart-define`s), Riverpod providers, event logger
 - `lib/data` repository interface, API client (`ApiRepository`), offline snapshot (`StaticRepository`), on-device store
 - `lib/auth` Firebase auth (guest -> Google / Apple / email code, guest merge) and a local guest-only fallback
+- `lib/l10n` the first run's strings in the learner's native language (`OnboardingStrings`: one class per language, English fallback) and the languages offered; the first run opens the native language picker, then Welcome and the steps in that language. The rest of the UI is English
 - `lib/features` onboarding, home feeds, player (session, subtitle band, transcript, fullscreen overlay), word sheet, words, profile
 - `lib/theme`, `lib/widgets` brand tokens (dark + light palettes), shared widgets
 

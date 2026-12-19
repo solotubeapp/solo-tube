@@ -145,6 +145,8 @@ import 'package:solo_tube/firebase_options.dart';
 import 'package:solo_tube/main.dart';
 import 'package:solo_tube/models/clip.dart';
 import 'package:solo_tube/models/community_models.dart';
+import 'package:solo_tube/l10n/native_language.dart';
+import 'package:solo_tube/l10n/onboarding_strings.dart';
 import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/fsrs.dart';

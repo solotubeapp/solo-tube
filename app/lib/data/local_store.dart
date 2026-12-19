@@ -48,6 +48,11 @@ class LocalStore {
   Future<void> setOnboarded(bool v) => _p.setBool('onboarded', v);
   String get nativeLang => _p.getString('native_lang') ?? 'vi';
   Future<void> setNativeLang(String v) => _p.setString('native_lang', v);
+
+  /// Whether the learner has confirmed a native language (the first onboarding
+  /// step): until then, the first run opens the language picker.
+  bool get nativeLangChosen => _p.getBool('native_lang_chosen') ?? false;
+  Future<void> setNativeLangChosen(bool v) => _p.setBool('native_lang_chosen', v);
   double get level => _p.getDouble('level') ?? 5;
   Future<void> setLevel(double v) => _p.setDouble('level', v);
 

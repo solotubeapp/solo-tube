@@ -45,8 +45,11 @@ import 'theme/colors.dart';
 import 'widgets/snack_bars.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final onboarded = ValueNotifier<bool>(ref.read(profileProvider).onboarded);
-  ref.listen(profileProvider.select((p) => p.onboarded), (_, v) => onboarded.value = v);
+  // Whether onboarding is finished, and whether a native language is chosen (the
+  // first run's first step): either change sends the learner on.
+  (bool, bool) gateState(Profile p) => (p.onboarded, p.nativeLangChosen);
+  final onboarded = ValueNotifier<(bool, bool)>(gateState(ref.read(profileProvider)));
+  ref.listen(profileProvider.select(gateState), (_, v) => onboarded.value = v);
   ref.onDispose(onboarded.dispose);
   final gate = ref.read(onboardingGateProvider);
 
@@ -59,13 +62,14 @@ final routerProvider = Provider<GoRouter>((ref) {
     onException: (_, _, router) => router.go('/home'),
     redirect: (context, state) {
       rememberInviteFromLink(ref, state.uri); // invite links (wave 3)
-      return gate.redirect(location: state.matchedLocation, uri: state.uri.toString(), onboarded: onboarded.value);
+      final (done, languageChosen) = onboarded.value;
+      return gate.redirect(location: state.matchedLocation, uri: state.uri.toString(), onboarded: done, languageChosen: languageChosen);
     },
     routes: [
       // The site root (path URLs on the web) is Home.
       GoRoute(path: '/', redirect: (_, _) => '/home'),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomeScreen()),
-      GoRoute(path: '/onboarding/language', builder: (_, _) => const LanguageScreen()),
+      GoRoute(path: languagePickerPath, builder: (_, _) => const LanguageScreen()),
       GoRoute(path: '/onboarding/level', builder: (_, _) => const LevelScreen()),
       GoRoute(path: '/onboarding/topics', builder: (_, _) => const TopicsScreen()),
       GoRoute(path: '/signin', builder: (_, _) => const SignInScreen()),

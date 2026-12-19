@@ -86,7 +86,13 @@ class _App {
   String get location => router.routerDelegate.currentConfiguration.uri.toString();
 }
 
-Future<_App> _pumpApp(WidgetTester tester, {bool onboarded = true, ThemeMode? theme, Brightness platform = Brightness.dark}) async {
+Future<_App> _pumpApp(
+  WidgetTester tester, {
+  bool onboarded = true,
+  bool languageChosen = true,
+  ThemeMode? theme,
+  Brightness platform = Brightness.dark,
+}) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -99,6 +105,8 @@ Future<_App> _pumpApp(WidgetTester tester, {bool onboarded = true, ThemeMode? th
     'level': 5.0,
     'topics': ['1', '2', '3'],
     'guest_id': 'anon-1',
+    if (languageChosen) 'native_lang': 'vi',
+    if (languageChosen) 'native_lang_chosen': true,
   });
   final local = LocalStore(await SharedPreferences.getInstance());
   final container = ProviderContainer(
@@ -134,7 +142,63 @@ void main() {
     );
   });
 
-  testWidgets('a new learner starts on Welcome, whatever link they open', (tester) async {
+  testWidgets('a first run starts on the native language picker, whatever link is opened', (tester) async {
+    final app = await _pumpApp(tester, onboarded: false, languageChosen: false);
+    expect(find.byType(LanguageScreen), findsOneWidget);
+    expect(app.location, '/onboarding/language');
+    for (final path in ['/words', '/welcome', '/onboarding/level', '/onboarding/topics']) {
+      app.router.go(path);
+      await _settle(tester);
+      expect(find.byType(LanguageScreen), findsOneWidget, reason: path);
+    }
+    app.router.go('/signin');
+    await _settle(tester);
+    expect(find.byType(SignInScreen), findsOneWidget, reason: 'a sign-in link stays open');
+  });
+
+  testWidgets('first run, end to end: language, then Welcome and the steps in that language, then the link opened first', (tester) async {
+    final app = await _pumpApp(tester, onboarded: false, languageChosen: false);
+    app.router.go('/words');
+    await _settle(tester);
+    await tester.tap(find.text('Tiếng Việt'));
+    await _settle(tester);
+    await tester.tap(find.text('Tiếp tục'));
+    await _settle(tester);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.text('Học tiếng Anh qua những video bạn thật sự thích'), findsOneWidget);
+    await tester.tap(find.text('Bắt đầu'));
+    await _settle(tester);
+    expect(find.byType(LevelScreen), findsOneWidget);
+    expect(find.text('Bước 1/2'), findsOneWidget);
+    await tester.tap(find.text('Tiếp tục'));
+    await _settle(tester);
+    expect(find.byType(TopicsScreen), findsOneWidget);
+    expect(find.text('Bước 2/2'), findsOneWidget);
+    // The answers kept from an earlier run (1, 2, 3): one more, and one less.
+    await tester.tap(find.text('Du lịch'));
+    await tester.tap(find.text('Khoa học dễ hiểu'));
+    await _settle(tester);
+    await tester.tap(find.text('Tiếp tục'));
+    await _settle(tester);
+    expect(app.location, '/words', reason: 'the link opened before onboarding');
+    expect(app.local.onboarded, isTrue);
+    expect(app.local.topics, [1, 2, 5]);
+    expect(app.local.nativeLang, 'vi');
+  });
+
+  testWidgets('relaunched after picking a language: Welcome first, and its chip goes back to the picker', (tester) async {
+    final app = await _pumpApp(tester, onboarded: false);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('welcome-language')));
+    await _settle(tester);
+    expect(find.byType(LanguageScreen), findsOneWidget);
+    await tester.tap(find.text('Tiếp tục'));
+    await _settle(tester);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(app.location, '/welcome');
+  });
+
+  testWidgets('a new learner who has picked a language starts on Welcome, whatever link they open', (tester) async {
     final app = await _pumpApp(tester, onboarded: false);
     expect(find.byType(WelcomeScreen), findsOneWidget);
     app.router.go('/words');
@@ -195,7 +259,7 @@ void main() {
 
   testWidgets('the root, an unknown link and onboarding pages lead Home once onboarded', (tester) async {
     final app = await _pumpApp(tester);
-    for (final path in ['/', '/no/such/page', '/welcome', '/onboarding/level']) {
+    for (final path in ['/', '/no/such/page', '/welcome', '/onboarding/language', '/onboarding/level']) {
       app.router.go(path);
       await _settle(tester);
       expect(app.location, '/home', reason: path);

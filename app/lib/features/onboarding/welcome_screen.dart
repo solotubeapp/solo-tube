@@ -1,17 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/onboarding_gate.dart';
+import '../../core/providers.dart';
+import '../../l10n/native_language.dart';
+import '../../l10n/onboarding_strings.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/more_below.dart';
 
-class WelcomeScreen extends StatelessWidget {
+/// The app's introduction, after the language picker and in the language picked
+/// ([onboardingStringsProvider]); the demo subtitle's English line stays English.
+class WelcomeScreen extends ConsumerWidget {
   const WelcomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
+    final s = ref.watch(onboardingStringsProvider);
+    final lang = NativeLanguage.byCode(ref.watch(profileProvider.select((p) => p.nativeLang)));
     return Scaffold(
       body: SafeArea(
         // The two buttons stay on screen on every phone (review #15: "I already have
@@ -33,17 +42,29 @@ class WelcomeScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Align(alignment: Alignment.centerLeft, child: LogoWordmark(size: 34, fontSize: 22)),
+                          Row(
+                            children: [
+                              const LogoWordmark(size: 34, fontSize: 22),
+                              const SizedBox(width: 12),
+                              if (lang != null)
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: _LanguageChip(name: lang.localName, label: s.changeLanguage),
+                                  ),
+                                ),
+                            ],
+                          ),
                           SizedBox(height: gap),
-                          _DemoPlayer(sceneHeight: compact ? 124 : 168),
+                          _DemoPlayer(strings: s, sceneHeight: compact ? 124 : 168),
                           SizedBox(height: gap),
                           Text(
-                            'Learn English from videos you actually enjoy',
+                            s.welcomeHeadline,
                             style: TextStyle(fontSize: compact ? 27 : 32, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: compact ? -0.6 : -1),
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            'Bilingual subtitles on every video, picked for your level. Tap any word to see what it means.',
+                            s.welcomeBody,
                             style: TextStyle(fontSize: 16, height: 1.5, color: p.muted),
                           ),
                         ],
@@ -56,12 +77,12 @@ class WelcomeScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      PrimaryButton(label: 'Get started', onPressed: () => context.push('/onboarding/language')),
+                      PrimaryButton(label: s.getStarted, onPressed: () => context.push('/onboarding/level')),
                       const SizedBox(height: 8),
                       TextButton(
                         onPressed: () => context.push('/signin?from=welcome'),
                         style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
-                        child: const Text('I already have an account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        child: Text(s.haveAccount, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ),
@@ -77,7 +98,10 @@ class WelcomeScreen extends StatelessWidget {
 
 /// The mini player from the design: a scene, bilingual subtitle, and the word popup.
 class _DemoPlayer extends StatelessWidget {
-  const _DemoPlayer({this.sceneHeight = 168});
+  const _DemoPlayer({required this.strings, this.sceneHeight = 168});
+
+  /// The word card's and the translation line's words.
+  final OnboardingStrings strings;
 
   /// The video scene's height (smaller on short screens).
   final double sceneHeight;
@@ -155,7 +179,7 @@ class _DemoPlayer extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const Positioned(left: 10, top: 10, child: _Badge()),
+                      Positioned(left: 10, top: 10, child: _Badge(strings.demoBadge)),
                       Positioned(
                         left: 0,
                         bottom: 0,
@@ -191,10 +215,11 @@ class _DemoPlayer extends StatelessWidget {
                         style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700, height: 1.35),
                       ),
                       const SizedBox(height: 3),
-                      const Text(
-                        'Tiền đi lại mỗi ngày còn đắt hơn bữa trưa của tôi.',
+                      Text(
+                        strings.demoTranslation,
+                        key: const ValueKey('demo-translation'),
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: StColors.gold, fontSize: 13, height: 1.35),
+                        style: const TextStyle(color: StColors.gold, fontSize: 13, height: 1.35),
                       ),
                     ],
                   ),
@@ -228,30 +253,30 @@ class _DemoPlayer extends StatelessWidget {
                     border: Border.all(color: StColors.border),
                     boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 30, offset: Offset(0, 12))],
                   ),
-                  child: const Column(
+                  child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(
+                            const TextSpan(
                               text: 'commute  ',
                               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: StColors.text),
                             ),
                             TextSpan(
-                              text: '/kəˈmjuːt/ · noun',
-                              style: TextStyle(fontSize: 12, color: StColors.muted),
+                              text: '/kəˈmjuːt/ · ${strings.demoPartOfSpeech}',
+                              style: const TextStyle(fontSize: 12, color: StColors.muted),
                             ),
                           ],
                         ),
                       ),
-                      SizedBox(height: 3),
-                      Text('quãng đường đi làm hằng ngày', maxLines: 2, style: TextStyle(fontSize: 14, color: StColors.gold)),
-                      SizedBox(height: 5),
+                      const SizedBox(height: 3),
+                      Text(strings.demoMeaning, maxLines: 2, style: const TextStyle(fontSize: 14, color: StColors.gold)),
+                      const SizedBox(height: 5),
                       Text(
-                        '+ Save word',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.green),
+                        strings.demoSave,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: StColors.green),
                       ),
                     ],
                   ),
@@ -267,14 +292,71 @@ class _DemoPlayer extends StatelessWidget {
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge();
+  const _Badge(this.text);
+  final String text;
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
     decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: BorderRadius.circular(6)),
-    child: const Text(
-      'B1 · Just right',
-      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: StColors.green),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: StColors.green),
     ),
   );
+}
+
+/// The language picked, beside the logo: opens the picker again ("Change language").
+/// Where its name doesn't fit beside the logo (a narrow phone with large text), the
+/// icon alone.
+class _LanguageChip extends StatelessWidget {
+  const _LanguageChip({required this.name, required this.label});
+  final String name, label;
+
+  static const _nameStyle = TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFamily: 'Inter');
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final text = TextPainter(
+        text: TextSpan(text: name, style: DefaultTextStyle.of(context).style.merge(_nameStyle)),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final withName = 12 + 16 + 6 + text.width.ceilToDouble() + 12 <= box.maxWidth;
+      text.dispose();
+      return _chip(context, withName);
+    },
+  );
+
+  Widget _chip(BuildContext context, bool withName) {
+    final p = context.pal;
+    return Semantics(
+      button: true,
+      label: '$label, $name',
+      excludeSemantics: true,
+      child: Material(
+        color: p.surface,
+        shape: StadiumBorder(side: BorderSide(color: p.border)),
+        child: InkWell(
+          key: const ValueKey('welcome-language'),
+          customBorder: const StadiumBorder(),
+          onTap: () => context.push(languagePickerPath),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.translate_rounded, size: 16, color: p.text2),
+                  if (withName) ...[const SizedBox(width: 6), Text(name, maxLines: 1, style: _nameStyle.copyWith(color: p.text2))],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

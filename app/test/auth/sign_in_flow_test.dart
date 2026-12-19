@@ -72,12 +72,19 @@ class _Env {
   String get location => router.routerDelegate.currentConfiguration.uri.toString();
 }
 
-Future<_Env> _pump(WidgetTester tester, {String start = '/signin', bool onboarded = false, String? pending, List<String> stack = const []}) async {
+Future<_Env> _pump(
+  WidgetTester tester, {
+  String start = '/signin',
+  bool onboarded = false,
+  String? pending,
+  List<String> stack = const [],
+  Map<String, Object> prefs = const {},
+}) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({'onboarded': onboarded});
+  SharedPreferences.setMockInitialValues({'onboarded': onboarded, ...prefs});
   final local = LocalStore(await SharedPreferences.getInstance());
   final auth = _Auth()
     ..offersApple = true
@@ -99,7 +106,7 @@ Future<_Env> _pump(WidgetTester tester, {String start = '/signin', bool onboarde
       GoRoute(path: '/home', builder: (_, _) => page('home')),
       GoRoute(path: '/profile', builder: (_, _) => page('profile')),
       GoRoute(path: '/premium', builder: (_, _) => page('premium')),
-      GoRoute(path: '/onboarding/language', builder: (_, _) => page('language')),
+      GoRoute(path: '/onboarding/level', builder: (_, _) => page('level')),
     ],
   );
   addTearDown(router.dispose);
@@ -141,7 +148,7 @@ void main() {
       await _pump(tester);
       await tester.tap(find.text('Continue with Apple'));
       await tester.pumpAndSettle();
-      expect(find.text('route:language'), findsOneWidget);
+      expect(find.text('route:level'), findsOneWidget);
     });
 
     testWidgets('sign-in errors are shown; unexpected ones with a generic message', (tester) async {
@@ -200,7 +207,7 @@ void main() {
       await tester.tap(find.text('Continue as guest'));
       await tester.pumpAndSettle();
       expect(env.auth.guests, 1);
-      expect(find.text('route:language'), findsOneWidget);
+      expect(find.text('route:level'), findsOneWidget);
     });
 
     testWidgets('guest when opened from a screen: back to it', (tester) async {
@@ -242,6 +249,70 @@ void main() {
     });
   });
 
+  group('in the learner\'s language during onboarding', () {
+    const vi = {'native_lang': 'vi', 'native_lang_chosen': true};
+
+    testWidgets('sign-in from Welcome: Vietnamese, legal line included', (tester) async {
+      final env = await _pump(tester, prefs: vi);
+      expect(find.text('Lưu tiến độ học'), findsOneWidget);
+      expect(find.text('Tiếp tục với Apple'), findsOneWidget);
+      expect(find.text('Tiếp tục với Google'), findsOneWidget);
+      expect(find.text('hoặc dùng email'), findsOneWidget);
+      expect(find.text('Tiếp tục với tư cách khách'), findsOneWidget);
+      expect(find.textContaining('Khi tiếp tục, bạn đồng ý với Điều khoản và Chính sách quyền riêng tư.', findRichText: true), findsOneWidget);
+      expect(find.byTooltip('Quay lại'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(find.byType(TextField), 'nope');
+      await tester.tap(find.text('Gửi mã 6 chữ số cho tôi'));
+      await tester.pump();
+      expect(find.text('Vui lòng nhập địa chỉ email hợp lệ.'), findsOneWidget);
+
+      env.auth.appleResult = StateError('boom');
+      await tester.tap(find.text('Tiếp tục với Apple'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã có lỗi xảy ra. Vui lòng thử lại.'), findsOneWidget);
+    });
+
+    testWidgets('the code screen too', (tester) async {
+      final env = await _pump(tester, prefs: vi, stack: ['/signin', '/signin/code']);
+      expect(find.text('Nhập mã xác minh'), findsOneWidget);
+      expect(find.textContaining('Chúng tôi đã gửi mã 6 chữ số đến a@b.c'), findsOneWidget);
+      expect(find.text('Xác minh'), findsOneWidget);
+      await tester.tap(find.text('Chưa nhận được mã? Gửi lại'));
+      await tester.pump();
+      expect(find.text('Đã gửi mã mới'), findsOneWidget);
+      env.auth.verifyError = StateError('x');
+      await tester.enterText(find.byType(TextField), '000000');
+      await tester.pumpAndSettle();
+      expect(find.text('Đã có lỗi xảy ra. Vui lòng thử lại.'), findsOneWidget);
+    });
+
+    testWidgets('after onboarding the sign-in screen is the app\'s English', (tester) async {
+      await _pump(tester, onboarded: true, prefs: vi);
+      expect(find.text('Save your progress'), findsOneWidget);
+      expect(find.text('Continue as guest'), findsOneWidget);
+    });
+
+    testWidgets('no language chosen yet (a sign-in link opened first): English', (tester) async {
+      await _pump(tester, prefs: {'native_lang': 'vi'});
+      expect(find.text('Save your progress'), findsOneWidget);
+    });
+
+    testWidgets('320 wide at 130%: the Vietnamese sign-in screen fits', (tester) async {
+      tester.view.physicalSize = const Size(320 * 3, 568 * 3);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, prefs: vi);
+      tester.view.physicalSize = const Size(320 * 3, 568 * 3);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Tiếp tục với tư cách khách'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('code screen', () {
     Future<_Env> pumpCode(WidgetTester tester) => _pump(tester, stack: ['/signin', '/signin/code']);
 
@@ -253,7 +324,7 @@ void main() {
       await tester.enterText(find.byType(TextField), '123456');
       await tester.pumpAndSettle();
       expect(env.auth.verified, [('a@b.c', '123456')]);
-      expect(find.text('route:language'), findsOneWidget);
+      expect(find.text('route:level'), findsOneWidget);
     });
 
     testWidgets('Verify does nothing until there are six digits', (tester) async {

@@ -50,7 +50,8 @@ class PrimaryButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (icon != null) ...[icon!, const SizedBox(width: 10)],
-                  Text(label),
+                  // A long label (Vietnamese at large text on a narrow phone) shrinks to fit.
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))),
                 ],
               ),
       ),
@@ -93,11 +94,15 @@ class SecondaryButton extends StatelessWidget {
   }
 }
 
-/// Back arrow + 3-step progress used across onboarding.
+/// Back arrow + step progress used across onboarding.
 class StepHeader extends StatelessWidget {
-  const StepHeader({super.key, required this.step, this.total = 3, this.onBack});
+  const StepHeader({super.key, required this.step, this.total = 2, this.onBack, this.label, this.backTooltip = 'Back'});
   final int step, total;
   final VoidCallback? onBack;
+
+  /// "1 of 2" (onboarding passes it in the learner's language).
+  final String? label;
+  final String backTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +114,7 @@ class StepHeader extends StatelessWidget {
           child: IconButton(
             onPressed: onBack ?? () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-            tooltip: 'Back',
+            tooltip: backTooltip,
           ),
         ),
         Expanded(
@@ -130,7 +135,7 @@ class StepHeader extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Text(
-          '$step of $total',
+          label ?? '$step of $total',
           style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w600),
         ),
       ],
