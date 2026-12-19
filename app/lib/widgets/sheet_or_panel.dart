@@ -177,8 +177,7 @@ class _DragToCloseState extends State<_DragToClose> {
   double _dy = 0;
 
   void _end(DragEndDetails d) {
-    final height = context.size?.height ?? 0;
-    final close = d.velocity.pixelsPerSecond.dy > 700 || (height > 0 && _dy > height * 0.35);
+    final close = d.velocity.pixelsPerSecond.dy > 700 || _dy > context.size!.height * 0.35;
     if (close) {
       Navigator.of(context).maybePop();
     } else {
@@ -190,7 +189,6 @@ class _DragToCloseState extends State<_DragToClose> {
   Widget build(BuildContext context) => GestureDetector(
     onVerticalDragUpdate: (d) => setState(() => _dy = (_dy + d.delta.dy).clamp(0.0, double.infinity)),
     onVerticalDragEnd: _end,
-    onVerticalDragCancel: () => setState(() => _dy = 0),
     child: Transform.translate(offset: Offset(0, _dy), child: widget.child),
   );
 }

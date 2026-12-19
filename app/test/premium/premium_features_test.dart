@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -231,6 +232,20 @@ void main() {
       expect(wordsPdfName(now), 'solo-tube-words-2026-12-18.pdf');
       final empty = await buildWordsPdf(const [], fonts: fonts, now: now);
       expect(latin1.decode(empty).startsWith('%PDF'), isTrue);
+    });
+
+    test("the export builds the PDF with the app's fonts and hands it to the share sheet, named for the day", () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final shared = <Map<Object?, Object?>>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(const MethodChannel('net.nfet.printing'), (call) async {
+        if (call.method == 'sharePdf') shared.add(call.arguments as Map<Object?, Object?>);
+        return 1;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(const MethodChannel('net.nfet.printing'), null));
+      await exportWordsPdf([word('commute', meaning: 'quãng đường đi làm')], now: now);
+      expect(shared.single['name'], 'solo-tube-words-2026-12-18.pdf');
+      expect(latin1.decode((shared.single['doc'] as List<int>).take(5).toList()), '%PDF-');
     });
   });
 
