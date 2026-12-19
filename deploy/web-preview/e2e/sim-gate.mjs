@@ -166,8 +166,16 @@ const ytBox = () => soft(js(`const f = ${HOST}; if (!f) return null;
     vis: inner ? getComputedStyle(inner).visibility : getComputedStyle(f).visibility };`));
 // Hides or shows the YouTube iframe itself (not the app's own layers) and
 // returns the visibility it now has.
+// window.__e2ePainted turns true two animation frames later: the change is on
+// screen by then (polled before the capture).
 const setYtVisible = (show) => js(`const f = ${HOST}; const i = f && f.contentDocument.querySelector('iframe'); if (!i) return null;
-  i.style.visibility = ${show ? "''" : "'hidden'"}; return getComputedStyle(i).visibility;`);
+  i.style.visibility = ${show ? "''" : "'hidden'"}; window.__e2ePainted = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => { window.__e2ePainted = true; }));
+  return getComputedStyle(i).visibility;`);
+async function painted() {
+  for (let k = 0; k < 20; k++) { if (await soft(js('return window.__e2ePainted === true'))) return true; await sleep(150); }
+  return false;
+}
 
 // Runs inside the YouTube embed frame: YouTube UI elements it is showing now.
 const SHOWN_UI = `
@@ -354,26 +362,26 @@ async function main() {
     if (fb && fb.vis !== 'visible') fail(`${name}: the YouTube iframe is ${fb.vis}, so this checkpoint cannot see what the user sees`);
     const leakSet = new Set();
     if (els.length && fb) {
-      // Second capture with only the YouTube iframe hidden. The control: the
-      // video box as a whole must differ between the two captures, otherwise the
-      // hide was not on screen yet and every element would wrongly look masked.
-      let bPng = null, a = upright(aPng), b = null, control = null;
+      // Second capture with only the YouTube iframe hidden, taken once the hide
+      // has been painted (two animation frames) plus a margin for the
+      // simulator's compositor. If the app covers the whole video (its poster,
+      // its own error line), the two captures are equal: that is fully masked.
+      let a = upright(aPng), b = null, control = null;
       try {
-        for (let tries = 1; tries <= 2; tries++) {
-          const v = await setYtVisible(false);
-          if (v !== 'hidden') throw new Error(`could not hide the YouTube iframe (${v})`);
-          await sleep(400 * tries);
-          bPng = await simPng(); b = upright(bPng);
-          control = diffInBox(a, b, { x: fb.x, y: fb.y, w: fb.w, h: fb.h }, cal);
-          if (control.changedFrac > 0.01) break;
-        }
+        const v = await setYtVisible(false);
+        if (v !== 'hidden') throw new Error(`could not hide the YouTube iframe (${v})`);
+        if (!(await painted())) throw new Error('the page never painted the hidden YouTube iframe');
+        await sleep(300);
+        b = upright(await simPng());
+        control = diffInBox(a, b, { x: fb.x, y: fb.y, w: fb.w, h: fb.h }, cal);
       } finally {
         let v = null;
         for (let k = 0; k < 2 && v !== 'visible'; k++) v = await soft(setYtVisible(true));
         if (v !== 'visible') fail(`${name}: could not show the YouTube iframe again (${v}); later checkpoints would be blind`);
+        else await painted();
       }
-      if (!control || control.changedFrac <= 0.01) fail(`${name}: hiding the YouTube iframe changed nothing on screen (${control ? Math.round(control.changedFrac * 1000) / 10 : '?'}%), so the leak check could not run`);
-      else {
+      log(`${name}: hiding the YouTube iframe changed ${Math.round(control.changedFrac * 1000) / 10}% of the video box`);
+      {
         // A leak: a real share of the element's box (15%), or a clearly visible
         // patch of it (32x32 CSS px of strong change) on a large element.
         const minPatch = 32 * 32 * cal.s * cal.s;
