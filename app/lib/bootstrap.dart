@@ -174,8 +174,15 @@ Future<ProviderContainer?> bootstrap([AppBoot boot = const AppBoot()]) async {
   return container;
 }
 
-/// Riverpod's retry for the app: something that does not exist is not fetched again.
-Duration? appRetry(int count, Object error) => error is NotFoundException ? null : ProviderContainer.defaultRetry(count, error);
+/// Riverpod's retry for the app: something that does not exist, or a request the
+/// server refused (4xx: not a dictionary word, today's limit reached), is not
+/// fetched again; a request timeout and server or network trouble are.
+Duration? appRetry(int count, Object error) {
+  if (error is NotFoundException) return null;
+  final status = error is DioException ? error.response?.statusCode : null;
+  if (status != null && status >= 400 && status < 500 && status != 408) return null;
+  return ProviderContainer.defaultRetry(count, error);
+}
 
 /// Moves a guest's history into the account they just signed in to. Sign-in never
 /// fails because of it: on network trouble it retries, and if the server still can't

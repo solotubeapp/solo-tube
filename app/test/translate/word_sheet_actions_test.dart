@@ -1,15 +1,20 @@
 import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:dio/dio.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/bootstrap.dart' show appRetry;
 import 'package:solo_tube/core/entitlements.dart';
 import 'package:solo_tube/core/events.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/core/words.dart';
 import 'package:solo_tube/data/local_store.dart';
+import 'package:solo_tube/data/repository.dart' show NotFoundException;
 import 'package:solo_tube/features/share/share_card.dart';
 import 'package:solo_tube/features/share/share_screen.dart';
 import 'package:solo_tube/features/translate/pronouncer.dart';
@@ -20,6 +25,7 @@ import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 
+import '../support/fake_audio.dart';
 import '../support/fakes.dart';
 import '../support/harness.dart' show FakePronouncer, loadFonts;
 
@@ -34,9 +40,19 @@ const _entry = DictEntry(
 );
 
 class _Repo extends FakeRepo {
-  _Repo() : super(syncs: false);
+  _Repo([this.answer]) : super(syncs: false);
+
+  /// Answers lookups in turn (the last one repeats); the standard entry when null.
+  final List<Object>? answer;
+  int lookups = 0;
   @override
-  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async => _entry;
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async {
+    final a = answer;
+    if (a == null) return _entry;
+    final r = a[math.min(lookups++, a.length - 1)];
+    if (r is DictEntry) return r;
+    throw r;
+  }
   @override
   Future<ExplainQuota> explainQuota() async => const ExplainQuota(premium: false, freeLimit: 5, freeUsed: 0);
   @override
@@ -63,14 +79,25 @@ const _video = VideoCard(
 );
 
 class _Env {
-  _Env(this.container, this.events, this.replays);
+  _Env(this.container, this.events, this.replays, this.repo);
   final ProviderContainer container;
+  final _Repo repo;
   final _Events events;
   final List<int> replays;
   List<SavedWord> get words => container.read(savedWordsProvider);
 }
 
-Future<_Env> _pump(WidgetTester t, {List<SavedWord> saved = const [], bool offersSignIn = false, bool withCue = true}) async {
+Future<_Env> _pump(
+  WidgetTester t, {
+  List<SavedWord> saved = const [],
+  bool offersSignIn = false,
+  bool withCue = true,
+  List<Object>? answer,
+  String sentence = 'I hate commuting.',
+  Pronouncer? pronouncer,
+  Duration? Function(int, Object) retry = appRetry,
+}) async {
+  final repo = _Repo(answer);
   await t.runAsync(loadFonts);
   t.view.physicalSize = const Size(390, 844) * 3;
   t.view.devicePixelRatio = 3;
@@ -81,11 +108,12 @@ Future<_Env> _pump(WidgetTester t, {List<SavedWord> saved = const [], bool offer
   late _Events events;
   final replays = <int>[];
   final container = ProviderContainer(
+    retry: retry,
     overrides: [
       localStoreProvider.overrideWithValue(local),
       authServiceProvider.overrideWithValue(FakeAuth()..offersGoogle = offersSignIn),
-      repositoryProvider.overrideWithValue(_Repo()),
-      pronouncerProvider.overrideWithValue(FakePronouncer()),
+      repositoryProvider.overrideWithValue(repo),
+      pronouncerProvider.overrideWithValue(pronouncer ?? FakePronouncer()),
       fsrsSchedulerProvider.overrideWithValue(FsrsScheduler(enableFuzzing: false)),
       eventsProvider.overrideWith((ref) {
         final e = events = _Events(ref);
@@ -109,7 +137,7 @@ Future<_Env> _pump(WidgetTester t, {List<SavedWord> saved = const [], bool offer
                   isScrollControlled: true,
                   builder: (_) => WordSheet(
                     word: 'commuting',
-                    sentence: 'I hate commuting.',
+                    sentence: sentence,
                     videoId: 'v1',
                     at: 12,
                     cue: withCue ? const Cue(index: 3, start: 10, end: 14, en: 'I hate commuting.', tr: 'Tôi ghét đi làm.') : null,
@@ -128,7 +156,7 @@ Future<_Env> _pump(WidgetTester t, {List<SavedWord> saved = const [], bool offer
   await t.tap(find.text('open'));
   await t.pumpAndSettle();
   container.read(eventsProvider);
-  return _Env(container, events, replays);
+  return _Env(container, events, replays, repo);
 }
 
 void main() {
@@ -138,6 +166,60 @@ void main() {
       const MethodChannel('plugins.flutter.io/path_provider'),
       (call) async => dir.path,
     );
+  });
+
+  group('a lookup that fails', () {
+    DioException status(int code) => DioException(
+      requestOptions: RequestOptions(path: '/dict'),
+      response: Response<void>(requestOptions: RequestOptions(path: '/dict'), statusCode: code),
+    );
+
+    testWidgets('no entry yet: says so, nothing to retry', (t) async {
+      final env = await _pump(t, answer: [const NotFoundException()]);
+      expect(env.repo.lookups, 1);
+      expect(find.text('No dictionary entry for this word yet.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.text('commuting'), findsWidgets, reason: 'the header keeps the tapped word');
+    });
+
+    testWidgets('400: not a dictionary word, nothing to retry', (t) async {
+      final env = await _pump(t, answer: [status(400)]);
+      expect(env.repo.lookups, 1, reason: 'the app does not ask again by itself');
+      expect(find.text('This isn\'t a dictionary word.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+    });
+
+    testWidgets('429: too many new words today, nothing to retry', (t) async {
+      final env = await _pump(t, answer: [status(429)]);
+      expect(env.repo.lookups, 1, reason: 'asking again would only use up more of the limit');
+      expect(find.text('Too many new words looked up today. Try again later.'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+    });
+
+    testWidgets('a network or server error offers Try again, which loads the entry', (t) async {
+      // Riverpod's own retries are off here so the error stays to be seen.
+      final env = await _pump(t, answer: [status(503), _entry], retry: (_, _) => null);
+      expect(find.text("Couldn't load the meaning. Check your connection."), findsOneWidget);
+      await t.tap(find.text('Try again'));
+      await t.pumpAndSettle();
+      expect(find.text('đi lại hằng ngày'), findsWidgets);
+      expect(env.repo.lookups, 2);
+    });
+  });
+
+  testWidgets('an entry without a lemma is spoken as the tapped word', (t) async {
+    const bare = DictEntry(lemma: '', ipaUs: '', ipaUk: '', pos: 'verb', meaning: 'đi lại', definition: '', tip: '');
+    final speech = FakeSpeech();
+    await _pump(t, answer: [bare], pronouncer: Pronouncer(clips: FakeClips(), speech: speech));
+    await t.tap(find.text('UK'));
+    await t.pumpAndSettle();
+    expect(speech.spoken, ['commuting uk uk']);
+  });
+
+  testWidgets('a sentence without the word shows plain', (t) async {
+    await _pump(t, sentence: 'Nothing to see here.');
+    final text = t.widget<Text>(find.text('Nothing to see here.'));
+    expect(text.textSpan, isNull, reason: 'no highlighted span');
   });
 
   testWidgets('Save word saves under the lemma and logs it; Saved removes it again', (t) async {

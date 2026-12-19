@@ -156,6 +156,19 @@ void main() {
   test('a missing page is not fetched again; other errors keep the default retry', () {
     expect(appRetry(0, const NotFoundException()), isNull);
     expect(appRetry(0, StateError('x')), ProviderContainer.defaultRetry(0, StateError('x')));
+    DioException status(int code) => DioException(
+      requestOptions: RequestOptions(path: '/x'),
+      response: Response<void>(requestOptions: RequestOptions(path: '/x'), statusCode: code),
+    );
+    // A refused request is not sent again and again (a 429 would only make it worse).
+    for (final code in [400, 403, 404, 429]) {
+      expect(appRetry(0, status(code)), isNull, reason: '$code');
+    }
+    for (final code in [408, 500, 503]) {
+      expect(appRetry(0, status(code)), ProviderContainer.defaultRetry(0, status(code)), reason: '$code');
+    }
+    final offline = DioException(requestOptions: RequestOptions(path: '/x'), type: DioExceptionType.connectionError);
+    expect(appRetry(0, offline), ProviderContainer.defaultRetry(0, offline));
   });
 
   testWidgets('main() starts the real build: no Firebase in a debug run, so a dev guest', (t) async {
