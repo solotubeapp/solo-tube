@@ -312,7 +312,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _panelLayout(BuildContext c) {
     final size = MediaQuery.sizeOf(c);
     if (size.width <= size.height) return false;
-    return AppOrientation.videoFullscreen.value || playerImmersive(c, s.pseudoFullscreen);
+    // A tablet held sideways or a computer: the panel, so the video keeps the full
+    // width with no black bars beside it (Quoc 2026-12-19).
+    return wordPanelBeside(c) || AppOrientation.videoFullscreen.value || playerImmersive(c, s.pseudoFullscreen);
   }
 
   double? _roomBelowBand() {
@@ -452,6 +454,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       height,
       immersive: immersive,
       share: _transcriptOpen && mq.size.width > mq.size.height ? transcriptVideoShare : maxVideoShare,
+      below: wordPanelBeside(context) ? belowVideoRoomBeside : belowVideoRoom,
     );
     final nativeRefused = !kIsWeb && s.playerError != null;
     return PopScope(
@@ -583,6 +586,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Short phones with the transcript open: the transcript (which highlights the
     // playing line, EN + VI) takes the subtitle band's room too (QA round 4 #2).
     final bandHidden = _transcriptOpen && MediaQuery.sizeOf(context).height < 700;
+    // The word panel beside the video (a tablet sideways, a computer) covers the
+    // right of the page: the line moves clear of it, so the tapped word stays in view.
+    var bandRight = 16.0;
+    if (_lookupWord != null && wordPanelBeside(context)) {
+      // The panel opens inside the app's column, at its right edge.
+      bandRight += wordPanelWidth(FrameInfo.of(context).columnWidth);
+    }
     return [
       // Subtitle band below the video (portrait): EN on top, native below.
       if (!bandHidden)
@@ -591,7 +601,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         constraints: const BoxConstraints(minHeight: 100), // fits 2 EN + 2 native lines: no layout jump
         width: double.infinity,
         color: StColors.black,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: EdgeInsets.fromLTRB(16, 8, bandRight, 8),
         alignment: Alignment.center,
         child:
             playerStatusMessage(s) ??
@@ -764,6 +774,18 @@ const maxVideoShare = 0.45;
 /// opened under the subtitle band (QA round 5/6 iPad).
 const belowVideoRoom = 360.0;
 
+/// The room kept under the video when the word sheet opens beside it
+/// ([wordPanelBeside]): the subtitle band and the progress bar.
+const belowVideoRoomBeside = 150.0;
+
+/// Whether the word sheet opens as a panel at the side instead of from the bottom:
+/// a tablet held sideways or a computer's landscape window, where a bottom sheet
+/// would need the video to shrink (black bars beside it) to leave it room.
+bool wordPanelBeside(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width > size.height && !FrameInfo.of(context).phone;
+}
+
 /// The height of the video box for a page of [width] x [height]: 16:9 at the full
 /// width, as long as [belowVideoRoom] is left under it, and never capped below
 /// [share] of the height. A capped video is narrower than the page, with black
@@ -771,9 +793,9 @@ const belowVideoRoom = 360.0;
 /// wide window, Quoc 2026-12-19: bars on a laptop read as the video being covered).
 /// [immersive]: the whole height.
 @visibleForTesting
-double videoHeightFor(double width, double height, {required bool immersive, double share = maxVideoShare}) {
+double videoHeightFor(double width, double height, {required bool immersive, double share = maxVideoShare, double below = belowVideoRoom}) {
   if (immersive) return math.min(width * 9 / 16, height);
-  final cap = share < maxVideoShare ? height * share : math.max(height * share, height - belowVideoRoom);
+  final cap = share < maxVideoShare ? height * share : math.max(height * share, height - below);
   return math.min(width * 9 / 16, cap);
 }
 
