@@ -45,11 +45,12 @@ const SIZES = [
   [1674, 996],
   [1920, 1080],
 ];
-const PAGES = [
+const ALL_PAGES = [
   ['watch', '/?v=cRDgnLa42PQ#/watch/cRDgnLa42PQ'],
   ['watch2x1', '/?v=m4sSThxGQL4#/watch/m4sSThxGQL4'],
   ['clips', '/#/clips'],
 ];
+const PAGES = process.env.E2E_PAGES ? ALL_PAGES.filter(([n]) => process.env.E2E_PAGES.split(',').includes(n)) : ALL_PAGES;
 const SETUP = `localStorage.setItem('flutter.onboarded','true');localStorage.setItem('flutter.native_lang','"vi"');localStorage.setItem('flutter.topics','["1","2","3"]');`;
 const failures = [];
 // Synchronous writes: a job killed by its timeout still shows how far it got.
@@ -129,6 +130,9 @@ async function playwrightRun(kind) {
         if (!REAL) await installFake(ctx);
         const p = await ctx.newPage();
         p.setDefaultTimeout(30_000);
+        const notes = [];
+        p.on('pageerror', (e) => notes.push('pageerror ' + String(e.message).slice(0, 200)));
+        p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') notes.push(m.type() + ' ' + m.text().slice(0, 200)); });
         try {
           log(`${kind} ${w}x${h} ${name}: open`);
           await p.goto(base + path, { timeout: 60_000, waitUntil: 'domcontentloaded' });
@@ -136,7 +140,7 @@ async function playwrightRun(kind) {
           for (let i = 0; i < 30 && !fe; i++) { await p.waitForTimeout(1000); fe = await within(5000, p.$('iframe')); }
           await p.waitForTimeout(3000);
           if (!fe) {
-            report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'] });
+            report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'], notes: notes.slice(0, 15) });
             failures.push(`${kind} ${w}x${h} ${name}: no player`);
             await within(15_000, p.screenshot({ path: `${dir}/${kind}-${w}x${h}-${name}-noplayer.png` }));
             continue;

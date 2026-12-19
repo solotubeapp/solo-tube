@@ -6,6 +6,9 @@ name: desktop-browsers
 on:
   workflow_dispatch:
     inputs:
+      pages:
+        description: Only these pages (watch,watch2x1,clips); empty = all
+        default: ''
       url:
         description: Deployed preview to check
         default: https://solotube-preview--hideui-108cu5xv.web.app
@@ -41,6 +44,7 @@ jobs:
       - name: Check
         working-directory: deploy/web-preview/e2e
         timeout-minutes: 35
+        env: {E2E_PAGES: "${{ inputs.pages || 'clips' }}"}
         run: node desktop-frame.mjs "${{ inputs.url || 'https://solotube-preview--hideui-108cu5xv.web.app' }}" "${{ github.workspace }}/shots" ${{ matrix.engine }}
       - name: Publish screenshots
         if: always()
