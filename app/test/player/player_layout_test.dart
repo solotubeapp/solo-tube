@@ -58,7 +58,7 @@ void main() {
       await t.tapAt(_wordAt(t, _band, 'monumental'));
       await t.pumpAndSettle();
       expect(find.byType(WordSheet), findsOneWidget);
-      expect(find.byType(SheetRoom), findsNothing);
+      expect(t.widget<SheetRoom>(find.byType(SheetRoom)).maxHeight, isNull);
       await closePlayer(t);
     });
   });
@@ -123,6 +123,30 @@ void main() {
       expect(find.byType(HiddenPlayerControls), findsOneWidget);
       await tapOverVideo(t, _wordAt(t, _overlaySubs, 'architecture'));
       expect(find.byType(WordSheet), findsOneWidget);
+      await closePlayer(t);
+    });
+
+    testWidgets('a word sheet open while the phone is turned becomes the side panel, and back (QA round 6 iPhone M1)', (t) async {
+      final h = await pumpPlayer(t);
+      await h.at(5);
+      await h.state(2);
+      await t.tapAt(_wordAt(t, _band, 'monumental'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
+      final sheet = t.state(find.byType(WordSheet));
+      t.view.physicalSize = sideways;
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('side-panel')), findsOneWidget);
+      expect(t.state(find.byType(WordSheet)), same(sheet));
+      final panel = t.getRect(find.byKey(const ValueKey('side-panel')));
+      expect(panel.width, wordPanelWidth(844));
+      expect(panel.right, 844);
+      expect(t.getRect(_overlaySubs).right, lessThanOrEqualTo(panel.left), reason: 'the line moves clear of the panel');
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('side-panel')), findsNothing);
+      expect(t.state(find.byType(WordSheet)), same(sheet));
       await closePlayer(t);
     });
 
@@ -349,9 +373,39 @@ void main() {
       await t.tapAt(_wordAt(t, _band, 'monumental'));
       await t.pumpAndSettle();
       expect(find.byType(WordSheet), findsOneWidget);
-      expect(find.byType(SheetRoom), findsOneWidget);
+      expect(t.widget<SheetRoom>(find.byType(SheetRoom)).maxHeight, isNotNull);
       // The band's container reaches a little below the text; the sheet starts under it.
       expect(t.getRect(find.byType(WordSheet)).top, greaterThanOrEqualTo(band.bottom));
+      await closePlayer(t);
+    });
+
+    testWidgets('a word sheet follows a rotation: under the line again, with the meaning in view (QA round 6 iPad M1, M2)', (t) async {
+      final h = await pumpPlayer(t, view: const Size(820, 1180), screen: 820);
+      await t.pump();
+      await h.at(5);
+      await h.state(2);
+      await t.tapAt(_wordAt(t, _band, 'monumental'));
+      await t.pumpAndSettle();
+      final sheet = t.state(find.byType(WordSheet));
+      expect(t.getRect(find.byType(WordSheet)).top, greaterThanOrEqualTo(t.getRect(_band).bottom));
+      // Tall portrait sheet: the designed order (voice chips before the meaning).
+      expect(t.getRect(find.byKey(const ValueKey('word-meaning'))).top, greaterThan(t.getRect(find.text('Slow')).top));
+
+      t.view.physicalSize = const Size(1180, 820);
+      await t.pumpAndSettle();
+      expect(t.state(find.byType(WordSheet)), same(sheet), reason: 'the same sheet, resized');
+      final band = t.getRect(_band);
+      final top = t.getRect(find.byType(WordSheet)).top;
+      expect(top, greaterThanOrEqualTo(band.bottom), reason: 'the tapped line is not covered after the rotation');
+      // Short landscape sheet: the meaning right under the word, in view.
+      final meaning = t.getRect(find.byKey(const ValueKey('word-meaning')));
+      expect(meaning.top, lessThan(t.getRect(find.text('Slow')).top));
+      expect(meaning.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('save-word-button'))).top));
+
+      t.view.physicalSize = const Size(820, 1180);
+      await t.pumpAndSettle();
+      expect(t.state(find.byType(WordSheet)), same(sheet));
+      expect(t.getRect(find.byType(WordSheet)).top, greaterThanOrEqualTo(t.getRect(_band).bottom));
       await closePlayer(t);
     });
 

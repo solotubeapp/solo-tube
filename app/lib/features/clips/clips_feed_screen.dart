@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_frame.dart';
 import '../../core/connectivity.dart';
 import '../../core/events.dart';
 import '../../core/platform/browser_bar.dart';
@@ -24,6 +25,7 @@ import 'clip_player.dart';
 import 'clip_text.dart';
 import 'clip_view.dart';
 import 'clips_controller.dart';
+import '../../widgets/sheet_or_panel.dart';
 import '../../widgets/sheets.dart';
 
 const _clipsBg = Color(0xFF181818);
@@ -342,9 +344,15 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     });
     _applyPlayback();
     var replayed = false;
-    await showAppSheet<void>(
+    // A phone held sideways shows the clip's lines beside the video: the word sheet
+    // slides in over the (paused) video from the left, so the line with the word
+    // stays in view (QA round 6 iPhone M1); otherwise a bottom sheet. Chosen again
+    // when the phone is turned while it is open.
+    await showSheetOrPanel<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.55),
+      panel: (c) => FrameInfo.of(c).phoneLandscape || ClipLayout.isSideBySide(MediaQuery.sizeOf(c)),
+      side: PanelSide.left,
+      panelTheme: buildTheme(Brightness.dark),
       builder: (_) => WordSheet(
         word: word,
         sentence: cue.en,

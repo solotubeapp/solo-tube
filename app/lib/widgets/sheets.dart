@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/colors.dart';
@@ -12,14 +13,21 @@ import '../theme/colors.dart';
 /// While the keyboard is open the room doesn't apply: the sheet's text field needs
 /// the height.
 class SheetRoom extends InheritedWidget {
-  const SheetRoom({super.key, required this.maxHeight, required super.child});
+  const SheetRoom({super.key, required this.maxHeight, this.source, required super.child});
 
-  final double maxHeight;
+  /// The most the sheet may take; null: no limit.
+  final double? maxHeight;
+
+  /// Where [maxHeight] comes from when it follows the screen ([LiveSheetRoom]): a
+  /// rotation moves the subtitle line, and sheets opened from this one follow too.
+  final ValueListenable<double?>? source;
 
   /// A sheet shorter than this isn't usable: below it the room is not kept.
   static const minHeight = 280.0;
 
-  static double? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SheetRoom>()?.maxHeight;
+  static SheetRoom? _of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SheetRoom>();
+
+  static double? maybeOf(BuildContext context) => _of(context)?.maxHeight;
 
   /// [height], or less if the room above says so.
   static double limit(BuildContext context, double height) {
@@ -30,6 +38,22 @@ class SheetRoom extends InheritedWidget {
 
   @override
   bool updateShouldNotify(SheetRoom old) => old.maxHeight != maxHeight;
+}
+
+/// A [SheetRoom] that follows [room] as it changes (null: no limit). The sheet keeps
+/// its state when the room changes, so a rotation re-sizes an open sheet.
+class LiveSheetRoom extends StatelessWidget {
+  const LiveSheetRoom({super.key, required this.room, required this.child});
+
+  final ValueListenable<double?> room;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double?>(
+    valueListenable: room,
+    builder: (context, r, child) => SheetRoom(maxHeight: r, source: room, child: child!),
+    child: child,
+  );
 }
 
 /// Opens a modal bottom sheet the way every sheet in the app should open:
@@ -69,7 +93,10 @@ Future<T?> showAppSheet<T>({
 /// [builder], inside the [SheetRoom] that [context] has, if any: a sheet opened from
 /// a sheet keeps the room the first one had.
 WidgetBuilder keepSheetRoom(BuildContext context, WidgetBuilder builder) {
-  final room = SheetRoom.maybeOf(context);
+  final scope = SheetRoom._of(context);
+  final source = scope?.source;
+  if (source != null) return (c) => LiveSheetRoom(room: source, child: builder(c));
+  final room = scope?.maxHeight;
   if (room == null) return builder;
   return (c) => SheetRoom(maxHeight: room, child: builder(c));
 }

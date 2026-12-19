@@ -30,6 +30,9 @@ final _lookupProvider = translateProvider;
 
 /// Bottom sheet for a tapped word: IPA, pronunciation tip, US/UK/slow audio,
 /// meaning in the native language, the sentence from the video, Save word.
+/// Below this height the word sheet shows the meaning right under the word.
+const shortSheetHeight = 480.0;
+
 class WordSheet extends ConsumerStatefulWidget {
   const WordSheet({
     super.key,
@@ -95,6 +98,10 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     // back button row uncovered.
     // On a tablet the player keeps the tapped line in view instead ([SheetRoom]).
     final maxHeight = SheetRoom.limit(context, math.max(mq.size.height * 0.62, mq.size.height - mq.padding.top - 56));
+    // A short sheet (landscape: under a tablet's subtitle line, a sideways phone's
+    // panel) puts the meaning right under the word, so the reason for the tap is in
+    // view without scrolling (QA round 6 iPad M2).
+    final meaningFirst = maxHeight < shortSheetHeight;
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(
@@ -125,7 +132,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(20, 4, 20, e == null ? 24 + mq.padding.bottom : 14),
               child: entry.when(
-                data: (e) => _content(e),
+                data: (e) => _content(e, meaningFirst: meaningFirst),
                 loading: () => _header(null, loading: true),
                 error: (err, _) => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -206,15 +213,39 @@ class _WordSheetState extends ConsumerState<WordSheet> {
     );
   }
 
-  Widget _content(DictEntry e) {
+  Widget _content(DictEntry e, {required bool meaningFirst}) {
     if (!identical(_preloaded, e)) {
       _preloaded = e;
       _pronouncer.preload(e);
     }
+    final meaning = Container(
+      key: const ValueKey('word-meaning'),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(color: context.pal.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'TIẾNG VIỆT',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.pal.muted, letterSpacing: 0.4),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            e.meaning,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.pal.native, height: 1.35),
+          ),
+          if (e.definition.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(e.definition, style: TextStyle(fontSize: 14, color: context.pal.text2, height: 1.5)),
+          ],
+        ],
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(e),
+        if (meaningFirst) ...[const SizedBox(height: 10), meaning],
         if (translationsLeft(ref.watch(translationQuotaProvider)) case final left? when left >= 0 && left <= translationsWarnBelow) ...[
           const SizedBox(height: 8),
           _TranslationsLeft(left: left),
@@ -243,29 +274,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           ],
         ),
         SizedBox(height: 14 - voiceChipOverhang(context)),
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(color: context.pal.surface, borderRadius: BorderRadius.circular(16)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'TIẾNG VIỆT',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.pal.muted, letterSpacing: 0.4),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                e.meaning,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.pal.native, height: 1.35),
-              ),
-              if (e.definition.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(e.definition, style: TextStyle(fontSize: 14, color: context.pal.text2, height: 1.5)),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
+        if (!meaningFirst) ...[meaning, const SizedBox(height: 12)],
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           decoration: BoxDecoration(

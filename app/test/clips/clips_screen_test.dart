@@ -609,6 +609,63 @@ void main() {
       });
     }
 
+    testWidgets('turning the phone keeps the clip\'s player: its view is moved, not built again (QA round 6 iPhone H1)', (tester) async {
+      final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));
+      final a = h.recorder.of('a');
+      a.tick(18);
+      final video = tester.element(find.byKey(const ValueKey('video-a')));
+      tester.view.physicalSize = sideways * 3;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.element(find.byKey(const ValueKey('video-a'))), same(video), reason: 'the same player, side by side');
+      expect(tester.getRect(find.byKey(const ValueKey('video-a'))).left, 0);
+      tester.view.physicalSize = const Size(390, 844) * 3;
+      await tester.pump();
+      await tester.pump();
+      expect(tester.element(find.byKey(const ValueKey('video-a'))), same(video), reason: 'and back');
+      expect(a.playing, isTrue);
+      expect(h.recorder.all.where((p) => p.clip.id == 'a'), hasLength(1), reason: 'no new player');
+    });
+
+    testWidgets('a word opens a panel over the video, from the left: its line stays in view (QA round 6 iPhone M1)', (tester) async {
+      await tester.runAsync(loadFonts);
+      final h = await pumpClips(tester, threeClips(), size: sideways);
+      final a = h.recorder.of('a');
+      a.tick(22);
+      await tester.pump();
+      final line = tester.getRect(find.byKey(const ValueKey('clip-en')).first);
+      await tester.tapOnText(find.textRange.ofSubstring('second'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WordSheet), findsOneWidget);
+      final panel = tester.getRect(find.byKey(const ValueKey('side-panel')));
+      expect(panel.left, 0);
+      expect(panel.height, sideways.height);
+      expect(panel.right, lessThanOrEqualTo(line.left), reason: 'the line with the word is not covered');
+      expect(a.playing, isFalse);
+    });
+
+    testWidgets('a word sheet open while the phone is turned changes form and keeps its state', (tester) async {
+      await tester.runAsync(loadFonts);
+      final h = await pumpClips(tester, threeClips(), size: const Size(390, 844));
+      h.recorder.of('a').tick(22);
+      await tester.pump();
+      await tester.tapOnText(find.textRange.ofSubstring('second'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
+      final sheet = tester.state(find.byType(WordSheet));
+      final lookups = h.logged.where((e) => e.$1 == 'word_lookup').length;
+      tester.view.physicalSize = sideways * 3;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('side-panel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsNothing);
+      expect(tester.state(find.byType(WordSheet)), same(sheet));
+      tester.view.physicalSize = const Size(390, 844) * 3;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bottom-sheet')), findsOneWidget);
+      expect(tester.state(find.byType(WordSheet)), same(sheet));
+      expect(h.logged.where((e) => e.$1 == 'word_lookup').length, lookups, reason: 'not looked up again');
+    });
+
     testWidgets('the swipe hint sits on the video at the side', (tester) async {
       await pumpClips(tester, threeClips(), hint: true, size: sideways);
       await tester.pump(const Duration(milliseconds: 100));

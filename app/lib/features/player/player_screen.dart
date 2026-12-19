@@ -31,6 +31,7 @@ import 'player_session.dart';
 import 'subtitle_band.dart';
 import 'transcript.dart';
 import 'video_unavailable.dart'; // wave 3
+import '../../widgets/sheet_or_panel.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_target.dart';
 import '../../widgets/nav.dart';
@@ -121,6 +122,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   @override
   void dispose() {
     if (_nativeFullscreen) unawaited(AppOrientation.exitVideoFullscreen());
+    _room.dispose();
     _backTrap.dispose();
     _window.release();
     s.removeListener(_onSession);
@@ -147,7 +149,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     HapticFeedback.selectionClick();
     final idx = cueIndex ?? s.index; // the tapped line (transcript) or the playing one
     final at = idx >= 0 && idx < s.cues.length ? s.cues[idx].start : s.position;
-    final room = fromBand ? _roomBelowBand() : null;
     setState(() => _lookupWord = word);
     await s.beginLookup();
     if (!mounted) return;
@@ -165,40 +166,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         s.replaySentence(idx);
       },
     );
-    Widget sheet(BuildContext c) => room == null ? wordSheet(c) : SheetRoom(maxHeight: room, child: wordSheet(c));
     final ctx = sheetContext ?? context;
     if (!ctx.mounted) return;
-    if (fullscreen) {
-      await showGeneralDialog<void>(
-        context: ctx,
-        useRootNavigator: true,
-        barrierDismissible: true,
-        barrierLabel: 'Close',
-        barrierColor: Colors.black.withValues(alpha: 0.35),
-        transitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (c, _, _) => Align(
-          alignment: Alignment.centerRight,
-          child: SizedBox(
-            width: wordPanelWidth(MediaQuery.sizeOf(c).width),
-            height: double.infinity,
-            // The fullscreen player is always dark, so is its word sheet.
-            child: Theme(
-              data: buildTheme(Brightness.dark),
-              child: Material(
-                color: Colors.transparent,
-                child: SingleChildScrollView(child: sheet(c)),
-              ),
-            ),
-          ),
-        ),
-        transitionBuilder: (c, a, _, child) => SlideTransition(
-          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-          child: child,
-        ),
-      );
-    } else {
-      await showAppSheet<void>(context: ctx, barrierColor: Colors.black.withValues(alpha: 0.55), builder: sheet);
-    }
+    // One route for the whole lookup: a side panel while the landscape layout is
+    // up (subtitles over the picture), a bottom sheet otherwise, chosen again on a
+    // rotation (QA round 6 iPhone M1, iPad M1). On a tablet the bottom sheet stays
+    // under the subtitle line, measured again after a rotation.
+    await showSheetOrPanel<void>(
+      context: ctx,
+      builder: wordSheet,
+      panel: _panelLayout,
+      refresh: Listenable.merge([s, AppOrientation.videoFullscreen]),
+      panelWidth: wordPanelWidth,
+      // The fullscreen player is always dark, so is its word panel.
+      panelTheme: buildTheme(Brightness.dark),
+      room: fromBand || fullscreen ? _room : null,
+    );
     if (!mounted) return;
     setState(() => _lookupWord = null);
     if (!replayed) await s.endLookup();
@@ -207,7 +190,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   final _bandKey = GlobalKey(debugLabel: 'subtitle-band');
 
   /// The height under the subtitle band, on a tablet; null on a phone, whose word
-  /// sheet is designed to grow over the paused video when it needs to.
+  /// sheet is designed to grow over the paused video when it needs to. Measured
+  /// after every layout, so an open sheet follows a rotation.
+  final _room = ValueNotifier<double?>(null);
+
+  void _measureRoom() {
+    if (!mounted) return;
+    _room.value = _roomBelowBand();
+  }
+
+  /// Whether a word sheet opened now is the side panel: the landscape layout
+  /// (native fullscreen, web fullscreen or a phone sideways, held landscape).
+  bool _panelLayout(BuildContext c) {
+    final size = MediaQuery.sizeOf(c);
+    if (size.width <= size.height) return false;
+    return AppOrientation.videoFullscreen.value || playerImmersive(c, s.pseudoFullscreen);
+  }
+
   double? _roomBelowBand() {
     if (!FrameInfo.of(context).tablet) return null;
     final box = _bandKey.currentContext?.findRenderObject();
@@ -330,6 +329,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Widget _portrait(BuildContext context, Widget player, PlayerPrefs prefs) {
+    // The room under the subtitle line, for an open word sheet, once laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureRoom());
     final cue = s.cue;
     final d = s.detail;
     final level = ref.watch(profileProvider.select((p) => p.level));
@@ -618,7 +619,7 @@ double videoHeightFor(double width, double height, {required bool immersive}) {
 
 /// The word sheet's width in landscape fullscreen, where it slides in from the
 /// right of a [screenWidth] wide screen: wide enough for a long word on one line.
-double wordPanelWidth(double screenWidth) => (screenWidth * 0.5).clamp(320.0, 440.0);
+double wordPanelWidth(double screenWidth) => sidePanelWidth(screenWidth);
 
 /// Hosts the YouTube player once and hands it to the layout; the overlay (gestures,
 /// fullscreen subtitles and controls) is drawn by the player's controlsBuilder so it
