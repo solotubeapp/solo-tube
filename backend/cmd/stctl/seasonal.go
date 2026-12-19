@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -119,7 +117,7 @@ func themeStatus(ctx context.Context, d *app.Deps) error {
 	if c.ForcePack != nil {
 		fmt.Fprintf(stdout, "forced: %s until %s\n", *c.ForcePack, orDash(c.ForceUntil))
 	}
-	now := time.Now()
+	now := clock()
 	if w, ok := seasonal.ActiveAt(now); ok {
 		fmt.Fprintf(stdout, "by date now: %s (%s – %s)\n", w.Pack, w.Start.Format(time.DateOnly), w.End.Format(time.DateOnly))
 	} else {
@@ -242,11 +240,7 @@ func themeExportStatic(args []string) error {
 			Playlist: staticPlaylist{Title: p.Playlist.Title, Subtitle: p.Playlist.Subtitle, VideoIDs: ids, Sample: len(ids) > 0},
 		})
 	}
-	b, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(*out, append(b, '\n'), 0o644); err != nil {
+	if err := writeJSONIndent(*out, doc); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "wrote %d windows to %s\n", len(doc.Packs), *out)
