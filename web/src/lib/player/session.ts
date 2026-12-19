@@ -35,9 +35,18 @@ export interface PlayerSnapshot {
   loop: boolean;
   autoPause: boolean;
   ad: boolean;
+  /** Clips: playback is held to this part of the video (absolute seconds). */
+  range: ClipRange | null;
+  /** Clips: start again at the clip's start when it ends. */
+  loopClip: boolean;
   /** YouTube error: the video can't play here (private, removed, embedding off). */
   unavailable: boolean;
   mask: ChromeMask;
+}
+
+export interface ClipRange {
+  start: number;
+  end: number;
 }
 
 export interface SessionHooks {
@@ -56,6 +65,8 @@ export interface SessionOptions {
   startAt?: number;
   rate?: number;
   autoPause?: boolean;
+  /** Clips: play only this part of the video; `startAt` defaults to its start. */
+  clip?: ClipRange;
   hooks?: SessionHooks;
   /** Clock and timers (tests). */
   now?: () => number;
@@ -95,6 +106,9 @@ export class PlayerSession {
   private resumeAt: number;
   private wasPlayingBeforeLookup = false;
   private disposed = false;
+  private readonly range: ClipRange | null;
+  /** The clip played to its end (it stays "ended" until the next seek). */
+  private clipDone = false;
 
   constructor(o: SessionOptions) {
     this.videoId = o.videoId;
@@ -102,7 +116,9 @@ export class PlayerSession {
     this.hooks = o.hooks ?? {};
     this.now = o.now ?? (() => Date.now());
     this.catalogDuration = o.duration;
-    this.resumeAt = o.startAt ?? 0;
+    this.range = o.clip ?? null;
+    const r = this.range;
+    this.resumeAt = r ? Math.min(Math.max(o.startAt ?? r.start, r.start), r.end) : (o.startAt ?? 0);
     this.rules.autoPause = o.autoPause ?? false;
     const position = this.resumeAt;
     this.snap = {
@@ -119,6 +135,8 @@ export class PlayerSession {
       loop: false,
       autoPause: this.rules.autoPause,
       ad: false,
+      range: this.range,
+      loopClip: false,
       unavailable: false,
       mask: chromeMaskFor({ state: 'unstarted', started: false, recentlySeeked: false, firstStartTop: false }),
     };
@@ -177,7 +195,7 @@ export class PlayerSession {
       this.sample();
       this.flushProgress();
     }
-    const ended = yt === 'ended';
+    const ended = yt === 'ended' || this.clipDone;
     if (ended && !this.snap.ended) this.hooks.onEnded?.();
     this.set({ yt, playing, ended, started: this.snap.started || playing });
     if (playing) this.sample();
@@ -230,6 +248,22 @@ export class PlayerSession {
     const ad = this.snap.playing && ((!!vid && vid !== this.videoId) || (this.catalogDuration > 0 && d > 0 && Math.abs(d - this.catalogDuration) > 5));
 
     let index = cueIndexAt(this.cues, t);
+    const r = this.range;
+    const dur = d > 0 ? d : this.snap.duration;
+    if (!ad && r && this.snap.playing && !this.clipDone && t >= r.end) {
+      // End of the clip: again from its start, or stop there like the end of a video.
+      if (this.snap.loopClip) {
+        this.rules.resetAfterSeek();
+        this.seekPlayer(r.start);
+        this.set({ position: r.start, index: cueIndexAt(this.cues, r.start), ad, duration: dur });
+        return;
+      }
+      this.clipDone = true;
+      p.pauseVideo();
+      this.hooks.onEnded?.();
+      this.set({ position: r.end, index, ad, ended: true, duration: dur });
+      return;
+    }
     if (!ad) {
       const action = this.rules.onPosition(this.cues, t, this.snap.playing);
       if (action.kind === 'pause' || action.kind === 'pauseAndSeek') p.pauseVideo();
@@ -318,8 +352,10 @@ export class PlayerSession {
   }
 
   seekTo(t: number): void {
-    const max = this.snap.duration > 0 ? this.snap.duration - 0.5 : t;
-    const to = Math.max(0, Math.min(t, max));
+    const r = this.range;
+    const max = r ? r.end - 0.5 : this.snap.duration > 0 ? this.snap.duration - 0.5 : t;
+    const to = Math.max(r?.start ?? 0, Math.min(t, max));
+    this.clipDone = false;
     this.rules.resetAfterSeek();
     const index = cueIndexAt(this.cues, to);
     this.rules.anchor(index);
@@ -365,6 +401,11 @@ export class PlayerSession {
     this.rules.loop = loop;
     this.rules.anchor(this.snap.index);
     this.set({ loop });
+  }
+
+  /** Clips: play the clip again and again. */
+  setLoopClip(loopClip: boolean): void {
+    this.set({ loopClip });
   }
 
   setAutoPause(autoPause: boolean): void {

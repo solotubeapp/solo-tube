@@ -13,6 +13,10 @@ import Search, { metadata as searchMeta } from './(en)/search/page';
 import Channel, { generateMetadata as channelMeta, generateStaticParams as channelParams } from './(en)/channel/[id]/page';
 import ChannelVi, { generateMetadata as channelMetaVi } from './(vi)/vi/channel/[id]/page';
 import SearchVi, { metadata as searchViMeta } from './(vi)/vi/search/page';
+import Clips, { generateMetadata as clipsMeta } from './(en)/clips/page';
+import ClipsVi, { generateMetadata as clipsMetaVi } from './(vi)/vi/clips/page';
+import ClipPage, { generateMetadata as clipMeta, generateStaticParams as clipParams } from './(en)/clips/[id]/page';
+import ClipPageVi, { generateMetadata as clipMetaVi } from './(vi)/vi/clips/[id]/page';
 
 /** Pages return async server components; resolve them the way React would. */
 async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
@@ -84,6 +88,32 @@ describe('app routes', () => {
     unmount();
     render(await resolve(ChannelVi(params(CH))));
     await expect(resolve(Channel(params('nope')))).rejects.toThrow();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders Clips and pre-renders every clip, with metadata', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    const uninstall = installFakeYt();
+    expect(await clipsMeta()).toMatchObject({ title: 'Clips', alternates: { canonical: '/clips' } });
+    expect(await clipsMetaVi()).toMatchObject({ title: 'Clip', alternates: { canonical: '/vi/clips' } });
+    const { id } = (await clipParams())[0]!;
+    expect(await clipMeta(params(id))).toMatchObject({ alternates: { canonical: `/clips/${id}` }, description: expect.stringContaining(' · ') });
+    expect(await clipMetaVi(params(id))).toMatchObject({ alternates: { canonical: `/vi/clips/${id}` } });
+    expect(await clipMeta(params('nope'))).toMatchObject({ title: 'Clip not found', robots: { index: false } });
+    let r = render(<>{await resolve(Clips())}</>);
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    r.unmount();
+    r = render(<>{await resolve(ClipsVi())}</>);
+    r.unmount();
+    r = render(await resolve(ClipPage(params(id))));
+    expect(screen.getAllByText(/\d+ sentences/)[0]).not.toHaveTextContent(/^0 sentences/);
+    r.unmount();
+    render(await resolve(ClipPageVi(params(id))));
+    await expect(resolve(ClipPage(params('nope')))).rejects.toThrow();
+    uninstall();
     vi.unstubAllGlobals();
   });
 

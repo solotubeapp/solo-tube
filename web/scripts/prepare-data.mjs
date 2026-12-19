@@ -3,7 +3,8 @@
 // the dictionary entries and forms a video's subtitles use (the full dictionary is ~1 MB),
 // public/data/explain/<id>.json the AI explanations, public/data/audio/... the
 // pronunciation files those entries point to, and public/data/search.json the subtitle
-// lines Search looks through (the API build searches on the server instead).
+// lines Search looks through (the API build searches on the server instead), and
+// public/data/subs/<id>.json the subtitles Clips plays (a clip's lines are cut from them).
 // Run by `npm run build` (prebuild).
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -124,6 +125,11 @@ export function searchIndex(perVideo) {
   };
 }
 
+/** A video's subtitles for the browser: only the fields the player uses. */
+export function subsFile(cues) {
+  return { cues: cues.map(({ i, s, e, en, tr }) => ({ i, s, e, en, tr })) };
+}
+
 export async function prepare({ src, out, tiersFile, log = () => {} }) {
   const read = async (p) => JSON.parse(await readFile(path.join(src, p), 'utf8'));
   const catalog = await read('catalog.json');
@@ -132,6 +138,7 @@ export async function prepare({ src, out, tiersFile, log = () => {} }) {
   await rm(out, { recursive: true, force: true });
   await mkdir(path.join(out, 'dict'), { recursive: true });
   await mkdir(path.join(out, 'explain'), { recursive: true });
+  await mkdir(path.join(out, 'subs'), { recursive: true });
   const audio = new Set();
   const perVideo = [];
   for (const v of catalog.videos ?? []) {
@@ -147,7 +154,8 @@ export async function prepare({ src, out, tiersFile, log = () => {} }) {
   }
   const df = new Map();
   for (const { hits } of perVideo) for (const lemma of hits.keys()) df.set(lemma, (df.get(lemma) ?? 0) + 1);
-  for (const { id, sub, hits } of perVideo) {
+  for (const { id, sub, hits, cues } of perVideo) {
+    await writeFile(path.join(out, 'subs', `${id}.json`), JSON.stringify(subsFile(cues)));
     for (const a of audioOf(sub.entries)) audio.add(a);
     const vocab = rankVocab(hits, df, perVideo.length, tiers);
     await writeFile(path.join(out, 'dict', `${id}.json`), JSON.stringify({ ...sub, vocab }));

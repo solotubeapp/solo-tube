@@ -3,7 +3,7 @@
 import { Icon, Logo } from '@solotube/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useHref, useLocale, useT } from '@/i18n';
 import type { Cue, VideoDetail } from '@/lib/catalog/types';
 import { formatDuration } from '@/lib/catalog/format';
@@ -12,37 +12,23 @@ import type { Library } from '@/lib/data/library';
 import { useMedia } from '@/lib/hooks/use-media';
 import { fitOf } from '@/lib/level';
 import { SPEEDS, stepSpeed } from '@/lib/player/rules';
-import {
-  addWatched,
-  countLookup,
-  FREE,
-  isFinished,
-  lookupsToday,
-  saveProgress,
-  setSettings,
-  spendAiExplain,
-  toggleIn,
-  toggleWord,
-  type LearnerState,
-  type Settings,
-} from '@/lib/store/learner';
+import { addWatched, isFinished, saveProgress, setSettings, toggleIn, toggleWord, type LearnerState, type Settings } from '@/lib/store/learner';
 import { learnerStore, useLearner } from '@/lib/store/store';
-import { lookup, lemmaOf, toDict, type Dict } from '@/lib/words/dict';
-import { normalizeWord, tokenize } from '@/lib/words/tokenize';
+import { lemmaOf, toDict, type Dict } from '@/lib/words/dict';
+import { tokenize } from '@/lib/words/tokenize';
 import { Avatar } from '@/components/cards/Avatar';
 import { CompactItem } from '@/components/cards/Cards';
 import { AppShell } from '@/components/shell/AppShell';
 import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/Toast';
 import { LearnControls } from './LearnControls';
-import { fullscreenOk, Player, toggleFullscreen, type WordHit } from './Player';
+import { fullscreenOk, Player, toggleFullscreen } from './Player';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { Transcript as TranscriptPanel } from './Transcript';
 import { usePlayer } from './use-player';
-import { alsoAt, keyAction, levelBars, newWordsFor, nextVideo, placeWordCard, shortGloss, upNext, type Placement, type UpNextFilter } from './watch-logic';
+import { keyAction, levelBars, newWordsFor, nextVideo, shortGloss, upNext, type UpNextFilter } from './watch-logic';
 import { fetchJson } from '@/lib/data/client';
-import { toExplains, type Explain } from '@/lib/words/explain';
-import { WordCard, type WordCardProps } from './WordCard';
+import { useWordLookup } from './use-word-lookup';
 import w from './Watch.module.css';
 
 const Transcript = memo(TranscriptPanel);
@@ -72,32 +58,6 @@ function resumeAt(id: string): number {
   const p = learnerStore().get().progress[id];
   if (!p || isFinished(p) || p.t < 5) return 0;
   return Math.max(0, p.t - 2);
-}
-
-/** AI explanations of the video's sentences, loaded the first time one is asked for. */
-function useExplains(videoId: string) {
-  const [explains, setExplains] = useState<Map<number, Explain> | null | 'loading'>(null);
-  /** Spends one AI explain; false when none are left. */
-  const onExplain = (): boolean => {
-    const { state, ok } = spendAiExplain(learnerStore().get());
-    if (!ok) return false;
-    update(() => state);
-    if (explains !== null) return true;
-    setExplains('loading');
-    fetchJson(`/data/explain/${videoId}.json`).then(
-      (raw) => setExplains(toExplains(raw)),
-      () => setExplains(new Map()),
-    );
-    return true;
-  };
-  return { explains, onExplain };
-}
-
-interface Lookup {
-  hit: WordHit;
-  word: string;
-  lemma: string;
-  limited: boolean;
 }
 
 function UpNextList({ library, video, filter, onFilter }: { library: Library; video: VideoDetail; filter: UpNextFilter; onFilter: (f: UpNextFilter) => void }) {
@@ -203,10 +163,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
 
   const savedSet = useMemo(() => new Set(words.map((x) => x.lemma)), [words]);
   const [dict, setDict] = useState<Dict | null>(null);
-  const { explains, onExplain } = useExplains(video.id);
-  const [look, setLook] = useState<Lookup | null>(null);
-  const [place, setPlace] = useState<Placement | null>(null);
-  const [sheetTop, setSheetTop] = useState(0);
   const [tab, setTab] = useState<'next' | 'tr' | 'words' | 'about'>('next');
   const [filter, setFilter] = useState<UpNextFilter>('all');
   const [theater, setTheater] = useState(false);
@@ -214,9 +170,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
   const [vocabOpen, setVocabOpen] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLDivElement>(null);
-  const lookEl = useRef<HTMLElement | null>(null);
-  const lookOpen = useRef(false);
 
   const next = useMemo(() => nextVideo(library, video, settings.level), [library, video, settings.level]);
   // The end card only offers a next video when there is one.
@@ -266,52 +219,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
 
   // ---------- words ----------
 
-  const closeLookup = useCallback(() => {
-    if (!lookOpen.current) return;
-    lookOpen.current = false;
-    session?.endLookup();
-    lookEl.current?.focus?.({ preventScroll: true });
-    setLook(null);
-    setPlace(null);
-  }, [session]);
-
-  const onWord = useCallback(
-    (hit: WordHit, el: HTMLElement) => {
-      const cue = cues[hit.cue]!;
-      const word = tokenize(cue.en)[hit.token]!.word;
-      const lemma = (dict && lemmaOf(dict, word)) ?? normalizeWord(word);
-      const { state, result } = countLookup(learnerStore().get(), lemma, Date.now());
-      update(() => state);
-      lookEl.current = el;
-      if (!lookOpen.current) {
-        lookOpen.current = true;
-        session?.beginLookup();
-      }
-      setLook({ hit, word, lemma, limited: result === 'limit' });
-    },
-    [cues, dict, session],
-  );
-
-  // Only called while a card is open.
-  const saveLooked = useCallback(() => {
-    const l = look!;
-    const cue = cues[l.hit.cue]!;
-    const { state, result } = toggleWord(
-      learnerStore().get(),
-      {
-        lemma: l.lemma,
-        word: l.word,
-        videoId: video.id,
-        t: cue.s,
-        en: cue.en,
-        vi: cue.vi,
-      },
-      Date.now(),
-    );
-    update(() => state);
-    if (result === 'saved') toast({ text: t.word.savedToast(l.lemma), icon: 'bookmarkFill' });
-    if (result === 'removed') toast({ text: t.word.removedToast(l.lemma), icon: 'bookmark' });
-  }, [look, cues, video.id, toast, t]);
+  const word = useWordLookup({ videoId: video.id, cues, dict, session, box, phone });
 
   const saveVocab = useCallback(
     (lemma: string) => {
@@ -340,61 +248,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     },
     [dict, cues, video.id, toast, t],
   );
-
-  // Card placement (desktop and tablet); phones use a bottom sheet.
-  useLayoutEffect(() => {
-    if (!look) return;
-    const measure = () => {
-      if (phone) return setSheetTop(Math.max(0, box.current!.getBoundingClientRect().bottom));
-      const pl = box.current!.getBoundingClientRect();
-      const el = lookEl.current;
-      const anchor = el?.isConnected ? el : (box.current!.querySelector<HTMLElement>('.w-on') ?? box.current!);
-      const a = anchor.getBoundingClientRect();
-      const caps = box.current!.querySelector(`.${w.caps}`)?.getBoundingClientRect();
-      const c = card.current!;
-      setPlace(
-        placeWordCard({
-          player: {
-            left: pl.left,
-            top: pl.top,
-            width: pl.width,
-            height: pl.height,
-          },
-          word: { left: a.left, top: a.top, width: a.width, height: a.height },
-          captionsTop: caps ? caps.top : pl.bottom - 76,
-          viewport: document.documentElement.clientWidth,
-          card: { width: c.offsetWidth, height: c.offsetHeight },
-        }),
-      );
-    };
-    measure();
-    // The captions slide up when the paused controls appear (0.2 s): measure again after.
-    const again = setTimeout(measure, 260);
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    return () => {
-      clearTimeout(again);
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-    };
-  }, [look, phone, explains]);
-
-  // Focus moves into the card when it opens (keyboard users), back to the word on close.
-  useEffect(() => {
-    if (look) card.current?.focus({ preventScroll: true });
-  }, [look?.hit.cue, look?.hit.token]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Click outside the card closes it.
-  useEffect(() => {
-    if (!look) return;
-    const onDown = (e: PointerEvent) => {
-      const el = e.target as Element;
-      if (card.current?.contains(el) || el.closest?.('.w')) return;
-      closeLookup();
-    };
-    document.addEventListener('pointerdown', onDown, true);
-    return () => document.removeEventListener('pointerdown', onDown, true);
-  }, [look, closeLookup]);
 
   // ---------- controls ----------
 
@@ -433,8 +286,8 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
       faster: () => setRate(stepSpeed(settings.rate, 1)),
       en: () => !noSubs && toggleEn(),
       vi: () => !noSubs && toggleVi(),
-      save: () => look && !look.limited && saveLooked(),
-      close: closeLookup,
+      save: () => word.canSave && word.save(),
+      close: word.close,
       full: () => fullscreenOk() && toggleFullscreen(box.current!),
       theater: () => setTheater((x) => !x),
       mute: () => session.toggleMute(),
@@ -452,12 +305,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
 
   // ---------- render ----------
 
-  const lookCue = look ? cues[look.hit.cue]! : null;
-  const entry = look && dict ? lookup(dict, look.word) : null;
-  const also = look && dict && entry ? alsoAt(cues, dict, look.lemma, look.hit.cue) : null;
-  const explain: Explain | 'loading' | null = explains === 'loading' ? 'loading' : look && explains ? (explains.get(cues[look.hit.cue]!.i) ?? null) : null;
-  const usedToday = useLearner((s) => lookupsToday(s, Date.now()));
-  const aiUsed = useLearner((s) => s.aiUsed);
   const following = follows.includes(video.channel.id);
   const videoSaved = savedVideos.includes(video.id);
   const fit = fitOf(video.cefr, settings.level);
@@ -490,29 +337,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     await navigator.clipboard?.writeText(url).catch(() => {});
     toast({ text: t.common.copied, icon: 'link' });
   };
-
-  const cardProps: Omit<WordCardProps, 'variant'> | null =
-    look && lookCue
-      ? {
-          word: look.word,
-          entry,
-          cue: lookCue,
-          saved: savedSet.has(look.lemma),
-          lookupsUsed: usedToday,
-          limited: look.limited,
-          full: words.length >= FREE.savedWords,
-          also: also === null ? null : { index: also, at: cues[also]!.s },
-          explain,
-          aiLeft: Math.max(0, FREE.aiExplains - aiUsed),
-          onClose: closeLookup,
-          onSave: saveLooked,
-          onAlso: (i: number) => {
-            closeLookup();
-            session?.playSentence(i);
-          },
-          onExplain,
-        }
-      : null;
 
   const learn = (
     <LearnControls
@@ -552,8 +376,8 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
       onFollow={toggleFollow}
       dict={dict}
       saved={savedSet}
-      active={look?.hit ?? null}
-      onWord={onWord}
+      active={word.active}
+      onWord={word.onWord}
       onLine={onLine}
       loop={snap.loop}
       onLoop={toggleLoop}
@@ -715,8 +539,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     </div>
   );
 
-  const cardEl = <CardHost phone={phone} place={place} sheetTop={sheetTop} cardRef={card} label={look ? t.word.card(look.word) : ''} props={cardProps} />;
-
   const playerEl = (
     <Player
       video={video}
@@ -732,12 +554,12 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
       onCaptions={captions}
       dict={dict}
       saved={savedSet}
-      active={look?.hit ?? null}
-      onWord={onWord}
-      lookupOpen={!!look}
+      active={word.active}
+      onWord={word.onWord}
+      lookupOpen={word.open}
       theater={theater}
       onTheater={() => setTheater((x) => !x)}
-      next={next}
+      next={next && { href: href(`/watch/${next.id}`), title: next.title, videoId: next.id, label: t.watch.nextVideo }}
       autoplay={settings.autoplay}
       onNext={onNext}
     />
@@ -847,7 +669,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
           </div>
         </div>
       )}
-      {cardEl}
+      {word.card}
       {help && <ShortcutsDialog onClose={() => setHelp(false)} />}
       {vocabOpen && (
         <Dialog label={t.watch.wordsInVideo} onClose={() => setVocabOpen(false)} sheetOnPhone>
@@ -882,52 +704,6 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
         </div>
       )}
     </AppShell>
-  );
-}
-
-/** The word card's frame: a bottom sheet on phones, a positioned popover elsewhere. */
-function CardHost({
-  phone,
-  place,
-  sheetTop,
-  cardRef,
-  label,
-  props,
-}: {
-  phone: boolean;
-  place: Placement | null;
-  sheetTop: number;
-  cardRef: RefObject<HTMLDivElement | null>;
-  label: string;
-  props: Omit<WordCardProps, 'variant'> | null;
-}) {
-  if (!props) return null;
-  if (phone) {
-    return (
-      <>
-        <div className={w.sheetScrim} style={{ top: sheetTop }} />
-        <div ref={cardRef} className={w.wsheet} role="dialog" aria-label={label} tabIndex={-1}>
-          <div className="grab" aria-hidden="true" />
-          <WordCard variant="sheet" {...props} />
-        </div>
-      </>
-    );
-  }
-  return (
-    <div
-      ref={cardRef}
-      className={`${w.pop} ${place?.arrow === 'down' ? w.arrowDown : place?.arrow === 'up' ? w.arrowUp : ''}`}
-      role="dialog"
-      aria-label={label}
-      tabIndex={-1}
-      style={{
-        left: place?.left ?? -9999,
-        top: place?.top ?? 0,
-        ['--ax' as string]: `${place?.arrowX ?? 0}px`,
-      }}
-    >
-      <WordCard variant="pop" {...props} />
-    </div>
   );
 }
 

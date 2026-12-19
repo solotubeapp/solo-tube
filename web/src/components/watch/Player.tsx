@@ -11,7 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
-import { useHref, useT } from '@/i18n';
+import { useT } from '@/i18n';
 import type { Cue, VideoCard } from '@/lib/catalog/types';
 import { youtubeThumb } from '@/lib/catalog/thumbs';
 import { chromeBands, clock } from '@/lib/player/rules';
@@ -86,8 +86,10 @@ export function Words({
 function SeekBar({ snap, cue, session, label }: { snap: PlayerSnapshot; cue: Cue | undefined; session: PlayerSession | null; label: string }) {
   const bar = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
-  const d = snap.duration > 0 ? snap.duration : 1;
-  const pos = drag ?? snap.position;
+  // A clip's bar spans the clip only; times are counted from its start.
+  const base = snap.range?.start ?? 0;
+  const d = snap.range ? snap.range.end - base : snap.duration > 0 ? snap.duration : 1;
+  const pos = drag ?? snap.position - base;
   const pct = (x: number) => `${Math.max(0, Math.min(100, (x / d) * 100))}%`;
   const at = (e: ReactPointerEvent) => {
     const r = bar.current!.getBoundingClientRect();
@@ -96,8 +98,8 @@ function SeekBar({ snap, cue, session, label }: { snap: PlayerSnapshot; cue: Cue
   const onKey = (e: ReactKeyboardEvent) => {
     const step = { ArrowLeft: -5, ArrowRight: 5, PageDown: -30, PageUp: 30 }[e.key];
     if (step !== undefined) session?.seekBy(step);
-    else if (e.key === 'Home') session?.seekTo(0);
-    else if (e.key === 'End') session?.seekTo(d);
+    else if (e.key === 'Home') session?.seekTo(base);
+    else if (e.key === 'End') session?.seekTo(base + d);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -124,14 +126,14 @@ function SeekBar({ snap, cue, session, label }: { snap: PlayerSnapshot; cue: Cue
       }}
       onPointerUp={(e) => {
         if (drag === null) return;
-        session?.seekTo(at(e));
+        session?.seekTo(base + at(e));
         setDrag(null);
       }}
       onPointerCancel={() => setDrag(null)}
       onClick={(e) => e.stopPropagation()}
     >
       <div className={w.track}>
-        {cue && snap.duration > 0 && <div className={w.seg} style={{ left: pct(cue.s), width: pct(cue.e - cue.s) }} />}
+        {cue && snap.duration > 0 && <div className={w.seg} style={{ left: pct(cue.s - base), width: pct(cue.e - cue.s) }} />}
         <div className={w.played} style={{ width: pct(pos) }} />
         <div className={w.knob} style={{ left: pct(pos) }} />
       </div>
@@ -168,6 +170,15 @@ export function toggleFullscreen(el: HTMLElement) {
   else e.webkitRequestFullscreen?.();
 }
 
+/** The next video or clip: where it is, its title, the video whose thumbnail it shows. */
+export interface NextItem {
+  href: string;
+  title: string;
+  videoId: string;
+  /** "Next video" / "Next clip". */
+  label: string;
+}
+
 export interface PlayerProps {
   video: VideoCard;
   cues: readonly Cue[];
@@ -186,8 +197,10 @@ export interface PlayerProps {
   onWord: (hit: WordHit, el: HTMLElement) => void;
   lookupOpen: boolean;
   theater: boolean;
-  onTheater: () => void;
-  next: VideoCard | null;
+  /** Theater view toggle (Watch); left out where the page has no theater view (Clips). */
+  onTheater?: () => void;
+  /** What plays next (end card, the next button, "Similar videos" when this one can't play). */
+  next: NextItem | null;
   autoplay: boolean;
   onNext: () => void;
 }
@@ -202,7 +215,7 @@ export interface PlayerProps {
 const noSub = () => () => {};
 
 /** Next video card at the end, with a 5 s countdown when autoplay is on. Remounted per ending. */
-function EndCard({ next, autoplay, onNext, onReplay }: { next: VideoCard; autoplay: boolean; onNext: () => void; onReplay: () => void }) {
+function EndCard({ next, autoplay, onNext, onReplay }: { next: NextItem; autoplay: boolean; onNext: () => void; onReplay: () => void }) {
   const t = useT();
   const [left, setLeft] = useState<number | null>(autoplay ? 5 : null);
   useEffect(() => {
@@ -223,7 +236,7 @@ function EndCard({ next, autoplay, onNext, onReplay }: { next: VideoCard; autopl
             <img
               ref={thumbMount}
               onError={thumbError}
-              src={youtubeThumb(next.id)}
+              src={youtubeThumb(next.videoId)}
               alt=""
               referrerPolicy="no-referrer"
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
@@ -282,7 +295,6 @@ export function Player({
   onNext,
 }: PlayerProps) {
   const t = useT();
-  const href = useHref();
   const [active, setActive] = useState(true);
   const [height, setHeight] = useState(0);
   const [isFull, setIsFull] = useState(false);
@@ -391,7 +403,7 @@ export function Player({
             <Icon name={snap.playing ? 'pause' : 'play'} size={24} />
           </button>
           {next && (
-            <Link href={href(`/watch/${next.id}`)} className={`ibtn ${w.hideNarrow}`} aria-label={t.watch.nextVideo} title={t.watch.nextVideo}>
+            <Link href={next.href} className={`ibtn ${w.hideNarrow}`} aria-label={next.label} title={next.label}>
               <Icon name="next" size={22} />
             </Link>
           )}
@@ -405,7 +417,9 @@ export function Player({
             <Icon name={snap.muted ? 'mute' : 'volume'} size={22} />
           </button>
           <span className={w.time}>
-            {clock(snap.position)} / {clock(snap.duration)}
+            {snap.range
+              ? `${clock(snap.position - snap.range.start)} / ${clock(snap.range.end - snap.range.start)}`
+              : `${clock(snap.position)} / ${clock(snap.duration)}`}
           </span>
           {lookupOpen && !snap.playing && (
             <span className={w.hint}>
@@ -425,15 +439,17 @@ export function Player({
           >
             <Icon name="cc" size={22} />
           </button>
-          <button
-            type="button"
-            className={`ibtn ${w.theaterBtn} ${w.hideNarrow}`}
-            aria-label={theater ? t.watch.defaultView : t.watch.theater}
-            title={theater ? t.watch.defaultView : t.watch.theater}
-            onClick={onTheater}
-          >
-            <Icon name="theater" size={22} />
-          </button>
+          {onTheater && (
+            <button
+              type="button"
+              className={`ibtn ${w.theaterBtn} ${w.hideNarrow}`}
+              aria-label={theater ? t.watch.defaultView : t.watch.theater}
+              title={theater ? t.watch.defaultView : t.watch.theater}
+              onClick={onTheater}
+            >
+              <Icon name="theater" size={22} />
+            </button>
+          )}
           {canFull && (
             <button
               type="button"
@@ -464,7 +480,7 @@ export function Player({
             ) : (
               <>
                 {next && (
-                  <Link href={href(`/watch/${next.id}`)} className={`btn ${w.light}`}>
+                  <Link href={next.href} className={`btn ${w.light}`}>
                     <Icon name="arrowRight" size={17} />
                     {t.watch.similar}
                   </Link>

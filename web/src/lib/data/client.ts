@@ -1,3 +1,5 @@
+import { toCues } from '@/lib/catalog/normalize';
+import type { Cue } from '@/lib/catalog/types';
 import { toSearchIndex, type SearchIndex } from '@/lib/search/search';
 import { toDict, type Dict } from '@/lib/words/dict';
 import { toExplains, type Explain } from '@/lib/words/explain';
@@ -33,6 +35,9 @@ export const loadDict = (videoId: string): Promise<Dict> =>
 /** AI explanations of a video's sentences, by cue `i`. */
 export const loadExplains = (videoId: string): Promise<Map<number, Explain>> =>
   once(`explain:${videoId}`, async () => toExplains(await fetchJson(`/data/explain/${videoId}.json`)));
+
+/** A video's subtitles (Clips cuts its lines from them). */
+export const loadCues = (videoId: string): Promise<Cue[]> => once(`subs:${videoId}`, async () => toCues(await fetchJson(`/data/subs/${videoId}.json`)));
 
 /** Search's index of every subtitle line. */
 export const loadSearchIndex = (): Promise<SearchIndex> => once('search', async () => toSearchIndex(await fetchJson('/data/search.json')));

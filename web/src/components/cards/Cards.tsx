@@ -115,11 +115,35 @@ export function ClipCard({ clip, video }: { clip: Clip; video: Video }) {
 }
 
 /** Compact row for Up next and side lists: small thumbnail, title, channel, fit. */
-export function CompactItem({ video, clip, note }: { video: Video; clip?: Clip; note?: string }) {
+export function CompactItem({
+  video,
+  clip,
+  note,
+  className = '',
+  onSelect,
+}: {
+  video: Video;
+  clip?: Clip;
+  note?: string;
+  className?: string;
+  /** Opens the item in place (Clips' queue) instead of following the link; new-tab clicks still follow it. */
+  onSelect?: () => void;
+}) {
   const t = useT();
   const href = useHref();
   return (
-    <Link href={href(clip ? `/clips/${clip.id}` : `/watch/${video.id}`)} className={c.cv}>
+    <Link
+      href={href(clip ? `/clips/${clip.id}` : `/watch/${video.id}`)}
+      className={`${c.cv} ${className}`}
+      onClick={
+        onSelect &&
+        ((e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          onSelect();
+        })
+      }
+    >
       <div className={`${c.cvThumb} ${c.small}`}>
         <Thumb videoId={video.id} />
         <span className="tbadge tl">{clip?.cefr || video.cefr}</span>

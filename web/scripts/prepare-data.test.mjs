@@ -119,6 +119,13 @@ describe('prepare', () => {
       ],
       forms: { resources: 'resource' },
     });
+    expect(JSON.parse(await readFile(path.join(out, 'subs/aaaaaaaaaaa.json'), 'utf8')).cues[0]).toEqual({
+      i: 1,
+      s: 0.5,
+      en: 'resources have',
+      tr: 'tài nguyên',
+    });
+    expect(JSON.parse(await readFile(path.join(out, 'subs/bbbbbbbbbbb.json'), 'utf8'))).toEqual({ cues: [] });
     expect((await stat(path.join(out, 'audio/v1/r/us.mp3'))).size).toBe(3);
     expect(log).toHaveBeenCalledWith('missing audio data/audio/v1/h/us.mp3');
     expect(log).toHaveBeenLastCalledWith('prepared 2 videos, 2 dictionaries, 2 audio files');

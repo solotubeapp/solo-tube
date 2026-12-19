@@ -308,4 +308,76 @@ describe('PlayerSession', () => {
     plain.dispose();
     expect(plain.get().ready).toBe(false);
   });
+
+  describe('clip range', () => {
+    const clip = { start: 3, end: 8 };
+
+    it('starts at the clip, clamps the resume point and seeks inside it', () => {
+      expect(make({ clip }).s.get()).toMatchObject({ position: 3, range: clip, loopClip: false });
+      expect(make({ clip, startAt: 1 }).s.startSeconds).toBe(3);
+      expect(make({ clip, startAt: 99 }).s.get().position).toBe(8);
+      expect(make({ clip, startAt: 5 }).s.get().position).toBe(5);
+      const { s, yt } = make({ clip });
+      s.attach(yt);
+      s.seekTo(0);
+      expect(s.get().position).toBe(3);
+      s.seekTo(50);
+      expect(s.get().position).toBe(7.5);
+    });
+
+    it('stops at the end of the clip like the end of a video, and replays from its start', () => {
+      const { s, yt, hooks } = make({ clip });
+      s.attach(yt);
+      yt.t = 3;
+      s.onState(1);
+      yt.t = 8.1;
+      advance(100);
+      expect(yt.pauseVideo).toHaveBeenCalled();
+      expect(hooks.onEnded).toHaveBeenCalledTimes(1);
+      expect(s.get()).toMatchObject({ ended: true, position: 8 });
+      s.onState(2);
+      expect(s.get()).toMatchObject({ ended: true, playing: false });
+      expect(hooks.onEnded).toHaveBeenCalledTimes(1);
+      s.togglePlay();
+      expect(yt.seekTo).toHaveBeenLastCalledWith(3, true);
+      expect(yt.playVideo).toHaveBeenCalled();
+      expect(s.get().ended).toBe(false);
+    });
+
+    it('loops the clip when asked', () => {
+      const { s, yt, hooks } = make({ clip });
+      s.attach(yt);
+      s.setLoopClip(true);
+      expect(s.get().loopClip).toBe(true);
+      yt.t = 7;
+      s.onState(1);
+      yt.d = 0;
+      yt.t = 8.2;
+      advance(100);
+      expect(yt.seekTo).toHaveBeenLastCalledWith(3, true);
+      expect(s.get()).toMatchObject({ position: 3, ended: false, index: 1, duration: 100 });
+      expect(hooks.onEnded).not.toHaveBeenCalled();
+    });
+
+    it('keeps the clip end out of ads', () => {
+      const { s, yt } = make({ clip });
+      s.attach(yt);
+      s.onState(1);
+      yt.vid = 'adadadadada';
+      yt.d = 0;
+      yt.t = 30;
+      advance(100);
+      expect(s.get()).toMatchObject({ ad: true, ended: false });
+    });
+
+    it('stops at the end when YouTube reports no duration', () => {
+      const { s, yt } = make({ clip });
+      s.attach(yt);
+      s.onState(1);
+      yt.d = 0;
+      yt.t = 9;
+      advance(100);
+      expect(s.get()).toMatchObject({ ended: true, duration: 100 });
+    });
+  });
 });

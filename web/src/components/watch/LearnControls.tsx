@@ -48,6 +48,8 @@ export interface LearnState {
   noSubs: boolean;
   /** The video can't play: everything is off. */
   off: boolean;
+  /** Clips: Loop repeats the whole clip, and works without subtitles too. */
+  clip?: boolean;
 }
 
 export interface LearnActions {
@@ -66,9 +68,10 @@ export interface LearnActions {
  * EN · VI · Loop · Auto-pause (from 1000 px), the sentence counter and the shortcuts
  * button. Labels drop to icons at 1000-1299 px; phones get six equal pills.
  */
-export function LearnControls({ s, on }: { s: LearnState; on: LearnActions }) {
+export function LearnControls({ s, on, extra }: { s: LearnState; on: LearnActions; extra?: ReactNode }) {
   const t = useT();
   const subsOff = s.noSubs || s.off;
+  const loopOff = s.clip ? s.off : subsOff;
   return (
     <div className={w.lctl} role="toolbar" aria-label={t.watch.controls}>
       <Btn label={t.watch.prevLong} keys="←" className={w.wide} onClick={on.prev} disabled={s.off}>
@@ -93,9 +96,9 @@ export function LearnControls({ s, on }: { s: LearnState; on: LearnActions }) {
         VI
       </Btn>
       <span className={w.lgap} />
-      <Btn label={t.watch.loopLong} keys="R" pressed={s.loop && !subsOff} className={w.wide} onClick={on.loop} disabled={subsOff}>
+      <Btn label={s.clip ? t.clips.loopLong : t.watch.loopLong} keys="R" pressed={s.loop && !loopOff} className={w.wide} onClick={on.loop} disabled={loopOff}>
         <Icon name="loop" size={16} />
-        <span className={w.lbl}>{t.watch.loop}</span>
+        <span className={w.lbl}>{s.clip ? t.clips.loopLong : t.watch.loop}</span>
       </Btn>
       <Btn label={t.watch.autoPauseLong} keys="A" pressed={s.autoPause && !subsOff} className={`${w.wide} ${w.ap}`} onClick={on.autoPause} disabled={subsOff}>
         <Icon name="autopause" size={16} />
@@ -106,6 +109,7 @@ export function LearnControls({ s, on }: { s: LearnState; on: LearnActions }) {
       <Btn label={t.watch.shortcuts} keys="?" className={`sq ${w.kb}`} onClick={on.shortcuts}>
         <Icon name="keyboard" size={18} />
       </Btn>
+      {extra}
     </div>
   );
 }

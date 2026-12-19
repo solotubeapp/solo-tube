@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Cue } from '@/lib/catalog/types';
-import { PlayerSession, type PlayerSnapshot, type SessionHooks } from '@/lib/player/session';
+import { PlayerSession, type ClipRange, type PlayerSnapshot, type SessionHooks } from '@/lib/player/session';
 import { loadYouTubeApi, playerVars } from '@/lib/player/youtube';
 import { noSubscribe } from '@/lib/store/store';
 
@@ -13,6 +13,8 @@ export interface PlayerOptions {
   startAt: number;
   rate: number;
   autoPause: boolean;
+  /** Clips: the part of the video to play. */
+  clip?: ClipRange;
   hooks: SessionHooks;
 }
 
@@ -46,6 +48,7 @@ export function usePlayer(o: PlayerOptions) {
       startAt: opts.startAt,
       rate: opts.rate,
       autoPause: opts.autoPause,
+      clip: opts.clip,
       // Hooks read the latest callbacks, so the session never holds stale closures.
       hooks: {
         onProgress: (t, d) => latest.current.hooks.onProgress?.(t, d),
