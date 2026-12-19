@@ -31,7 +31,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: actions/setup-java@v4
         timeout-minutes: 5
-        with: {distribution: temurin, java-version: "17"}
+        with: {distribution: temurin, java-version: "21"}
       # Gradle's dependency cache: Maven Central answers 429 to runners now and then,
       # which failed whole runs before the app was even built.
       - uses: gradle/actions/setup-gradle@v4

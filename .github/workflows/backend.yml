@@ -7,6 +7,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -23,7 +24,9 @@ jobs:
       - uses: actions/setup-go@v5
         with: {go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum}
       - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      # One package at a time: the packages share one test database and Redis db
+      # (each resets the schema), so running them side by side makes them block each other.
+      - run: go test -race -count=1 -p 1 -timeout 30m ./...
         env:
           TEST_DATABASE_URL: postgres://solotube:solotube@localhost:5432/solotube_test?sslmode=disable
           TEST_REDIS_URL: redis://localhost:6379/15

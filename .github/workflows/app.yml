@@ -34,7 +34,7 @@ jobs:
         timeout-minutes: 5
       - uses: actions/setup-java@v4
         timeout-minutes: 5
-        with: {distribution: temurin, java-version: "17"}
+        with: {distribution: temurin, java-version: "21"}
       # Gradle's dependency cache: Maven Central answers 429 to runners now and then
       # (see android.yml).
       - uses: gradle/actions/setup-gradle@v4
