@@ -245,6 +245,52 @@ void main() {
       await closePlayer(t);
     });
 
+    testWidgets('the transcript opens beside the picture; turned upright it is the page\'s own (QA round 6 Android L1)', (t) async {
+      final h = await pumpPlayer(t, view: sideways);
+      await t.pump();
+      await h.at(5);
+      await tapOverVideo(t, find.bySemanticsLabel('Transcript'));
+      await t.pumpAndSettle();
+      final panel = find.byKey(const ValueKey('side-panel'));
+      expect(panel, findsOneWidget);
+      expect(find.descendant(of: panel, matching: find.byType(TranscriptPanel)), findsOneWidget);
+      expect(t.getRect(panel).right, sideways.width);
+      expect(t.getRect(panel).width, wordPanelWidth(sideways.width));
+      // The playing line is in it, and its words open the word sheet.
+      final line = find.descendant(of: panel, matching: find.textContaining('monumental', findRichText: true));
+      expect(line, findsWidgets);
+      await t.tapAt(_wordAt(t, panel, 'monumental'));
+      await t.pumpAndSettle();
+      expect(find.byType(WordSheet), findsOneWidget);
+      await t.tapAt(const Offset(40, 40)); // the barrier closes the word sheet
+      await t.pumpAndSettle();
+      expect(find.byType(WordSheet), findsNothing);
+      expect(panel, findsOneWidget);
+      await t.tap(find.text('Hide'));
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
+
+      await tapOverVideo(t, find.bySemanticsLabel('Transcript'));
+      await t.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      final player = t.element(find.byType(YoutubePlayer));
+      t.view.physicalSize = const Size(390, 844);
+      await t.pump();
+      await t.pumpAndSettle();
+      expect(panel, findsNothing, reason: 'the panel closed');
+      expect(find.byType(TranscriptPanel), findsOneWidget, reason: 'the page shows the transcript');
+      expect(find.text('Hide'), findsOneWidget);
+      expect(t.element(find.byType(YoutubePlayer)), same(player));
+      await closePlayer(t);
+    });
+
+    testWidgets('upright, the picture has no transcript button (the page has the transcript)', (t) async {
+      await pumpPlayer(t);
+      await t.pump();
+      expect(find.bySemanticsLabel('Transcript'), findsNothing);
+      await closePlayer(t);
+    });
+
     testWidgets('turning the phone keeps the same player (no reload) and shows the controls', (t) async {
       final h = await pumpPlayer(t);
       await h.at(5);
@@ -391,6 +437,23 @@ void main() {
       await closePlayer(t);
     });
 
+    testWidgets('landscape with the transcript open: the video shrinks so more lines show (QA round 6 iPad L1)', (t) async {
+      final h = await pumpPlayer(t, view: const Size(1180, 820), screen: 820);
+      await t.pump();
+      await h.at(5);
+      final player = t.element(find.byType(YoutubePlayer));
+      await t.tap(find.text('Transcript'));
+      await t.pumpAndSettle();
+      expect(_video(t).height, closeTo(820 * transcriptVideoShare, 0.01));
+      final list = t.getRect(find.byType(TranscriptPanel));
+      expect(list.height, greaterThan(820 * (maxVideoShare - transcriptVideoShare) + 200), reason: 'the video\'s room went to the transcript');
+      expect(t.element(find.byType(YoutubePlayer)), same(player), reason: 'the same player, not reloaded');
+      await t.tap(find.text('Hide'));
+      await t.pumpAndSettle();
+      expect(_video(t).height, closeTo(820 * maxVideoShare, 0.01));
+      await closePlayer(t);
+    });
+
     testWidgets('a word sheet keeps the tapped line in view', (t) async {
       final h = await pumpPlayer(t, view: const Size(1024, 768), screen: 768);
       await t.pump();
@@ -450,6 +513,7 @@ void main() {
   test('videoHeightFor: 16:9, capped to a share of the page outside fullscreen', () {
     expect(videoHeightFor(390, 800, immersive: false), 390 * 9 / 16);
     expect(videoHeightFor(840, 800, immersive: false), 800 * maxVideoShare);
+    expect(videoHeightFor(1180, 820, immersive: false, share: transcriptVideoShare), 820 * transcriptVideoShare);
     expect(videoHeightFor(844, 390, immersive: true), 390);
     expect(videoHeightFor(390, 844, immersive: true), 390 * 9 / 16);
   });

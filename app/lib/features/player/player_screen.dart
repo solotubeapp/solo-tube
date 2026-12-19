@@ -202,6 +202,53 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Whether a word sheet opened now is the side panel: the landscape layout
   /// (native fullscreen, web fullscreen or a phone sideways, held landscape).
+  /// The transcript as a side panel over a sideways phone's picture. Turned
+  /// upright, the panel closes and the page's own transcript opens instead.
+  bool _transcriptPanel = false;
+
+  Future<void> _openTranscriptPanel() async {
+    if (_transcriptPanel) return;
+    setState(() => _transcriptPanel = true);
+    await showSheetOrPanel<void>(
+      context: context,
+      panel: (_) => true,
+      panelWidth: wordPanelWidth,
+      panelTheme: buildTheme(Brightness.dark),
+      builder: (c) => SizedBox(
+        key: const ValueKey('transcript-panel'),
+        height: MediaQuery.sizeOf(c).height,
+        child: SafeArea(
+          left: false,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Consumer(
+              builder: (c, ref, _) => TranscriptPanel(
+                session: s,
+                prefs: ref.watch(playerPrefsProvider),
+                onClose: () => Navigator.of(c).pop(),
+                onWord: (word, line, cue) => _openWord(word, line, cueIndex: cue, sheetContext: c, fullscreen: true),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() => _transcriptPanel = false);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Turned upright with the transcript panel open: the page shows it under the video.
+    if (_transcriptPanel && !_panelLayout(context)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_transcriptPanel) return;
+        Navigator.of(context, rootNavigator: true).popUntil((r) => r is! PopupRoute);
+        setState(() => _transcriptOpen = true);
+      });
+    }
+  }
+
   bool _panelLayout(BuildContext c) {
     final size = MediaQuery.sizeOf(c);
     if (size.width <= size.height) return false;
@@ -265,6 +312,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         onWord: (word, line, ctx, wordIndex) => _openWord(word, line, sheetContext: ctx, fullscreen: true, wordIndex: wordIndex),
         onSpeed: _pickSpeed,
         onLeave: () => popOrGo(context, '/home'),
+        onTranscript: _openTranscriptPanel,
         lookupWord: _lookupWord,
         builder: (context, player) => Scaffold(
           backgroundColor: StColors.black,
@@ -328,7 +376,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final immersive = playerImmersive(context, s.pseudoFullscreen);
     final mq = MediaQuery.of(context);
     final height = mq.size.height - mq.padding.top;
-    final video = videoHeightFor(mq.size.width, height, immersive: immersive);
+    // A wide window with the transcript open gives it the video's room too (QA round
+    // 6 iPad L1: 3–4 lines were left at 1180x820).
+    final video = videoHeightFor(
+      mq.size.width,
+      height,
+      immersive: immersive,
+      share: _transcriptOpen && mq.size.width > mq.size.height ? transcriptVideoShare : maxVideoShare,
+    );
     final nativeRefused = !kIsWeb && s.playerError != null;
     return PopScope(
       canPop: !s.pseudoFullscreen,
@@ -598,10 +653,13 @@ const maxVideoShare = 0.45;
 /// width, up to [maxVideoShare] of the height (the video is then letterboxed).
 /// [immersive]: the whole height.
 @visibleForTesting
-double videoHeightFor(double width, double height, {required bool immersive}) {
+double videoHeightFor(double width, double height, {required bool immersive, double share = maxVideoShare}) {
   if (immersive) return math.min(width * 9 / 16, height);
-  return math.min(width * 9 / 16, height * maxVideoShare);
+  return math.min(width * 9 / 16, height * share);
 }
+
+/// The video's share of a wide window's height while the transcript is open.
+const transcriptVideoShare = 0.3;
 
 /// The word sheet's width in landscape fullscreen, where it slides in from the
 /// right of a [screenWidth] wide screen: wide enough for a long word on one line.
@@ -618,6 +676,7 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
     required this.onWord,
     required this.onSpeed,
     required this.onLeave,
+    this.onTranscript,
     this.lookupWord,
   });
   final PlayerSession session;
@@ -626,6 +685,10 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
 
   /// Opens the speed sheet; leaves the video (Back on a sideways phone).
   final VoidCallback onSpeed, onLeave;
+
+  /// Opens the transcript beside the picture (a sideways phone, whose page under
+  /// the video is off screen).
+  final VoidCallback? onTranscript;
 
   /// The word whose sheet is open.
   final String? lookupWord;
@@ -641,7 +704,15 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
       // (Android 16 ignores the portrait lock there), and must not open videos fullscreen.
       autoFullScreen: false,
       controlsBuilder: (ctx, isFullscreen) =>
-          PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord, onSpeed: onSpeed, onLeave: onLeave, lookupWord: lookupWord),
+          PlayerOverlay(
+            session: session,
+            fullscreen: isFullscreen,
+            onWord: onWord,
+            onSpeed: onSpeed,
+            onLeave: onLeave,
+            onTranscript: onTranscript,
+            lookupWord: lookupWord,
+          ),
     );
     return builder(context, player);
   }
@@ -657,6 +728,7 @@ class PlayerOverlay extends ConsumerStatefulWidget {
     required this.onWord,
     required this.onSpeed,
     required this.onLeave,
+    this.onTranscript,
     this.lookupWord,
   });
   final PlayerSession session;
@@ -665,6 +737,9 @@ class PlayerOverlay extends ConsumerStatefulWidget {
   final bool fullscreen;
   final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
   final VoidCallback onSpeed, onLeave;
+
+  /// See [YoutubePlayerScaffoldLite.onTranscript].
+  final VoidCallback? onTranscript;
 
   /// The word whose sheet is open: highlighted, and in landscape the subtitles
   /// move left of the sheet, which slides in from the right.
@@ -1004,6 +1079,11 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                       // A sideways phone whose browser can hide its own bars (Android).
                       if (sideways && (ref.read(webFullscreenProvider)?.supported ?? false)) ...[
                         _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
+                        const SizedBox(width: 8),
+                      ],
+                      // The transcript, beside the picture (QA round 6 Android L1).
+                      if (sideways && widget.onTranscript != null) ...[
+                        _OverlayChip(icon: Icons.subject_rounded, label: 'Transcript', onTap: widget.onTranscript!),
                         const SizedBox(width: 8),
                       ],
                       _OverlayChip(text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: widget.onSpeed),
