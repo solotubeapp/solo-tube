@@ -7,7 +7,7 @@
 // It shows no YouTube UI, so the "no YouTube UI visible" checks pass trivially with
 // it: those need the real player (the macOS WebKit gate job).
 
-const API = `(() => {
+export const API = `(() => {
   const S = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
   function Player(id, opts) {
     const el = typeof id === 'string' ? document.getElementById(id) : id;

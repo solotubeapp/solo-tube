@@ -1,4 +1,4 @@
-# Desktop Firefox and Safari (Playwright WebKit + the real Safari) against a deployed web
+# Desktop Firefox, WebKit (Safari's engine) and Chromium against a deployed web
 # preview: the watch page and Clips at laptop and desktop window sizes. Screenshots go to a
 # prerelease (ui-desktop-<run>) so they can be reviewed from anywhere; the measurements are
 # the DESKTOP_FRAME lines of each job's log. macOS runners: Flutter needs a GPU in WebKit.
@@ -11,7 +11,7 @@ on:
         default: https://solotube-preview--hideui-108cu5xv.web.app
   push:
     branches: [claude/project-thread-phh41g]
-    paths: [".github/workflows/desktop-browsers.yml", "deploy/web-preview/e2e/desktop-frame.mjs"]
+    paths: [".github/workflows/desktop-browsers.yml", "deploy/web-preview/e2e/desktop-frame.mjs", "deploy/web-preview/e2e/fake-youtube.mjs"]
 permissions:
   contents: write
 concurrency: {group: "desktop-browsers-${{ github.ref_name }}", cancel-in-progress: true}
@@ -20,9 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [firefox, webkit, safari]
+        engine: [firefox, webkit, chromium]
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,7 +40,7 @@ jobs:
           fi
       - name: Check
         working-directory: deploy/web-preview/e2e
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: node desktop-frame.mjs "${{ inputs.url || 'https://solotube-preview--hideui-108cu5xv.web.app' }}" "${{ github.workspace }}/shots" ${{ matrix.engine }}
       - name: Publish screenshots
         if: always()

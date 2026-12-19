@@ -1,14 +1,38 @@
-// Desktop browsers (Firefox, WebKit via Playwright; the real Safari via safaridriver): the
+// Desktop browsers (Firefox, WebKit = the Safari engine, Chromium via Playwright; optionally the real Safari via safaridriver): the
 // watch page and the Clips page at common laptop and desktop window sizes. For each size it
 // records, as one JSON line per check (DESKTOP_FRAME {...}), where the player sits in the
 // page, the 16:9 clip rectangle inside our player page, YouTube's frame and <video> in it,
 // and any visible YouTube UI inside the clip rectangle; plus a screenshot.
 // It reports facts and fails only on what is never acceptable: a picture cropped by the clip
 // rectangle, or YouTube UI (other than its centre control, covered by our own button) in it.
-// YouTube's bot check on CI runners blocks playback: that is reported as BLOCKED.
+// YouTube refuses to play on CI runners (bot check, "can't play here"), so by default the
+// player is a stand-in (fake-youtube.mjs's API) whose embed page is laid out like YouTube's:
+// a 16:9 picture with a red edge, fitted (contain) in the frame, a top bar (title, 52 px),
+// a paid-promotion label (64-122 px) and a bottom bar (50 px). Each browser then shows
+// whether the crop keeps the whole picture and hides those bars. E2E_REAL_YOUTUBE=1 uses
+// the real player (from a home IP).
 //
-// Usage: node desktop-frame.mjs <baseUrl> <shotsDir> <engine: firefox|webkit|safari>
+// Usage: node desktop-frame.mjs <baseUrl> <shotsDir> <engine: firefox|webkit|chromium>
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { API } from './fake-youtube.mjs';
+
+const REAL = process.env.E2E_REAL_YOUTUBE === '1';
+// YouTube's embed page, as far as layout goes: the picture fitted in the frame (contain),
+// its chrome anchored to the frame's top and bottom edges.
+const EMBED = `<!doctype html><html><head><style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px sans-serif;color:#fff}
+#pic{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,calc(100vh*16/9));height:min(100vh,calc(100vw*9/16));
+ box-sizing:border-box;border:6px solid #f00;background:linear-gradient(135deg,#2a6,#26a);display:flex;align-items:center;justify-content:center;font-size:28px}
+.ytp-chrome-top{position:absolute;left:0;right:0;top:0;height:52px;background:rgba(0,0,0,.6);padding:14px;box-sizing:border-box}
+.ytwPlayerTopControlsLeftContentPaidContentOverlay{position:absolute;left:12px;top:64px;height:58px;width:180px;background:#333;padding:6px;box-sizing:border-box}
+.ytp-chrome-bottom{position:absolute;left:0;right:0;bottom:0;height:50px;background:rgba(0,0,0,.6);padding:14px;box-sizing:border-box}
+</style></head><body><div id="pic" data-w="1920" data-h="1080">PICTURE</div>
+<div class="ytp-chrome-top">Video title</div><div class="ytwPlayerTopControlsLeftContentPaidContentOverlay">Includes paid promotion</div>
+<div class="ytp-chrome-bottom">More videos · YouTube</div></body></html>`;
+async function installFake(context) {
+  await context.route(/^https:\/\/www\.youtube\.com\/iframe_api/, (r) => r.fulfill({ contentType: 'text/javascript', body: API }));
+  await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//, (r) => r.fulfill({ contentType: 'text/html', body: EMBED }));
+}
 
 const [base = 'https://solotube-preview.web.app', dir = 'desktop-shots', engine = 'firefox'] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
@@ -37,6 +61,10 @@ const PLAYER_PAGE = `(() => {
 })()`;
 // Runs in YouTube's frame: the picture and any visible UI (frame coordinates).
 const YOUTUBE = `(() => {
+  const pic = document.getElementById('pic');
+  if (pic) { const r = pic.getBoundingClientRect(); const seen = [];
+    for (const e of document.querySelectorAll('.ytp-chrome-top,.ytwPlayerTopControlsLeftContentPaidContentOverlay,.ytp-chrome-bottom')) { const b = e.getBoundingClientRect(); seen.push({ s: e.className, c: e.className, r: [b.x, b.y, b.width, b.height].map(Math.round), o: 1, text: e.innerText }); }
+    return { video: [r.x, r.y, r.width, r.height], vw: +pic.dataset.w, vh: +pic.dataset.h, fake: true, seen, body: '' }; }
   const v = document.querySelector('video'); const vr = v ? v.getBoundingClientRect() : null;
   const sel = ['.ytmVideoInfoHost', '[class*="PaidContentOverlay"]', '.ytp-chrome-top', '.ytp-chrome-bottom', '.ytp-title', '.ytp-watermark', '.ytp-youtube-button', '.ytp-pause-overlay', '.ytp-endscreen-content', '.ytp-ce-element', '.ytp-large-play-button', '.ytp-spinner', 'player-controls-middle-core-buttons', '.player-controls-background', '[class*="ytPlayerControlsContainerHost"] *', '.ytp-error'];
   const seen = [];
@@ -56,7 +84,7 @@ function judge(o) {
   const out = { ...o, verdict: [] };
   const p = o.player, y = o.youtube;
   if (!p) { out.verdict.push('NO_PLAYER_PAGE'); return out; }
-  if (/bot|unavailable|isn.t available|Sign in/i.test(y?.body || '')) out.verdict.push('BLOCKED');
+  if (/bot|unavailable|isn.t available|Sign in/i.test(y?.body || '')) { out.verdict.push('BLOCKED'); return out; }
   // The clip rectangle in YouTube's frame coordinates.
   const cx = p.clip[0] - p.yt[0], cy = p.clip[1] - p.yt[1], cw = p.clip[2], ch = p.clip[3];
   if (Math.abs(cw / ch - 16 / 9) > 0.02) out.verdict.push(`CLIP_NOT_16_9 ${cw.toFixed(1)}x${ch.toFixed(1)}`);
@@ -84,23 +112,25 @@ function judge(o) {
 
 async function playwrightRun(kind) {
   const pw = await import('playwright');
-  const browser = await pw[kind].launch();
+  const browser = await pw[kind].launch({ timeout: 60_000 });
   try {
     for (const [w, h] of SIZES) {
       for (const [name, path] of PAGES) {
         const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
         await ctx.addInitScript(SETUP);
+        if (!REAL) await installFake(ctx);
         const p = await ctx.newPage();
         try {
           await p.goto(base + path, { timeout: 60_000 });
           await p.waitForTimeout(12_000);
-          const fe = await p.$('iframe');
+          let fe = await p.$('iframe');
           if (!fe) { report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'] }); failures.push(`${kind} ${w}x${h} ${name}: no player`); continue; }
           const box0 = await fe.boundingBox();
           await p.mouse.click(box0.x + box0.width / 2, box0.y + box0.height / 2);
           for (const at of [2, 8]) {
             await p.waitForTimeout(at === 2 ? 2000 : 6000);
-            const box = await fe.boundingBox();
+            fe = (await p.$('iframe')) || fe;
+            const box = await fe.boundingBox().catch(() => null);
             const src = p.frames().find((f) => f.url() === 'about:srcdoc');
             const yt = p.frames().find((f) => /youtube(-nocookie)?\.com\/embed/.test(f.url()));
             const player = src ? await src.evaluate(PLAYER_PAGE).catch(() => null) : null;
