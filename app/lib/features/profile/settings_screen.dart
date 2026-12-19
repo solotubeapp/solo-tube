@@ -48,6 +48,7 @@ class SettingsScreen extends ConsumerWidget {
     // Large text on a narrow phone: a row's value goes under its title, so the title
     // keeps the width and wraps between words (QA round 6 Android N4: "Subscriptio/n").
     final stacked = settingsRowsStacked(context);
+    final versionLabel = AppConfig.isStatic ? '$appVersionLabel · preview' : appVersionLabel;
     Widget value(String text) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -262,9 +263,12 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                     ListTile(
+                      key: const ValueKey('settings-version'),
                       leading: const Icon(Icons.info_outline_rounded),
                       title: const Text('Version'),
-                      trailing: Text(AppConfig.isStatic ? '$appVersionLabel · preview' : appVersionLabel, style: TextStyle(fontSize: 14, color: p.muted)),
+                      // Under the title when large text would squeeze it (QA round 7 Android L5).
+                      subtitle: under(versionLabel),
+                      trailing: stacked ? null : Text(versionLabel, style: TextStyle(fontSize: 14, color: p.muted)),
                     ),
                   ]),
                 ],

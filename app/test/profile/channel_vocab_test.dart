@@ -164,6 +164,13 @@ void main() {
 
   test('chips print initialisms the dictionary stores lower-case in capitals', () {
     expect(displayLemma('gdp'), 'GDP');
+    expect(displayLemma('i'), 'I', reason: 'the pronoun (QA round 7 Android L7)');
+    for (final w in ["i'm", "i'll", "i've", "i'd", 'i’m']) {
+      expect(displayLemma(w), 'I${w.substring(1)}');
+    }
+    for (final w in ['it', 'in', 'ice', "i'x", 'id']) {
+      expect(displayLemma(w), w, reason: 'only the pronoun gets the capital');
+    }
     expect(displayLemma('nfl'), 'NFL');
     expect(displayLemma('budget'), 'budget');
     expect(displayLemma('by'), 'by', reason: 'y counts as a vowel');
