@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/features/share/share_card.dart';
+import 'package:solo_tube/core/platform/browser_host.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
@@ -26,6 +27,7 @@ import 'package:solo_tube/theme/seasonal.dart';
 import 'package:solo_tube/theme/seasonal_art.dart';
 
 import '../support/contrast.dart';
+import '../support/fake_browser.dart';
 import '../support/fakes.dart';
 import '../support/harness.dart' show loadFonts;
 
@@ -309,6 +311,25 @@ void main() {
       });
     });
 
+    test('the pack changes when a window closes and the next one opens, while the app is open', () {
+      fakeAsync((async) {
+        var clock = ict(2026, 12, 26, 23);
+        late ProviderContainer c;
+        seasonContainer(now: clock, source: FakeSource(() => SeasonalFetch(packs: schedule)), clock: () => clock).then((v) => c = v);
+        async.flushMicrotasks();
+        final seen = <String?>[];
+        c.listen(activeSeasonProvider, (_, next) => seen.add(next?.id), fireImmediately: true);
+        async.flushMicrotasks();
+        expect(c.read(activeSeasonProvider)?.id, 'noel');
+        // Midnight: Noël ends, New Year starts (the boundary timer, 1 s after).
+        clock = clock.add(const Duration(hours: 1, seconds: 1));
+        async.elapse(const Duration(hours: 1, seconds: 1));
+        expect(c.read(activeSeasonProvider)?.id, 'new_year');
+        expect(seen.last, 'new_year');
+        expect(c.read(seasonalThemeProvider).tick, 1);
+      });
+    });
+
     test('refresh(ifOlderThan) skips a fresh config', () async {
       final src = FakeSource(() => SeasonalFetch(packs: [schedule.first], etag: '"t1"'));
       final c = await seasonContainer(now: now, source: src);
@@ -404,6 +425,31 @@ void main() {
       expect(none.read(activeSeasonProvider), isNull);
       final bogus = await seasonContainer(now: now, preview: 'easter');
       expect(bogus.read(activeSeasonProvider), isNull);
+    });
+
+    test('?theme= for a pack the server lists shows that pack (its colours and playlist), forced now', () async {
+      final c = await seasonContainer(now: now, preview: 'tet', source: FakeSource(() => SeasonalFetch(packs: schedule)));
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      final pack = c.read(activeSeasonProvider)!;
+      expect(pack.id, 'tet');
+      expect(pack.forced, isTrue);
+      expect(pack.activeAt(now), isTrue);
+      expect(pack.name, schedule[2].name);
+    });
+
+    test('the preview is read from the web page address, in debug builds only', () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(c.read(seasonalPreviewProvider), isNull, reason: 'not on the web');
+      useWeb(host: FakeBrowserHost(locationHref: 'https://app.test/home?theme=tet'));
+      final web = ProviderContainer();
+      addTearDown(web.dispose);
+      expect(web.read(seasonalPreviewProvider), 'tet');
+      BrowserHost.instance = FakeBrowserHost(locationHref: 'https://app.test/home?theme=');
+      final empty = ProviderContainer();
+      addTearDown(empty.dispose);
+      expect(empty.read(seasonalPreviewProvider), isNull);
     });
   });
 
