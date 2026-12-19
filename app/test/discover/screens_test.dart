@@ -177,7 +177,7 @@ void main() {
     final row = find.bySemanticsLabel(RegExp('^City Diaries, '));
     expect(row, findsOneWidget);
     final data = t.getSemantics(row).getSemanticsData();
-    expect(data.hasFlag(SemanticsFlag.isButton), isTrue);
+    expect(data.flagsCollection.isButton, isTrue);
     expect(data.hasAction(SemanticsAction.tap), isTrue);
     expect(find.bySemanticsLabel('Follow'), findsOneWidget);
     expect(t.getRect(find.bySemanticsLabel('Follow')).height, greaterThanOrEqualTo(44));

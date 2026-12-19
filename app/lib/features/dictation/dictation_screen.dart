@@ -581,6 +581,11 @@ Color _green(BuildContext context) => context.pal.accent;
 /// read): what the learner wrote, wrong and extra words struck through in red; then
 /// the sentence, the words they missed or got wrong in green (missing ones
 /// underlined). A perfect answer is just the sentence.
+///
+/// A small spelling slip counts as right, so it isn't green like a miss: it gets a
+/// wavy gold underline on both lines, and a key under the result says which is
+/// which (QA round 4 #19: "option" for "options" and a left-out "the" looked the
+/// same next to "6 of 7 right").
 class _ResultView extends StatelessWidget {
   const _ResultView({required this.result});
   final DictationResult result;
@@ -590,6 +595,9 @@ class _ResultView extends StatelessWidget {
     final p = context.pal;
     final red = TextStyle(color: _red(context), decoration: TextDecoration.lineThrough, decorationColor: _red(context));
     final green = TextStyle(color: _green(context), fontWeight: FontWeight.w700);
+    const slip = TextStyle(decoration: TextDecoration.underline, decorationStyle: TextDecorationStyle.wavy, decorationColor: StColors.gold);
+    final hasSlip = result.tokens.any((t) => t.mark == WordMark.typo);
+    final hasMiss = result.tokens.any((t) => t.mark == WordMark.wrong || t.mark == WordMark.missing);
     List<InlineSpan> join(Iterable<(String, TextStyle?)> words) => [
       for (final (i, (text, style)) in words.indexed) ...[if (i > 0) const TextSpan(text: ' '), TextSpan(text: text, style: style)],
     ];
@@ -598,7 +606,7 @@ class _ResultView extends StatelessWidget {
       for (final t in result.tokens)
         switch (t.mark) {
           WordMark.correct => (t.text, null),
-          WordMark.typo => (t.typed.isEmpty ? t.text : t.typed, null),
+          WordMark.typo => (t.typed.isEmpty ? t.text : t.typed, slip),
           WordMark.wrong || WordMark.extra => (t.typed, red),
           WordMark.missing => ('…', TextStyle(color: p.muted)),
         },
@@ -612,6 +620,7 @@ class _ResultView extends StatelessWidget {
               t.text,
               green.copyWith(decoration: TextDecoration.underline, decorationColor: _green(context), decorationStyle: TextDecorationStyle.dotted),
             ),
+            WordMark.typo => (t.text, slip),
             _ => (t.text, green),
           },
     ]);
@@ -643,6 +652,23 @@ class _ResultView extends StatelessWidget {
             label('THE SENTENCE'),
           ],
           Text.rich(TextSpan(style: style, children: sentence), key: const ValueKey('dictation-sentence')),
+          if (hasSlip) ...[
+            const SizedBox(height: 10),
+            Text.rich(
+              key: const ValueKey('dictation-key'),
+              TextSpan(
+                style: TextStyle(fontSize: 12, height: 1.4, color: p.muted),
+                children: [
+                  if (hasMiss) ...[
+                    TextSpan(text: 'Green', style: green),
+                    const TextSpan(text: ': missed or wrong. '),
+                  ],
+                  const TextSpan(text: 'Wavy', style: slip),
+                  const TextSpan(text: ': small spelling slip, counted right.'),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

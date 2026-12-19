@@ -46,6 +46,8 @@ Future<Harness> pumpClips(
   Map<String, Object> settings = const {},
   List<Override> overrides = const [],
   Size size = const Size(360, 780),
+  String location = '/clips',
+  void Function(GoRouter router)? onRouter,
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
@@ -81,36 +83,45 @@ Future<Harness> pumpClips(
       ],
       child: shell
           // The Clips tab inside the real tab shell.
-          ? MaterialApp.router(
-              routerConfig: GoRouter(
-                initialLocation: '/clips',
-                routes: [
-                  StatefulShellRoute.indexedStack(
-                    builder: (_, _, shell) => MainShell(shell: shell),
-                    branches: [
-                      StatefulShellBranch(
-                        routes: [GoRoute(path: '/home', builder: (_, _) => const Text('route:home'))],
-                      ),
-                      StatefulShellBranch(
-                        routes: [GoRoute(path: '/clips', builder: (_, _) => const ClipsFeedScreen())],
-                      ),
-                      StatefulShellBranch(
-                        routes: [GoRoute(path: '/words', builder: (_, _) => const Text('route:words'))],
-                      ),
-                      StatefulShellBranch(
-                        routes: [GoRoute(path: '/profile', builder: (_, _) => const Text('route:profile'))],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            )
+          ? MaterialApp.router(routerConfig: _shellRouter(location, onRouter))
           : const MaterialApp(home: ClipsFeedScreen()),
     ),
   );
   await tester.pump();
   await tester.pump();
   return Harness(repo, recorder, () => events);
+}
+
+GoRouter _shellRouter(String location, void Function(GoRouter router)? onRouter) {
+  final router = GoRouter(
+    initialLocation: location,
+    routes: [
+      StatefulShellRoute.indexedStack(
+        builder: (_, _, shell) => MainShell(shell: shell),
+        branches: [
+          StatefulShellBranch(
+            routes: [GoRoute(path: '/home', builder: (_, _) => const Text('route:home'))],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/clips',
+                builder: (_, s) => ClipsFeedScreen(linkedClip: s.uri.queryParameters['c']),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [GoRoute(path: '/words', builder: (_, _) => const Text('route:words'))],
+          ),
+          StatefulShellBranch(
+            routes: [GoRoute(path: '/profile', builder: (_, _) => const Text('route:profile'))],
+          ),
+        ],
+      ),
+    ],
+  );
+  onRouter?.call(router);
+  return router;
 }
 
 FakeRepo threeClips({List<ClipPage>? following}) => FakeRepo(
@@ -202,6 +213,32 @@ void main() {
     final a = h.recorder.all.firstWhere((p) => p.clip.id == 'a');
     expect(a.disposedFlag, isTrue);
     expect(h.logged.where((e) => e.$1 == 'clip_skip').map((e) => e.$2?['clip_id']), ['a']);
+  });
+
+  group('the address names the clip on screen (QA round 4 #22)', () {
+    testWidgets('/clips?c=<id> follows the swipes', (tester) async {
+      late GoRouter router;
+      await pumpClips(tester, threeClips(), shell: true, onRouter: (r) => router = r);
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/clips?c=a');
+      await tester.fling(find.byType(PageView), const Offset(0, -600), 2000);
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/clips?c=b');
+      // Another tab: the address is that tab's, not rewritten by Clips.
+      router.go('/home');
+      await tester.pumpAndSettle();
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home');
+    });
+
+    testWidgets('a reloaded /clips?c=<id> opens that clip', (tester) async {
+      final repo = threeClips()..clipsById['shared'] = makeClip('shared', videoId: 'vid00000009');
+      late GoRouter router;
+      await pumpClips(tester, repo, shell: true, location: '/clips?c=shared', onRouter: (r) => router = r);
+      await tester.pumpAndSettle();
+      final pager = tester.state(find.byType(ClipsPager));
+      expect(find.descendant(of: find.byWidget(pager.widget), matching: find.byKey(const ValueKey('shared'))), findsOneWidget);
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/clips?c=shared');
+    });
   });
 
   testWidgets('saving a clip marks it and calls the repository', (tester) async {

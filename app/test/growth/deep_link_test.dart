@@ -147,7 +147,7 @@ void main() {
     final sub = app.container.listen(clipsFeedProvider(ClipTab.forYou), (_, _) {});
     addTearDown(sub.close);
     await _open(tester, app, '/clip/shared');
-    expect(find.text('route:/clips'), findsOneWidget);
+    expect(find.text('route:/clips?c=shared'), findsOneWidget);
     await tester.pumpAndSettle();
     final s = app.container.read(clipsFeedProvider(ClipTab.forYou));
     expect(s.items.map((c) => c.id), ['shared', 'a', 'b'], reason: 'the shared clip goes first, once');
@@ -169,7 +169,7 @@ void main() {
       ..byId['other'] = makeClip('other');
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('route:/clips'), findsOneWidget);
+    expect(find.text('route:/clips?c=other'), findsOneWidget);
   });
 
   group('ClipFeedNotifier.focus', () {

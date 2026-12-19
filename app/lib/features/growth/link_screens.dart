@@ -114,7 +114,8 @@ class _ClipLinkScreenState extends ConsumerState<ClipLinkScreen> {
       final clip = await ref.read(repositoryProvider).clip(widget.id);
       if (!mounted) return;
       ref.read(clipsFeedProvider(ClipTab.forYou).notifier).focus(clip);
-      context.go('/clips');
+      // The address keeps naming the clip (QA round 4 #22).
+      context.go(Uri(path: '/clips', queryParameters: {'c': clip.id}).toString());
     } on NotFoundException {
       if (mounted) {
         setState(() => _error = (title: "This clip isn't available", body: 'It may have been removed. Swipe through other clips instead.', retry: false));

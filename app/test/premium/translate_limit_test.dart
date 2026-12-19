@@ -140,6 +140,12 @@ void main() {
       expect(find.text('1 free translation left today'), findsOneWidget);
     });
 
+    testWidgets('20th: says it was the last one (QA round 4 #17)', (t) async {
+      await pumpSheet(t, LimitRepo(used: 19));
+      expect(find.text('nghĩa'), findsOneWidget, reason: 'the 20th still translates');
+      expect(find.text('That was your last free translation today'), findsOneWidget);
+    });
+
     test('the bonus counts; Premium and unknown quotas say nothing', () {
       expect(translationsLeft(const TranslationQuota(used: 20, limit: 20, bonus: 2)), 2);
       expect(translationsLeft(const TranslationQuota(used: 17, limit: 20)), 3);

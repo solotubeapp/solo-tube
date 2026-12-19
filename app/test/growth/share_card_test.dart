@@ -21,6 +21,7 @@ import 'package:solo_tube/widgets/logo.dart';
 
 import '../support/fakes.dart' show FakeAuth;
 import '../support/harness.dart' show loadFonts;
+import '../support/touch_area.dart';
 import 'fakes.dart';
 
 const _video = VideoCard(
@@ -298,6 +299,19 @@ void main() {
       });
     }
 
+    testWidgets('the Dark / Light switch keeps its look and answers touches over the full size (QA round 4 #21)', (tester) async {
+      await pumpScreen(tester, sentence);
+      for (final label in ['Dark', 'Light']) {
+        final drawn = find.ancestor(of: find.text(label), matching: find.byType(AnimatedContainer)).first;
+        expect(tester.getSize(drawn).height, 36);
+        expectTouchArea(tester, drawn, find.ancestor(of: find.text(label), matching: find.byType(GestureDetector)).first, reason: label);
+      }
+      // Laid out as before the larger touch area (the iOS layout, where it adds nothing).
+      final track = tester.getRect(find.ancestor(of: find.text('Dark'), matching: find.byType(AnimatedContainer)).first).bottom + 4;
+      expect(tester.getRect(find.text('Save image')).top - track, 78);
+      expect(tester.getRect(find.byType(AspectRatio).first).bottom, 671);
+    }, variant: phones);
+
     testWidgets('Copy link copies the short link', (tester) async {
       final copied = mockClipboard(tester);
       await pumpScreen(tester, sentence);
@@ -309,6 +323,10 @@ void main() {
       final bar = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
       for (final label in ['Share', 'Save image', 'Copy link']) {
         expect(bar.bottom, lessThanOrEqualTo(tester.getRect(find.text(label).last).top - 40), reason: '$label stays visible');
+      }
+      // ...and above the Dark / Light switch too (QA round 4 #20).
+      for (final label in ['Dark', 'Light']) {
+        expect(bar.bottom, lessThanOrEqualTo(tester.getRect(find.text(label).last).top), reason: '$label stays usable');
       }
     });
 

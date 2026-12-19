@@ -333,7 +333,10 @@ class MinutesWatchedCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
     final days = ref.watch(weekWatchProvider);
-    final maxSec = days.fold<int>(0, (a, d) => d.seconds > a ? d.seconds : a);
+    // Whole minutes, like the totals ("0m this week"): a few seconds of watching
+    // is not a full-height green bar beside "0m" (QA round 4 #15).
+    int minutes(DayWatch d) => d.seconds ~/ 60;
+    final maxMin = days.fold<int>(0, (a, d) => minutes(d) > a ? minutes(d) : a);
     const barMax = 64.0, barMin = 6.0;
     final summary = [for (final d in days) '${_names[d.date.weekday - 1]} ${formatWatchTime(d.seconds)}'].join(', ');
     return Container(
@@ -372,14 +375,14 @@ class MinutesWatchedCard extends ConsumerWidget {
                                   duration: const Duration(milliseconds: 300),
                                   curve: Curves.easeOut,
                                   width: 18,
-                                  height: maxSec == 0 ? barMin : (barMin + (barMax - barMin) * d.seconds / maxSec),
+                                  height: maxMin == 0 ? barMin : (barMin + (barMax - barMin) * minutes(d) / maxMin),
                                   key: ValueKey('watch-bar-${d.date.weekday}'),
                                   decoration: BoxDecoration(
                                     // Green only for time actually watched today: a 0-minute
                                     // day is an empty stub, today included.
-                                    color: d.isToday && d.seconds > 0
+                                    color: d.isToday && minutes(d) > 0
                                         ? StColors.green
-                                        : (p.isDark ? (d.seconds > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (d.seconds > 0 ? p.faint : p.track)),
+                                        : (p.isDark ? (minutes(d) > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (minutes(d) > 0 ? p.faint : p.track)),
                                     borderRadius: BorderRadius.circular(5),
                                   ),
                                 ),
@@ -397,7 +400,7 @@ class MinutesWatchedCard extends ConsumerWidget {
                 ),
               ),
               // No time yet: say so instead of an empty chart (review #21).
-              if (maxSec == 0)
+              if (maxMin == 0)
                 Positioned(
                   left: 0,
                   right: 0,

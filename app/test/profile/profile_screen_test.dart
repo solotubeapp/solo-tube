@@ -180,6 +180,16 @@ void main() {
     expect(find.byKey(const ValueKey('watch-empty')), findsNothing);
   });
 
+  testWidgets('Minutes watched: under a minute today is no full green bar next to "0m" (QA round 4 #15)', (tester) async {
+    final h = await pumpApp(tester, location: '/profile', now: now, prefs: {'onboarded': true});
+    await h.container.read(streakProvider.notifier).recordActivity(ActivityKind.watch, seconds: 25);
+    await tester.pumpAndSettle();
+    final bar = tester.widget<AnimatedContainer>(find.byKey(ValueKey('watch-bar-${now.weekday}')));
+    expect((bar.decoration! as BoxDecoration).color, isNot(StColors.green));
+    expect(tester.getSize(find.byKey(ValueKey('watch-bar-${now.weekday}'))).height, lessThan(10));
+    expect(find.byKey(const ValueKey('watch-empty')), findsOneWidget);
+  });
+
   testWidgets('Minutes watched: the larger of this device and the account per day', (tester) async {
     final semantics = tester.ensureSemantics();
     final repo = ProfileRepo()..serverMinutes = {'2026-12-15': 3000, '2026-12-17': 900, '2026-12-18': 60};

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import '../../core/growth.dart';
 import '../../core/platform/web_files.dart';
 import '../../models/growth.dart';
 import '../../theme/colors.dart';
+import '../../widgets/tap_target.dart';
 import 'share_card.dart';
 
 /// Opens the Share screen for a card (design: ShareCard): the story image with a
@@ -87,12 +89,14 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
 
   ShareUrl? get _url => ref.read(shareUrlProvider(widget.data.target)).value;
 
-  /// The Share / Save image / Copy link row: messages float above it, never over it.
-  final _actions = GlobalKey();
+  /// The Dark / Light switch above the Share / Save image / Copy link row: messages
+  /// float above both, never over them (QA round 4 #20: over the switch, it
+  /// couldn't be used while the message showed).
+  final _controls = GlobalKey();
 
   void _toast(String text) {
     if (!mounted) return;
-    final box = _actions.currentContext?.findRenderObject() as RenderBox?;
+    final box = _controls.currentContext?.findRenderObject() as RenderBox?;
     final screen = MediaQuery.sizeOf(context).height;
     final above = box == null || !box.hasSize ? 16.0 : screen - box.localToGlobal(Offset.zero).dy + 8;
     ScaffoldMessenger.of(context)
@@ -203,7 +207,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+                padding: EdgeInsets.fromLTRB(24, 8, 24, 12 - _LookPicker.overhang(context)),
                 child: Center(
                   child: AspectRatio(
                     aspectRatio: ShareCard.logicalSize.aspectRatio,
@@ -233,6 +237,7 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
               ),
             ),
             _LookPicker(
+              key: _controls,
               value: _look,
               onChanged: (b) {
                 HapticFeedback.selectionClick();
@@ -240,9 +245,8 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
                 _scheduleRender();
               },
             ),
-            const SizedBox(height: 14),
+            SizedBox(height: 14 - _LookPicker.overhang(context)),
             Padding(
-              key: _actions,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Row(
                 children: [
@@ -260,13 +264,18 @@ class _ShareCardScreenState extends ConsumerState<ShareCardScreen> {
 }
 
 class _LookPicker extends StatelessWidget {
-  const _LookPicker({required this.value, required this.onChanged});
+  const _LookPicker({super.key, required this.value, required this.onChanged});
   final Brightness value;
   final ValueChanged<Brightness> onChanged;
+
+  /// The switch is 44 px to look at; on Android its options answer taps over 48
+  /// (QA round 4 #21), reaching this far past it above and below.
+  static double overhang(BuildContext context) => math.max(0, (minTapTarget(context) - 44) / 2);
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final out = overhang(context);
     Widget option(Brightness b, String label) {
       final on = value == b;
       return Semantics(
@@ -275,25 +284,38 @@ class _LookPicker extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => onChanged(b),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: on ? p.primaryFill : Colors.transparent, borderRadius: BorderRadius.circular(18)),
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: on ? p.primaryInk : p.muted),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 4 + out),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: on ? p.primaryFill : Colors.transparent, borderRadius: BorderRadius.circular(18)),
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: on ? p.primaryInk : p.muted),
+              ),
             ),
           ),
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(22)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [option(Brightness.dark, 'Dark'), option(Brightness.light, 'Light')]),
+    return Stack(
+      children: [
+        Positioned.fill(
+          top: out,
+          bottom: out,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(22)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [option(Brightness.dark, 'Dark'), option(Brightness.light, 'Light')]),
+        ),
+      ],
     );
   }
 }

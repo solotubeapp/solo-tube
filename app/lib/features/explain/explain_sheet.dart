@@ -373,7 +373,8 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                '${quota.freeLimit} free per account (1 sentence + 2 follow-ups each). Premium: unlimited.',
+                                // How many are left, not only the allowance (QA round 4 #18).
+                                '${quota.freeLeft} of ${quota.freeLimit} free left (1 sentence + 2 follow-ups each). Premium: unlimited.',
                                 style: TextStyle(fontSize: 13, height: 1.4, color: p.text2),
                               ),
                             ),

@@ -220,6 +220,9 @@ class _ChipsHeader extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(_ChipsHeader old) => old.child != child || old.color != color;
 }
 
+/// How close to the Free word limit "Saved" starts counting against it.
+const wordsWarnBelow = 10;
+
 class _SummaryCard extends ConsumerWidget {
   const _SummaryCard({required this.due, required this.saved});
   final int due, saved;
@@ -227,6 +230,8 @@ class _SummaryCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pal;
+    ref.watch(entitlementProvider);
+    final nearLimit = !ref.read(savedWordsProvider.notifier).unlimited && saved >= FreeLimits.savedWords - wordsWarnBelow;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18)),
@@ -265,7 +270,24 @@ class _SummaryCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text('Saved', style: TextStyle(fontSize: 13, color: p.muted)),
-                  Text('$saved ${saved == 1 ? 'word' : 'words'}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  // Free, near the 50-word limit: "49 of 50 words", so the wall isn't a
+                  // surprise (QA round 4 #17).
+                  if (nearLimit)
+                    Text.rich(
+                      key: const ValueKey('saved-of-limit'),
+                      TextSpan(
+                        children: [
+                          TextSpan(text: '$saved'),
+                          TextSpan(
+                            text: ' of ${FreeLimits.savedWords} words',
+                            style: TextStyle(fontWeight: FontWeight.w600, color: p.muted),
+                          ),
+                        ],
+                      ),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                    )
+                  else
+                    Text('$saved ${saved == 1 ? 'word' : 'words'}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                 ],
               ),
             ],

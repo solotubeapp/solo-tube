@@ -116,6 +116,12 @@ class FakeRepo with FollowChangeEvents implements SoloRepository {
   @override
   Future<ClipPage> savedClips({String? cursor}) async => const ClipPage([], null);
 
+  /// Clips opened by id (a link or a reloaded /clips?c=).
+  final clipsById = <String, Clip>{};
+
+  @override
+  Future<Clip> clip(String id) async => clipsById[id] ?? (throw const NotFoundException());
+
   @override
   Future<List<Cue>> subtitles(String id, String lang) async => track;
 

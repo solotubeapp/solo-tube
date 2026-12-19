@@ -1003,7 +1003,7 @@ class _ControlsRow extends ConsumerWidget {
           // chip is an icon with a tooltip (QA round 4 #9).
           child: LayoutBuilder(
             builder: (context, c) {
-              final iconOnly = c.maxWidth < _autoPauseMinWidth * MediaQuery.textScalerOf(context).scale(1);
+              final iconOnly = autoPauseIconOnly(c.maxWidth, MediaQuery.textScalerOf(context));
               return Align(
                 alignment: Alignment.centerLeft,
                 child: _Chip(
@@ -1033,6 +1033,12 @@ class _ControlsRow extends ConsumerWidget {
 
 /// The narrowest the "Auto-pause" chip can be with a readable label.
 const _autoPauseMinWidth = 96.0;
+
+/// Whether the Auto-pause chip shows only its icon (with a tooltip): when [room]
+/// can't fit a readable label at the learner's text size, e.g. an iPhone SE or
+/// 130% text (QA round 4 #9), rather than a label cut to "⏸ –".
+@visibleForTesting
+bool autoPauseIconOnly(double room, TextScaler scaler) => room < scaler.scale(_autoPauseMinWidth);
 
 class _Chip extends StatelessWidget {
   const _Chip({

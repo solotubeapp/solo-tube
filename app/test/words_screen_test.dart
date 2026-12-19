@@ -196,6 +196,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Free near the word limit: "49 of 50 words"; Premium: the plain count (QA round 4 #17)', (tester) async {
+    final many = [for (var i = 0; i < 49; i++) word('w$i', card: reviewCard(now, inDays: 2))];
+    await pumpApp(tester, now: now, words: many);
+    expect(find.text('49 of 50 words', findRichText: true), findsOneWidget);
+    await pumpApp(tester, now: now, words: many.take(39).toList());
+    expect(find.text('39 words'), findsOneWidget, reason: 'far from the limit');
+    await pumpApp(
+      tester,
+      now: now,
+      words: many,
+      prefs: {
+        'settings': jsonEncode({'dev_premium': true}),
+      },
+    );
+    expect(find.text('49 words'), findsOneWidget);
+    expect(find.byKey(const ValueKey('saved-of-limit')), findsNothing);
+  });
+
   testWidgets('full Free list: the limit sheet offers Premium and clears mastered words', (tester) async {
     final full = [
       for (var i = 0; i < 49; i++) word('w$i', card: reviewCard(now, inDays: 2)),

@@ -97,6 +97,27 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('the last answer can be undone from the summary (QA round 4 #14)', (tester) async {
+    final h = await pumpApp(tester, location: '/flashcards', now: now, words: [due3().first]);
+    await swipe(tester, -300); // commute: study again (comes back)
+    await swipe(tester, 300); // got it the second time
+    expect(find.text('Session complete'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('summary-undo')));
+    await tester.pumpAndSettle();
+    expect(find.text('Session complete'), findsNothing);
+    expect(find.text('commute'), findsOneWidget, reason: 'the last card is back');
+    expect(counter(tester, 'Got it'), '0');
+    expect(h.words.single.flashcard.state, CardState.relearning, reason: 'its review is taken back too');
+  });
+
+  testWidgets('the answer pills sit inside the screen (QA round 4 #14)', (tester) async {
+    await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+    final again = tester.getRect(find.byKey(const ValueKey('count-Study again')));
+    final got = tester.getRect(find.byKey(const ValueKey('count-Got it')));
+    expect(again.left, greaterThanOrEqualTo(16));
+    expect(got.right, lessThanOrEqualTo(390 - 16));
+  });
+
   testWidgets('speaker reads the word', (tester) async {
     final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
     await tester.tap(find.byTooltip('Play pronunciation'));

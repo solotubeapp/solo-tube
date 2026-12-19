@@ -164,7 +164,7 @@ void main() {
       expect(find.textContaining('I commute by train.', findRichText: true), findsOneWidget);
       expect(find.textContaining('Mẹo:', findRichText: true), findsOneWidget);
       expect(find.text('Give me 2 more examples'), findsOneWidget);
-      expect(find.textContaining('5 free per account'), findsOneWidget);
+      expect(find.textContaining('4 of 5 free left'), findsOneWidget, reason: 'QA round 4 #18: how many are left');
       // 4 of 5 left: more than 20%, so no counter.
       expect(find.text('Last free use'), findsNothing);
       // The example sentence is gold, the term bold.
@@ -353,6 +353,12 @@ void main() {
       );
       // Already explained sentences still open.
       expect((await repo.explain(videoId: 'vid00000001', cue: 3, lang: 'vi', idempotencyKey: 'k7')).answer.meaning, 'Ý 3');
+      // A sentence with no preview answer, all uses spent: the limit, not "works in
+      // the full app" (QA round 4 #18).
+      await expectLater(
+        repo.explain(videoId: 'vid00000001', cue: 99, lang: 'vi', idempotencyKey: 'k8'),
+        throwsA(isA<ExplainException>().having((e) => e.failure, 'failure', ExplainFailure.limit)),
+      );
       // The file is fetched once.
       expect(adapter.requested.where((p) => p.startsWith('data/explain')).length, 1);
       await expectLater(

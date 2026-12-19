@@ -12,6 +12,7 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/premium.dart';
 
 import 'support/fake_audio.dart';
+import 'support/touch_area.dart';
 
 class _Repo implements SoloRepository {
   _Repo(this.entry);
@@ -124,6 +125,22 @@ void main() {
     await t.pumpWidget(const SizedBox());
     expect(clips.log, contains('stop'), reason: 'closing the sheet stops the word');
   });
+
+  testWidgets('US / UK / Slow: 36 px to look at, a full touch area, same spacing (QA round 4 #21)', (t) async {
+    await pumpSheet(t, _commute);
+    final meaning = t.getRect(find.text('TIẾNG VIỆT')).top;
+    for (final label in ['US', 'UK', 'Slow']) {
+      final drawn = find.ancestor(of: find.text(label), matching: find.byType(Container)).first;
+      expect(t.getSize(drawn).height, 36);
+      expectTouchArea(t, drawn, find.bySemanticsLabel('Play $label pronunciation'), reason: label);
+      // 14 px down to the meaning card, then its 14 px padding, as before.
+      expect(meaning - t.getRect(drawn).bottom, 28, reason: label);
+    }
+    clips.log.clear();
+    await t.tapAt(t.getRect(find.ancestor(of: find.text('UK'), matching: find.byType(Container)).first).bottomCenter + Offset(0, minTouch / 2 - 20));
+    await t.pumpAndSettle();
+    expect(clips.log.where((l) => l.startsWith('play ')), ['play $_audio/uk.mp3'], reason: 'a touch just under the chip plays it');
+  }, variant: phones);
 
   testWidgets('word without recordings falls back to the device voice', (t) async {
     await pumpSheet(t, DictEntry.fromJson({'lemma': 'commute', 'ipa_us': '/kəˈmjuːt/', 'pos': 'verb', 'meaning': 'đi lại'}));

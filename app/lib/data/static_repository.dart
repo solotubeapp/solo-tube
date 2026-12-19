@@ -341,11 +341,17 @@ class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, _St
         break;
       }
     }
-    if (hit == null) throw const ExplainException(ExplainFailure.fullAppOnly);
+    final used = [..._local.explainUsed];
+    if (hit == null) {
+      // A sentence without a preview answer can't have been explained before: with
+      // no Free uses left that is the limit (and its Premium offer), not "works in
+      // the full app", which the full app wouldn't do either (QA round 4 #18).
+      if (!_devPremium && used.length >= FreeLimits.aiExplainLifetime) throw const ExplainException(ExplainFailure.limit);
+      throw const ExplainException(ExplainFailure.fullAppOnly);
+    }
     // One Free use = one sentence (video, line, language), whatever word was tapped,
     // as on the server. (Vietnamese keeps the key used before languages were added.)
     final key = lang == 'vi' ? '$videoId:${hit.cue}' : '$videoId:${hit.cue}:$lang';
-    final used = [..._local.explainUsed];
     if (!_devPremium && !used.contains(key)) {
       if (used.length >= FreeLimits.aiExplainLifetime) throw const ExplainException(ExplainFailure.limit);
       used.add(key);

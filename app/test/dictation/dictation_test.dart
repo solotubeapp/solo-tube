@@ -195,6 +195,30 @@ void main() {
 
     String sentenceShown(WidgetTester tester) => tester.widget<Text>(find.textContaining('From “')).data!;
 
+    testWidgets('a spelling slip is not green like a miss; a key says which is which (QA round 4 #19)', (tester) async {
+      await pumpScreen(tester, videoId: 'vid00000001', cues: [videoCues()[1]]);
+      await answer(tester, 'trains here leeve on time to second');
+      expect(find.textContaining('7 of 8 words right.'), findsOneWidget);
+      TextSpan span(String key, String text) {
+        TextSpan? hit;
+        tester.widget<RichText>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(RichText))).text.visitChildren((s) {
+          if (s is TextSpan && s.text == text) hit = s;
+          return hit == null;
+        });
+        return hit!;
+      }
+
+      final slip = span('dictation-sentence', 'leave');
+      expect(slip.style?.decorationStyle, TextDecorationStyle.wavy);
+      expect(slip.style?.color, isNull, reason: 'counted right: not green');
+      expect(span('dictation-wrote', 'leeve').style?.decorationStyle, TextDecorationStyle.wavy);
+      final missed = span('dictation-sentence', 'the');
+      expect(missed.style?.fontWeight, FontWeight.w700);
+      expect(missed.style?.decorationStyle, TextDecorationStyle.dotted);
+      expect(find.textContaining('small spelling slip, counted right', findRichText: true), findsOneWidget);
+      expect(find.textContaining('missed or wrong', findRichText: true), findsOneWidget);
+    });
+
     testWidgets('listen, type, check, see the marks, save the missed word, next', (tester) async {
       await pumpScreen(tester, videoId: 'vid00000001', cues: [videoCues()[1]]);
       expect(find.text('Listen to the sentence and type what you hear.'), findsOneWidget);

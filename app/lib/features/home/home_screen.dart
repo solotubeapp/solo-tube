@@ -9,6 +9,7 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
+import '../../widgets/tap_target.dart';
 import 'feed_controller.dart';
 // Search + new-video notifications (wave 2)
 import '../notifications/notifications_screen.dart';
@@ -79,7 +80,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: ListView(
                     key: _chipsKey,
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    // The pills are 32 px to look at; each answers taps over the strip's
+                    // full height (QA round 4 #21). 1 px on top balances the bottom border.
+                    padding: const EdgeInsets.fromLTRB(16, 1, 16, 0),
                     children: [
                       for (final t in FeedTab.values) ...[
                         _TabPill(label: t.label, selected: t == _tab, onTap: () => setState(() => _tab = t)),
@@ -123,18 +126,26 @@ class _TabPill extends StatelessWidget {
     final p = context.pal;
     return ChoiceSemantics(
       selected: selected,
-      child: Material(
-        color: selected ? p.text : p.surface,
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.bg : p.text),
+      child: TapTarget(
+        onTap: onTap,
+        width: false,
+        child: SizedBox(
+          height: 32,
+          child: Material(
+            color: selected ? p.text : p.surface,
+            borderRadius: BorderRadius.circular(999),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.bg : p.text),
+                  ),
+                ),
               ),
             ),
           ),

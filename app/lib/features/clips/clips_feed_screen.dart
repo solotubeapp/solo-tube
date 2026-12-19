@@ -29,8 +29,15 @@ const _clipsBg = Color(0xFF181818);
 
 /// The Clips tab: For You | Following, one 16:9 clip per page, swipe up for the next.
 /// Always dark, like the player.
+///
+/// The address names the clip on screen (`/clips?c=<id>`), so a reload or a copied
+/// address opens that clip, as `/clip/<id>` does (QA round 4 #22: a shared clip's
+/// address became the generic /clips).
 class ClipsFeedScreen extends ConsumerStatefulWidget {
-  const ClipsFeedScreen({super.key});
+  const ClipsFeedScreen({super.key, this.linkedClip});
+
+  /// The clip named in the address (?c=), put on screen when it isn't already.
+  final String? linkedClip;
 
   @override
   ConsumerState<ClipsFeedScreen> createState() => _ClipsFeedScreenState();
@@ -46,6 +53,45 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
     ref.listenManual(clipsFeedProvider(ClipTab.forYou).select((s) => s.focusSeq), (_, _) {
       if (mounted && _tab != ClipTab.forYou) setState(() => _tab = ClipTab.forYou);
     });
+    _openLinked();
+  }
+
+  @override
+  void didUpdateWidget(ClipsFeedScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.linkedClip != old.linkedClip) _openLinked();
+  }
+
+  /// The id of the clip on screen in [tab], if any.
+  String? _shownIn(ClipTab tab) {
+    final s = ref.read(clipsFeedProvider(tab));
+    return s.index < s.items.length ? s.items[s.index].id : null;
+  }
+
+  /// A reload or an opened address with ?c=: puts that clip on screen (For You),
+  /// unless it is there already. A clip that is gone just leaves the feed.
+  Future<void> _openLinked() async {
+    final id = widget.linkedClip;
+    if (id == null || id.isEmpty || _shownIn(_tab) == id) return;
+    try {
+      final clip = await ref.read(repositoryProvider).clip(id);
+      if (!mounted || _shownIn(_tab) == id) return;
+      ref.read(clipsFeedProvider(ClipTab.forYou).notifier).focus(clip);
+    } catch (_) {}
+  }
+
+  /// Keeps ?c= on the clip on screen while Clips is the page shown. Replaces the
+  /// address without a history entry: each swipe is not a page for Back.
+  void _showInAddress(String? id) {
+    if (id == null || id == widget.linkedClip) return;
+    // After the frame: the feed can change while a frame is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || id != _shownIn(_tab)) return;
+      final router = GoRouter.maybeOf(context);
+      final at = router?.routerDelegate.currentConfiguration.uri;
+      if (router == null || at?.path != '/clips' || at?.queryParameters['c'] == id) return;
+      Router.neglect(context, () => router.go(Uri(path: '/clips', queryParameters: {'c': id}).toString()));
+    });
   }
 
   void _select(ClipTab t) {
@@ -56,6 +102,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(clipsFeedProvider(_tab).select((s) => s.index < s.items.length ? s.items[s.index].id : null), (_, id) => _showInAddress(id));
     return Theme(
       data: buildTheme(Brightness.dark),
       child: AnnotatedRegion<SystemUiOverlayStyle>(

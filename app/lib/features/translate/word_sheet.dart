@@ -14,6 +14,7 @@ import '../../models/models.dart';
 import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tap_target.dart';
 import '../auth/guest_prompt.dart';
 import '../explain/explain_button.dart';
 import '../player/subtitle_band.dart' show tokenize;
@@ -209,12 +210,14 @@ class _WordSheetState extends ConsumerState<WordSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(e),
-        if (translationsLeft(ref.watch(translationQuotaProvider)) case final left? when left > 0 && left <= translationsWarnBelow) ...[
+        if (translationsLeft(ref.watch(translationQuotaProvider)) case final left? when left >= 0 && left <= translationsWarnBelow) ...[
           const SizedBox(height: 8),
           _TranslationsLeft(left: left),
         ],
         if (e.tip.isNotEmpty) ...[const SizedBox(height: 8), PronunciationTip(e.tip)],
-        const SizedBox(height: 12),
+        // The voice chips are 36 px to look at and [minTapTarget] tall to touch: the
+        // gaps around them give up what the touch area adds (QA round 4 #21).
+        SizedBox(height: 12 - voiceChipOverhang(context)),
         Row(
           children: [
             for (final v in Voice.values) ...[
@@ -234,7 +237,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
             ],
           ],
         ),
-        const SizedBox(height: 14),
+        SizedBox(height: 14 - voiceChipOverhang(context)),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           decoration: BoxDecoration(color: context.pal.surface, borderRadius: BorderRadius.circular(16)),
@@ -435,6 +438,9 @@ class _WordSheetState extends ConsumerState<WordSheet> {
   }
 }
 
+/// How far a voice chip's touch area reaches past its 36 px look, above and below.
+double voiceChipOverhang(BuildContext context) => (minTapTarget(context) - 36) / 2;
+
 class _VoiceChip extends StatelessWidget {
   const _VoiceChip({required this.label, required this.selected, required this.onTap});
   final String label;
@@ -442,9 +448,10 @@ class _VoiceChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
+  Widget build(BuildContext context) => TapTarget(
     label: 'Play $label pronunciation',
+    width: false,
+    onTap: onTap,
     child: Material(
       color: selected ? context.pal.raised2 : context.pal.surface,
       clipBehavior: Clip.antiAlias,
@@ -553,7 +560,8 @@ TextRange? tappedWordRange(String sentence, String word, int? wordIndex) {
   return null;
 }
 
-/// "3 free translations left today" (review #26); opens Premium.
+/// "3 free translations left today" (review #26); opens Premium. After the last
+/// one it says so, so the next tap's limit sheet isn't a surprise (QA round 4 #17).
 class _TranslationsLeft extends StatelessWidget {
   const _TranslationsLeft({required this.left});
   final int left;
@@ -580,7 +588,7 @@ class _TranslationsLeft extends StatelessWidget {
                   Icon(Icons.translate_rounded, size: 14, color: p.text2),
                   const SizedBox(width: 6),
                   Text(
-                    '$left free translation${left == 1 ? '' : 's'} left today',
+                    left == 0 ? 'That was your last free translation today' : '$left free translation${left == 1 ? '' : 's'} left today',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text2),
                   ),
                 ],

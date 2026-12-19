@@ -148,7 +148,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           StatefulShellBranch(
             observers: [PagelessRouteBackTrap()],
-            routes: [GoRoute(path: '/clips', builder: (_, _) => const ClipsFeedScreen())], // Clips (wave 2)
+            routes: [GoRoute(path: '/clips', builder: (_, s) => ClipsFeedScreen(linkedClip: s.uri.queryParameters['c']))], // Clips (wave 2)
           ),
           StatefulShellBranch(
             observers: [PagelessRouteBackTrap()],

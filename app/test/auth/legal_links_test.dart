@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,7 +45,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('By continuing you agree to our Terms and Privacy Policy.', findRichText: true), findsOneWidget);
+      expect(find.textContaining('By continuing you agree to our', findRichText: true), findsOneWidget);
+      // Each name is its own link for screen readers (QA round 4 #13).
+      for (final name in ['Terms', 'Privacy Policy']) {
+        final node = tester.getSemantics(find.bySemanticsLabel(name)).getSemanticsData();
+        expect(node.flagsCollection.isLink, isTrue, reason: name);
+        expect(node.hasAction(SemanticsAction.tap), isTrue, reason: name);
+      }
+      tester.semantics.tap(find.semantics.byLabel('Privacy Policy'));
+      await tester.pump();
+      expect(opened, [Uri.parse('https://solotube-preview.web.app/privacy')]);
+      opened.clear();
       await tester.tapOnText(find.textRange.ofSubstring('Terms'));
       await tester.pump();
       expect(opened, [Uri.parse('https://solotube-preview.web.app/terms')]);

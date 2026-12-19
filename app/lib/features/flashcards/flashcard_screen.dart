@@ -156,7 +156,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                   ),
                 )
               else if (finished)
-                Expanded(child: _Summary(session: _session))
+                Expanded(child: _Summary(session: _session, onUndo: _session.canUndo ? _undo : null))
               else ...[
                 const SizedBox(height: 16),
                 Expanded(
@@ -609,7 +609,7 @@ class _EdgeCounters extends StatelessWidget {
         child: InkWell(
           key: ValueKey('answer-$label'),
           onTap: onTap,
-          borderRadius: BorderRadius.horizontal(right: left ? const Radius.circular(22) : Radius.zero, left: left ? Radius.zero : const Radius.circular(22)),
+          borderRadius: BorderRadius.circular(22),
           child: ExcludeSemantics(
             child: SizedBox(
               height: 44,
@@ -625,26 +625,31 @@ class _EdgeCounters extends StatelessWidget {
       );
     }
 
-    return Row(
-      children: [
-        answer(
-          label: 'Study again',
-          n: again,
-          icon: Icons.replay_rounded,
-          onTap: onAgain,
-          left: true,
-          counter: count(again, StColors.muted, StColors.bg, const BorderRadius.horizontal(right: Radius.circular(16)), 'Study again'),
-        ),
-        const Spacer(),
-        answer(
-          label: 'Got it',
-          n: gotIt,
-          icon: Icons.check_rounded,
-          onTap: onGotIt,
-          left: false,
-          counter: count(gotIt, StColors.green, StColors.greenInk, const BorderRadius.horizontal(left: Radius.circular(16)), 'Got it'),
-        ),
-      ],
+    // Inset from the screen edges as whole pills (QA round 4 #14: half-pills cut by
+    // the edges read as content running off the screen).
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          answer(
+            label: 'Study again',
+            n: again,
+            icon: Icons.replay_rounded,
+            onTap: onAgain,
+            left: true,
+            counter: count(again, StColors.muted, StColors.bg, BorderRadius.circular(16), 'Study again'),
+          ),
+          const Spacer(),
+          answer(
+            label: 'Got it',
+            n: gotIt,
+            icon: Icons.check_rounded,
+            onTap: onGotIt,
+            left: false,
+            counter: count(gotIt, StColors.green, StColors.greenInk, BorderRadius.circular(16), 'Got it'),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -734,8 +739,12 @@ class _RoundButton extends StatelessWidget {
 // ---------------------------------------------------------------- summary
 
 class _Summary extends ConsumerWidget {
-  const _Summary({required this.session});
+  const _Summary({required this.session, this.onUndo});
   final FlashcardSession session;
+
+  /// Takes back the last answer (QA round 4 #14: a wrong grade on the last card
+  /// could not be undone).
+  final VoidCallback? onUndo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -789,6 +798,18 @@ class _Summary extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           Row(children: [tile('Got it', session.gotIt, p.accent), const SizedBox(width: 10), tile('Study again', session.studyAgain, p.text)]),
+          if (onUndo != null) ...[
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton.icon(
+                key: const ValueKey('summary-undo'),
+                onPressed: onUndo,
+                icon: const Icon(Icons.undo_rounded, size: 18),
+                label: const Text('Undo last answer'),
+                style: TextButton.styleFrom(foregroundColor: p.text2, minimumSize: const Size(48, 48)),
+              ),
+            ),
+          ],
           const Spacer(),
           if (dueLeft > 0) ...[
             SecondaryButton(label: 'Review $dueLeft more', onPressed: () => pushReplacementInHistory(context, '/flashcards')),
