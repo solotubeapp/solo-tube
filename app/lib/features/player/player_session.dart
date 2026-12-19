@@ -647,6 +647,11 @@ class PlayerSession extends ChangeNotifier {
     _wasPlaying = false;
     await _seek((position - 1).clamp(0, double.infinity).toDouble());
     await controller.playVideo();
+    // A play issued right after a seek is sometimes dropped by the web player
+    // (seen in Chrome: the video stayed paused after the word sheet closed).
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (_disposed || playing || playerState == PlayerState.buffering) return;
+    await controller.playVideo();
   }
 
   Future<void> saveProgress() async {
