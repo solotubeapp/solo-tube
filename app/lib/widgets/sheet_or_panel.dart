@@ -19,9 +19,6 @@ class SheetForm extends InheritedWidget {
 
   static SheetForm? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SheetForm>();
 
-  /// Whether [context] is in a side panel.
-  static bool isPanel(BuildContext context) => maybeOf(context)?.panel ?? false;
-
   @override
   bool updateShouldNotify(SheetForm old) => old.panel != panel || old.side != side;
 }

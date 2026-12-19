@@ -247,7 +247,7 @@ class FsrsScheduler {
 
   int _nextInterval(double stability) {
     final ivl = stability / _factor * (math.pow(desiredRetention, 1 / _decay) - 1);
-    return _roundHalfEven(ivl).clamp(1, maximumInterval);
+    return roundHalfEven(ivl).clamp(1, maximumInterval);
   }
 
   double _shortTermStability(double s, Rating r) {
@@ -288,19 +288,19 @@ class FsrsScheduler {
     for (final (start, end, factor) in _fuzzRanges) {
       delta += factor * math.max(math.min(days.toDouble(), end) - start, 0.0);
     }
-    var minIvl = math.max(2, _roundHalfEven(days - delta));
-    final maxIvl = math.min(_roundHalfEven(days + delta), maximumInterval);
+    var minIvl = math.max(2, roundHalfEven(days - delta));
+    final maxIvl = math.min(roundHalfEven(days + delta), maximumInterval);
     minIvl = math.min(minIvl, maxIvl);
     final fuzzed = math.min((rnd * (maxIvl - minIvl + 1) + minIvl).floor(), maximumInterval);
     return Duration(days: fuzzed);
   }
+}
 
-  /// Python's round(): halves go to the even neighbour.
-  static int _roundHalfEven(double x) {
-    final f = x.floorToDouble();
-    final diff = x - f;
-    if (diff > 0.5) return f.toInt() + 1;
-    if (diff < 0.5) return f.toInt();
-    return f.toInt().isEven ? f.toInt() : f.toInt() + 1;
-  }
+/// Python's round() (py-fsrs rounds intervals with it): halves go to the even neighbour.
+int roundHalfEven(double x) {
+  final f = x.floorToDouble();
+  final diff = x - f;
+  if (diff > 0.5) return f.toInt() + 1;
+  if (diff < 0.5) return f.toInt();
+  return f.toInt().isEven ? f.toInt() : f.toInt() + 1;
 }

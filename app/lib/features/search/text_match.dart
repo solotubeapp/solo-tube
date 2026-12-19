@@ -47,7 +47,6 @@ List<String> searchWords(String s, {int max = 1 << 30}) {
 /// A document's words, for repeated matching.
 class WordSet {
   WordSet(String text) : _words = searchWords(text).toSet();
-  WordSet.of(Iterable<String> words) : _words = words.toSet();
   final Set<String> _words;
 
   bool get isEmpty => _words.isEmpty;

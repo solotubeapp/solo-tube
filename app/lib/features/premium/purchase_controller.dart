@@ -155,8 +155,6 @@ class PurchaseController extends Notifier<PurchaseState> {
     }
   }
 
-  void clearMessage() => state = state.copyWith(clearMessage: true);
-
   /// Sends the server the paid purchases the store still holds unfinished (Google Play:
   /// bought while the server could not be reached; Play refunds them after 3 days if
   /// they are never acknowledged). Quiet: it runs at launch and on resume, so it shows
