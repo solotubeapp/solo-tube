@@ -649,13 +649,22 @@ bool playerImmersive(BuildContext context, bool pseudoFullscreen) => pseudoFulls
 /// wide window (an iPad in landscape, a computer).
 const maxVideoShare = 0.45;
 
+/// The room the page keeps under the video outside fullscreen: the subtitle band,
+/// the progress bar, the title row and the learning controls, and a word sheet
+/// opened under the subtitle band (QA round 5/6 iPad).
+const belowVideoRoom = 360.0;
+
 /// The height of the video box for a page of [width] x [height]: 16:9 at the full
-/// width, up to [maxVideoShare] of the height (the video is then letterboxed).
+/// width, as long as [belowVideoRoom] is left under it, and never capped below
+/// [share] of the height. A capped video is narrower than the page, with black
+/// bars at its sides, so the cap only applies when the page is really short (a
+/// wide window, Quoc 2026-12-19: bars on a laptop read as the video being covered).
 /// [immersive]: the whole height.
 @visibleForTesting
 double videoHeightFor(double width, double height, {required bool immersive, double share = maxVideoShare}) {
   if (immersive) return math.min(width * 9 / 16, height);
-  return math.min(width * 9 / 16, height * share);
+  final cap = share < maxVideoShare ? height * share : math.max(height * share, height - belowVideoRoom);
+  return math.min(width * 9 / 16, cap);
 }
 
 /// The video's share of a wide window's height while the transcript is open.
