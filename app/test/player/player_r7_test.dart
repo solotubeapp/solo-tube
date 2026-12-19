@@ -143,6 +143,51 @@ void main() {
       await closePlayer(t);
     });
 
+    // QA round 7 iPad L5: with a screen reader on, the web gives every empty leaf
+    // node an element that takes pointer events. The Slider's value-indicator
+    // overlay (always shown, page-size) was one, over YouTube's frame: Skip could
+    // not be tapped.
+    testWidgets('no page-size empty node over the picture during an ad (a screen reader can reach Skip)', (t) async {
+      final semantics = t.ensureSemantics();
+      final h = await pumpPlayer(t);
+      await h.state(1);
+      List<String> blockers() {
+        final out = <String>[];
+        final video = t.getRect(find.byType(YoutubePlayer));
+        void walk(SemanticsNode n, Matrix4 m) {
+          final tr = n.transform == null ? m : (m.clone()..multiply(n.transform!));
+          final r = MatrixUtils.transformRect(tr, n.rect);
+          final d = n.getSemanticsData();
+          final empty = d.label.isEmpty && d.value.isEmpty && d.actions == 0 && !d.flagsCollection.isButton;
+          // Page-size, over the picture (the native player's own portal node, the
+          // size of the video, is not on the web).
+          if (n.childrenCount == 0 && empty && r.contains(video.center) && r.height > video.height * 2 && !n.isInvisible) out.add('$r');
+          n.visitChildren((c) {
+            walk(c, tr);
+            return true;
+          });
+        }
+
+        void owners(PipelineOwner o) {
+          final root = o.semanticsOwner?.rootSemanticsNode;
+          if (root != null) walk(root, Matrix4.identity());
+          o.visitChildren(owners);
+        }
+
+        owners(t.binding.rootPipelineOwner);
+        return out;
+      }
+
+      expect(blockers(), isNotEmpty, reason: 'the Slider\'s overlay node, while the video plays (Flutter takes those taps)');
+      await startAd(t, h);
+      expect(find.text('Ad. Your video continues after it.'), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+      expect(find.byKey(const ValueKey('progress-ad')), findsOneWidget, reason: 'the bar still shows where the video is');
+      expect(blockers(), isEmpty);
+      semantics.dispose();
+      await closePlayer(t);
+    });
+
     testWidgets('upright: the band says it, the label stays short', (t) async {
       final h = await pumpPlayer(t);
       await h.state(1);

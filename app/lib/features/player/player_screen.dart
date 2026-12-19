@@ -1454,6 +1454,24 @@ class _ProgressBarState extends State<_ProgressBar> {
     final s = widget.session;
     final dur = s.duration > 0 ? s.duration : 1.0;
     final v = (_drag ?? pos / dur).clamp(0.0, 1.0);
+    final inactive = widget.dark ? Colors.white.withValues(alpha: 0.3) : context.pal.track;
+    if (s.adShowing) {
+      // No Slider during an ad: its value indicator lives in a page-size overlay
+      // whose empty screen-reader node, on the web, sits over YouTube's frame and
+      // takes the taps meant for its Skip button (QA round 7 iPad L5).
+      return SizedBox(
+        key: const ValueKey('progress-ad'),
+        height: widget.dark ? 32 : 24,
+        child: ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Center(
+              child: LinearProgressIndicator(value: v, minHeight: 3, color: StColors.green, backgroundColor: inactive, borderRadius: BorderRadius.zero),
+            ),
+          ),
+        ),
+      );
+    }
     // Taller than it looks: the whole box takes drags (a thin bar is hard to hit).
     return SizedBox(
       height: widget.dark ? 32 : 24,
@@ -1461,7 +1479,7 @@ class _ProgressBarState extends State<_ProgressBar> {
         data: SliderThemeData(
           trackHeight: 3,
           activeTrackColor: StColors.green,
-          inactiveTrackColor: widget.dark ? Colors.white.withValues(alpha: 0.3) : context.pal.track,
+          inactiveTrackColor: inactive,
           thumbColor: StColors.green,
           overlayShape: SliderComponentShape.noOverlay,
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
