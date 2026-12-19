@@ -294,7 +294,9 @@ function Shelf({ title, to, empty, count, children }: { title: string; to: strin
     <section className={x.section}>
       <div className={x.shelfHead}>
         <h2 className="h2">
-          <Link href={href(to)}>{title}</Link>
+          <Link href={href(to)} className="hit">
+            {title}
+          </Link>
         </h2>
         {count > 0 && (
           <Link href={href(to)} className="btn ghost sm">

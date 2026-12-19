@@ -1,10 +1,11 @@
 'use client';
 
+import { Rich } from '@/components/ui/Rich';
 import { Icon, Logo } from '@solotube/ui';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { useHref, useT } from '@/i18n';
+import { posLabel, useHref, useT } from '@/i18n';
 import type { Clip } from '@/lib/catalog/clips';
 import { formatDuration } from '@/lib/catalog/format';
 import { TOPICS } from '@/lib/catalog/topics';
@@ -134,7 +135,7 @@ function WordResult({ hit, line }: { hit: WordHit; line: VideoHit['line'] & { vi
           <h2 className={s.wordName} lang="en">
             {e?.lemma ?? hit.lemma}
           </h2>
-          {e?.pos && <span className="cap">{e.pos}</span>}
+          {e?.pos && <span className="cap">{posLabel(t.words.pos, e.pos)}</span>}
           {e?.audio.us && (
             <button type="button" className={`aud ${playing === e.audio.us ? 'audOn' : ''}`} aria-label={t.word.us} onClick={() => play(e.audio.us)}>
               <Icon name="speaker" size={15} />
@@ -189,8 +190,14 @@ function WordResult({ hit, line }: { hit: WordHit; line: VideoHit['line'] & { vi
               <p className="cap">{t.ai.missing}</p>
             ) : (
               <>
-                <p>{ai.meaning}</p>
-                {ai.tip && <p className="vi">{ai.tip}</p>}
+                <p>
+                  <Rich text={ai.meaning} />
+                </p>
+                {ai.tip && (
+                  <p className="vi">
+                    <Rich text={ai.tip} />
+                  </p>
+                )}
                 <p className="cap">{t.ai.left(Math.max(0, FREE.aiExplains - aiUsed), FREE.aiExplains)}</p>
               </>
             )}
@@ -329,6 +336,12 @@ export function SearchView({ library }: { library: Library }) {
   const setLevelFilter = keep(setLevelState, 'level', LEVELS);
   const setLength = keep(setLengthState, 'len', LENGTHS);
   const setSort = keep(setSortState, 'sort', SORTS);
+  const clearFilters = () => {
+    setType('all');
+    setLevelFilter('any');
+    setLength('any');
+    setSort('relevance');
+  };
   const [load, retry] = useSearchIndex();
 
   const index = load.state === 'ready' ? load.index : null;
@@ -473,7 +486,16 @@ export function SearchView({ library }: { library: Library }) {
       <>
         <h1 className="sr">{t.search.pageTitle(q)}</h1>
         {r.match === 'any' && <p className={`cap ${s.note}`}>{t.search.anyMatch}</p>}
-        {parts.length > 0 ? parts : <p className={s.empty}>{t.search.noneOfType}</p>}
+        {parts.length > 0 ? (
+          parts
+        ) : (
+          <div className={s.empty}>
+            <p>{t.search.noneOfType}</p>
+            <button type="button" className="btn tonal" style={{ marginTop: 12 }} onClick={clearFilters}>
+              {t.search.clearFilters}
+            </button>
+          </div>
+        )}
       </>
     );
   }

@@ -368,8 +368,9 @@
   pointer-events: auto;
 }
 @container (max-width: 699px) {
+  /* Clear of the controls (up to 68px tall with touch-size buttons) whenever they show. */
   .caps {
-    bottom: 52px;
+    bottom: 72px;
     padding: 0 12px;
   }
   .idle .caps {
@@ -549,6 +550,19 @@
   gap: 12px;
   margin-top: 12px;
   flex-wrap: wrap;
+}
+/* Small phones: name and stats get the whole row; Follow, Save and Share go under them. */
+@media (max-width: 374px) {
+  .chrow > .chText {
+    flex: 1 1 calc(100% - 48px);
+  }
+  .chrow > .chText + * {
+    margin-left: 48px;
+  }
+}
+/* A side or bottom sheet covers part of the player: the short "Paused" says enough. */
+:global(body:has([data-sheet])) .pausedHint {
+  display: none;
 }
 .chName {
   font-size: 16px;

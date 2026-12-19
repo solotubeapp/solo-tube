@@ -8,7 +8,7 @@ import type { Clip } from '@/lib/catalog/clips';
 import type { Cue, VideoCard } from '@/lib/catalog/types';
 import { loadCues, loadDict } from '@/lib/data/client';
 import type { Library } from '@/lib/data/library';
-import { useMedia } from '@/lib/hooks/use-media';
+import { TOUCH, useMedia } from '@/lib/hooks/use-media';
 import { fitOf } from '@/lib/level';
 import { clock, SPEEDS, stepSpeed } from '@/lib/player/rules';
 import { addWatched, setSettings, toggleIn, toggleWord, type LearnerState, type Settings } from '@/lib/store/learner';
@@ -237,7 +237,7 @@ function ClipPane({
   const settings = useLearner((s) => s.settings);
   const savedWords = useLearner((s) => s.words);
   const clipSaved = useLearner((s) => s.savedClips.includes(clip.id));
-  const touch = useMedia('(hover: none), (pointer: coarse)');
+  const touch = useMedia(TOUCH);
   const cues = useMemo(() => (Array.isArray(allCues) ? clipCues(allCues, clip) : []), [allCues, clip]);
   const [dict, setDict] = useState<Dict | null>(null);
   const [help, setHelp] = useState(false);

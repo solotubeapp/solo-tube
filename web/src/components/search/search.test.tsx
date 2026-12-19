@@ -150,7 +150,9 @@ describe('Search page', () => {
     fireEvent.click(within(bar).getByRole('button', { name: 'Videos' }));
     expect(screen.queryByRole('button', { name: 'Follow' })).not.toBeInTheDocument();
     fireEvent.click(within(bar).getByRole('button', { name: 'Words' }));
-    expect(screen.getByText('Nothing of this kind for your search. Try All.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing matches these filters.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(within(bar).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(bar).getByRole('button', { name: 'Channels' }));
     expect(screen.getAllByRole('button', { name: 'Follow' }).length).toBeGreaterThan(0);
   });

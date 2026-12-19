@@ -43,5 +43,7 @@ vi.mock('next/navigation', async (orig) => ({
 afterEach(() => {
   for (const f of Object.values(router)) f.mockReset();
 });
-// jsdom has no scrolling: a no-op so components can scroll things into view.
-if (typeof window !== 'undefined' && !Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+// jsdom has no scrolling: a stand-in so components can scroll things into view. Like current
+// Chromium it returns a Promise, so an effect that hands it back to React fails here too.
+if (typeof window !== 'undefined' && !Element.prototype.scrollIntoView)
+  Element.prototype.scrollIntoView = (() => Promise.resolve()) as unknown as Element['scrollIntoView'];

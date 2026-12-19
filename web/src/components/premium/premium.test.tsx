@@ -71,6 +71,7 @@ describe('Premium', () => {
     await submit();
     expect(msg()).toHaveTextContent('Please enter a valid email address.');
     expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveFocus();
     fireEvent.change(field(), { target: { value: 'me@mail.com' } });
     expect(field()).not.toHaveAttribute('aria-invalid');
     await submit();

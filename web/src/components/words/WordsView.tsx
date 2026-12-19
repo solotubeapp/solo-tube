@@ -3,12 +3,12 @@
 import { Icon, Logo } from '@solotube/ui';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useHref, useLocale, useT } from '@/i18n';
+import { posLabel, useHref, useLocale, useT } from '@/i18n';
 import { clock } from '@/lib/player/rules';
 import { loadFullDict } from '@/lib/data/client';
 import type { Library } from '@/lib/data/library';
 import { useClock } from '@/lib/hooks/use-clock';
-import { useMedia } from '@/lib/hooks/use-media';
+import { TOUCH, useMedia } from '@/lib/hooks/use-media';
 import { FREE, removeWord, streak, toggleWord, type LearnerState, type SavedWord } from '@/lib/store/learner';
 import { learnerStore, useLearner } from '@/lib/store/store';
 import type { Dict, DictEntry } from '@/lib/words/dict';
@@ -73,7 +73,7 @@ export function WordsView({ library }: { library: Library }) {
   const href = useHref();
   const toast = useToast();
   const phone = useMedia('(max-width: 699px)');
-  const touch = useMedia('(hover: none), (pointer: coarse)');
+  const touch = useMedia(TOUCH);
   const words = useLearner(selectWords);
   const minutes = useLearner((s) => s.minutes);
   const practiced = useLearner((s) => s.practiced);
@@ -362,7 +362,7 @@ export function WordsView({ library }: { library: Library }) {
                   </span>
                   {tag(w)}
                 </div>
-                <div className="cap">{e ? (t.words.pos[e.pos] ?? e.pos) : ''}</div>
+                <div className="cap">{e ? posLabel(t.words.pos, e.pos) : ''}</div>
               </td>
               <td>
                 <div className="row" style={{ gap: 8 }}>

@@ -577,6 +577,20 @@ describe('Watch page (phone and tablet)', () => {
     const sheet = screen.getByRole('dialog', { name: 'Word: tiny' });
     expect(sheet).toHaveClass('wsheet');
     expect(sheet).toHaveTextContent('mẹo tiny');
+    // The sheet has its own history entry: Back closes it and stays on the video.
+    const push = vi.spyOn(window.history, 'pushState');
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    act(() => window.dispatchEvent(new PopStateEvent('popstate')));
+    expect(screen.queryByRole('dialog', { name: 'Word: tiny' })).not.toBeInTheDocument();
+    expect(back).not.toHaveBeenCalled();
+    act(() => window.dispatchEvent(new PopStateEvent('popstate')));
+    fireEvent.click(within(container.querySelector('.caps')!).getByText('tiny'));
+    expect(push).toHaveBeenCalledTimes(1);
+    // Closing it another way takes the entry off again.
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Word: tiny' })).getByRole('button', { name: /Close/ }));
+    expect(back).toHaveBeenCalledTimes(1);
+    push.mockRestore();
+    back.mockRestore();
     m.restore();
   });
 

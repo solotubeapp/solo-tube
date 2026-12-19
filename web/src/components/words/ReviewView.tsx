@@ -3,7 +3,7 @@
 import { Icon } from '@solotube/ui';
 import Link from 'next/link';
 import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
-import { useHref, useT } from '@/i18n';
+import { posLabel, useHref, useT } from '@/i18n';
 import type { Library } from '@/lib/data/library';
 import { useClock } from '@/lib/hooks/use-clock';
 import { clock } from '@/lib/player/rules';
@@ -162,7 +162,7 @@ function Session({ library, dict }: { library: Library; dict: Dict | null }) {
           <div className={r.back}>
             {entry && (
               <>
-                <div className="cap">{t.words.pos[entry.pos] ?? entry.pos}</div>
+                <div className="cap">{posLabel(t.words.pos, entry.pos)}</div>
                 <div className={r.meaning} lang="vi">
                   {entry.meaning}
                 </div>

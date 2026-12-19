@@ -11,6 +11,13 @@ export function switchLocalePath(path: string, to: Locale): string {
   return localePath(to, bare);
 }
 
+/** "determiner, pronoun" in the site's language (each part through `map`, unknown parts as they are). */
+export const posLabel = (map: Record<string, string>, pos: string) =>
+  pos
+    .split(/\s*,\s*/)
+    .map((p) => map[p] ?? p)
+    .join(', ');
+
 const LocaleContext = createContext<Locale>('en');
 
 export function I18nProvider({ locale, children }: { locale: Locale; children: ReactNode }) {

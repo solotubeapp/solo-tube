@@ -134,6 +134,8 @@ function NotifyBox({ formId }: { formId: string }) {
     setBusy(false);
     setResult(r);
     if (r === 'done') setEmail('');
+    // Sent from the button at the top too: bring the box (and its message) into view to fix it.
+    if (r === 'invalid') document.getElementById(fieldId)!.focus();
   };
 
   const message = result && t.premium[result];

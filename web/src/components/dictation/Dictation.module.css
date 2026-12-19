@@ -255,11 +255,20 @@
     background: var(--bg);
     z-index: 5;
   }
+  /* The tab bar hides while typing (see Shell): sit on the keyboard instead. */
+  .page:has(textarea:focus) .actions {
+    bottom: 0;
+  }
+  /* Focusing the answer scrolls it clear of the top bar and of Check / Next below it. */
+  .input {
+    scroll-margin: 72px 0 80px;
+  }
 }
 
 /* Messages and dialogs */
 .result {
-  scroll-margin-top: 72px;
+  /* Under the top bar, with the "Your answer" label above it in view. */
+  scroll-margin-top: 104px;
 }
 .msg {
   margin-top: 24px;

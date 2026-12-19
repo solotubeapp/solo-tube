@@ -90,6 +90,9 @@ export function useWordLookup({
   const card = useRef<HTMLDivElement>(null);
   const lookEl = useRef<HTMLElement | null>(null);
   const lookOpen = useRef(false);
+  // The phone sheet has its own history entry, so the Back button (Android) closes it
+  // instead of leaving the video.
+  const backEntry = useRef(false);
   const usedToday = useLearner((s) => lookupsToday(s, Date.now()));
   const aiUsed = useLearner((s) => s.aiUsed);
   const words = useLearner((s) => s.words);
@@ -97,6 +100,10 @@ export function useWordLookup({
   const close = useCallback(() => {
     if (!lookOpen.current) return;
     lookOpen.current = false;
+    if (backEntry.current) {
+      backEntry.current = false;
+      window.history.back();
+    }
     session?.endLookup();
     lookEl.current?.focus?.({ preventScroll: true });
     setLook(null);
@@ -115,11 +122,26 @@ export function useWordLookup({
       if (!lookOpen.current) {
         lookOpen.current = true;
         session?.beginLookup();
+        if (phone) {
+          window.history.pushState(window.history.state, '');
+          backEntry.current = true;
+        }
       }
       setLook({ hit, word, lemma, limited: result === 'limit' });
     },
-    [cues, dict, session],
+    [cues, dict, session, phone],
   );
+
+  // Back while the sheet is open: its entry is already gone, just close.
+  useEffect(() => {
+    const onPop = () => {
+      if (!backEntry.current) return;
+      backEntry.current = false;
+      close();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [close]);
 
   // Only called while a card is open.
   const save = useCallback(() => {

@@ -64,12 +64,15 @@
 .plans {
   display: flex;
   gap: 16px;
+  /* A fieldset is min-content wide by default: let the plans shrink to the column. */
+  min-width: 0;
   border: 0;
   margin: 0;
   padding: 12px 0 0;
 }
 .plan {
   flex: 1;
+  min-width: 0;
   position: relative;
   border-radius: 16px;
   background: var(--s1);

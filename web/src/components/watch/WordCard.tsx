@@ -1,9 +1,11 @@
 'use client';
 
+import { Rich } from '@/components/ui/Rich';
 import { Icon } from '@solotube/ui';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useHref, useLocale, useT } from '@/i18n';
+import { TOUCH, useMedia } from '@/lib/hooks/use-media';
+import { posLabel, useHref, useLocale, useT } from '@/i18n';
 import type { Cue } from '@/lib/catalog/types';
 import { stamp } from '@/lib/player/rules';
 import { landingPage } from '@/lib/public';
@@ -61,6 +63,7 @@ export function WordCard(p: WordCardProps) {
   const { playing, play } = useAudio();
   const e = p.entry;
   const shown = curly(p.word);
+  const touch = useMedia(TOUCH);
   const notify = landingPage(locale === 'vi' ? '/vi#pricing' : '/#pricing');
 
   const close = (
@@ -68,8 +71,8 @@ export function WordCard(p: WordCardProps) {
       type="button"
       className="ibtn"
       style={{ margin: '-6px -10px 0 0', color: 'var(--t2)' }}
-      aria-label={t.common.closeEsc}
-      title={t.common.closeEsc}
+      aria-label={touch ? t.common.close : t.common.closeEsc}
+      title={touch ? t.common.close : t.common.closeEsc}
       onClick={p.onClose}
     >
       <Icon name="x" size={20} />
@@ -85,7 +88,7 @@ export function WordCard(p: WordCardProps) {
         </div>
         {e && (
           <div className={w.pos}>
-            {e.pos}
+            {posLabel(t.words.pos, e.pos)}
             {kind !== 'same' && (
               <>
                 {' · '}
@@ -163,24 +166,32 @@ export function WordCard(p: WordCardProps) {
             <div className="over" style={{ marginTop: 12 }}>
               {t.ai.meaning}
             </div>
-            <div style={{ marginTop: 4, lineHeight: '21px', fontSize: 14 }}>{x.meaning}</div>
+            <div style={{ marginTop: 4, lineHeight: '21px', fontSize: 14 }}>
+              <Rich text={x.meaning} />
+            </div>
             {x.points.map((pt) => (
               <div key={pt.term} className={w.aiPoint}>
                 <div className={w.aiTerm} lang="en">
                   {pt.term}
                 </div>
-                <div style={{ fontSize: 13, lineHeight: '19px', marginTop: 2 }}>{pt.explain}</div>
+                <div style={{ fontSize: 13, lineHeight: '19px', marginTop: 2 }}>
+                  <Rich text={pt.explain} />
+                </div>
                 {pt.example && (
                   <div className={w.aiEx}>
-                    <div lang="en">{pt.example.en}</div>
-                    <div style={{ color: 'var(--gold)' }}>{pt.example.tr}</div>
+                    <div lang="en">
+                      <Rich text={pt.example.en} />
+                    </div>
+                    <div style={{ color: 'var(--gold)' }}>
+                      <Rich text={pt.example.tr} />
+                    </div>
                   </div>
                 )}
               </div>
             ))}
             {x.tip && (
               <div className={w.tipTx} style={{ marginTop: 12 }}>
-                {x.tip}
+                <Rich text={x.tip} />
               </div>
             )}
             <div className="cap" style={{ marginTop: 10 }}>

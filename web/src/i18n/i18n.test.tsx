@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { TOPICS } from '@/lib/catalog/topics';
 import { en } from './en';
-import { I18nProvider, LANG_KEY, langRedirectScript, localePath, messages, switchLocalePath, useHref, useLocale, useT } from './index';
+import { I18nProvider, LANG_KEY, langRedirectScript, localePath, posLabel, messages, switchLocalePath, useHref, useLocale, useT } from './index';
 import { vi as viMessages } from './vi';
 
 /** Every leaf of a message tree: strings as-is, functions called with sample arguments. */
@@ -101,5 +101,13 @@ describe('search counts', () => {
     expect(en.search.heard(1, 1)).toBe('Heard in 1 video and 1 clip on Solo Tube');
     expect(viMessages.search.heard(2, 0)).toBe('Xuất hiện trong 2 video trên Solo Tube');
     expect(viMessages.search.heard(2, 3)).toBe('Xuất hiện trong 2 video và 3 clip trên Solo Tube');
+  });
+});
+
+describe('parts of speech', () => {
+  it('reads each part in the site language, keeping unknown ones', () => {
+    expect(posLabel(viMessages.words.pos, 'determiner, pronoun,conjunction')).toBe('từ hạn định, đại từ, liên từ');
+    expect(posLabel(viMessages.words.pos, 'pronoun + verb')).toBe('pronoun + verb');
+    expect(posLabel(en.words.pos, 'preposition')).toBe('preposition');
   });
 });

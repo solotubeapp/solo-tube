@@ -198,7 +198,7 @@ test('watch: play, captions over the video, look up a word and save it', async (
   await shot(page, info, 'watch-word-card', false);
   await card.getByRole('button', { name: 'Save word' }).click();
   await expect(page.getByText(/saved to Words/).first()).toBeVisible();
-  await card.getByRole('button', { name: 'Close (Esc)' }).click();
+  await card.getByRole('button', { name: /^Close/ }).click();
   await expect(card).toBeHidden();
 
   // Watched past 3 s, then leave: the word is in Words, the video in History.
@@ -270,6 +270,10 @@ test('dictation: hear a sentence, type it, check it', async ({ page }, info) => 
   await expect(page.getByText('You wrote')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next sentence' })).toBeVisible();
   await shot(page, info, 'dictation-result', false);
+  // On to the next sentence: a fresh answer box, the page still working.
+  await page.getByRole('button', { name: 'Next sentence' }).click();
+  await expect(answer).toBeVisible();
+  await expect(answer).toHaveValue('');
   expect(errors).toEqual([]);
 });
 
@@ -306,8 +310,8 @@ test('settings: theme switch is kept after a reload; language goes to /vi', asyn
   await expect(page).toHaveURL(/\/vi$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
   await page.goto('/vi/settings');
-  await page.getByRole('link', { name: 'English' }).first().click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await page.getByRole('group', { name: 'Ngôn ngữ của trang' }).getByRole('link', { name: 'English' }).click();
+  await expect(page).toHaveURL(/:\d+\/settings$/);
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });

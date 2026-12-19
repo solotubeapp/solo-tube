@@ -9,7 +9,7 @@ import type { Cue, VideoDetail } from '@/lib/catalog/types';
 import { formatDuration } from '@/lib/catalog/format';
 import { TOPICS } from '@/lib/catalog/topics';
 import type { Library } from '@/lib/data/library';
-import { useMedia } from '@/lib/hooks/use-media';
+import { TOUCH, useMedia } from '@/lib/hooks/use-media';
 import { fitOf } from '@/lib/level';
 import { SPEEDS, stepSpeed } from '@/lib/player/rules';
 import { addWatched, isFinished, saveProgress, setSettings, toggleIn, toggleWord, type LearnerState, type Settings } from '@/lib/store/learner';
@@ -158,7 +158,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
   const follows = useLearner(selectFollows);
   const savedVideos = useLearner(selectSavedVideos);
   const phone = useMedia('(max-width: 699px)');
-  const touch = useMedia('(hover: none), (pointer: coarse)');
+  const touch = useMedia(TOUCH);
   const noSubs = cues.length === 0;
 
   const savedSet = useMemo(() => new Set(words.map((x) => x.lemma)), [words]);
@@ -417,7 +417,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
       <Link href={href(`/channel/${video.channel.id}`)} aria-label={video.channel.title}>
         <Avatar name={video.channel.title} src={video.channel.thumbnailUrl} size={phone ? 36 : 40} />
       </Link>
-      <div style={{ minWidth: 0 }} className={phone ? 'grow' : ''}>
+      <div style={{ minWidth: 0 }} className={phone ? `grow ${w.chText}` : ''}>
         <Link href={href(`/channel/${video.channel.id}`)} className={`${w.chName} clamp1`} style={{ display: 'block' }}>
           {video.channel.title}
         </Link>

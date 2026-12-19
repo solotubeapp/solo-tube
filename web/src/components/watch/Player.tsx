@@ -433,7 +433,7 @@ export function Player({
           {lookupOpen && !snap.playing && (
             <span className={w.hint}>
               {t.watch.paused}
-              <span className={w.hideNarrow}>&nbsp;— {t.watch.pausedHint}</span>
+              <span className={`${w.hideNarrow} ${w.pausedHint}`}>&nbsp;— {t.watch.pausedHint}</span>
             </span>
           )}
           <span className="grow" />

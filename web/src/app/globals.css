@@ -239,7 +239,8 @@
   }
   /* A word sheet is open at the bottom: the toast shows at the top instead of over it. */
   body:has([data-sheet]) .toast {
-    top: calc(12px + env(safe-area-inset-top));
+    /* Under the top bar, so Search and Sign in stay usable. */
+    top: calc(64px + env(safe-area-inset-top));
     bottom: auto;
   }
 

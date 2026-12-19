@@ -4,7 +4,7 @@ import { Icon } from '@solotube/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useHref, useLocale, useT } from '@/i18n';
+import { posLabel, useHref, useLocale, useT } from '@/i18n';
 import type { Messages } from '@/i18n/en';
 import { loadCues } from '@/lib/data/client';
 import type { Library } from '@/lib/data/library';
@@ -375,7 +375,7 @@ function Session({ items }: { items: DictationItem[] }) {
               <div className="grow" style={{ minWidth: 0 }}>
                 <div>
                   <b lang="en">{missed.entry.lemma}</b>
-                  {missed.entry.pos && <span className="cap"> {t.words.pos[missed.entry.pos] ?? missed.entry.pos}</span>}
+                  {missed.entry.pos && <span className="cap"> {posLabel(t.words.pos, missed.entry.pos)}</span>}
                 </div>
                 <div className={`vi ${d.clamp}`} lang="vi">
                   {missed.entry.meaning}
@@ -463,7 +463,10 @@ function ResultView({ result, typed }: { result: DictationResult; typed: string 
   const hasMiss = result.tokens.some((tk) => tk.mark === 'wrong' || tk.mark === 'missing');
   const box = useRef<HTMLDivElement>(null);
   // After Check the result comes into view (on small phones it starts below the fold).
-  useEffect(() => box.current!.scrollIntoView({ block: 'start', behavior: 'smooth' }), []);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, which React would take as the cleanup.
+  useEffect(() => {
+    box.current!.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, []);
   return (
     <div ref={box} className={d.result} lang="en" aria-live="polite">
       {/* What they typed stays on screen, a perfect answer too, next to the sentence. */}

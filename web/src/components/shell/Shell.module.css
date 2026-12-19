@@ -343,6 +343,10 @@
   .focus .mNav {
     display: none;
   }
+  /* Typing on a phone: the keyboard takes the bottom of the screen, so the tab bar steps aside. */
+  :global(body:has(textarea:focus, input:is([type='text'], [type='search'], [type='email']):focus)) .mNav {
+    display: none;
+  }
   .focus .main {
     padding-bottom: 0;
   }

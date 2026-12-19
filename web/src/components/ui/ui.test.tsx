@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { Dialog } from './Dialog';
+import { Rich } from './Rich';
 import { ToastProvider, useToast, type ToastMessage } from './Toast';
 
 function Harness({ bare = false, sheet = false, empty = false }: { bare?: boolean; sheet?: boolean; empty?: boolean }) {
@@ -120,5 +121,15 @@ describe('Toast', () => {
     render(<ToastButton msg={{ text: 'Lost' }} />);
     fireEvent.click(screen.getAllByText('show')[1]!);
     expect(screen.queryByText('Lost')).not.toBeInTheDocument();
+  });
+});
+
+describe('Rich', () => {
+  it('shows **bold** and *emphasis* without the asterisks, and leaves the rest as text', () => {
+    const { container } = render(<Rich text="Nghĩa là **sự thật về** và *thực sự có* thứ khác, 2 * 3 <b>x</b>" />);
+    expect(container.textContent).toBe('Nghĩa là sự thật về và thực sự có thứ khác, 2 * 3 <b>x</b>');
+    expect(container.querySelector('b')).toHaveTextContent('sự thật về');
+    expect(container.querySelector('em')).toHaveTextContent('thực sự có');
+    expect(render(<Rich text="plain" />).container.innerHTML).toBe('plain');
   });
 });

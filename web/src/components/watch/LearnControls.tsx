@@ -3,11 +3,9 @@
 import { Icon } from '@solotube/ui';
 import type { ReactNode } from 'react';
 import { useT } from '@/i18n';
-import { useMedia } from '@/lib/hooks/use-media';
+import { TOUCH, useMedia } from '@/lib/hooks/use-media';
 import { speedLabel } from '@/lib/player/rules';
 import w from './Watch.module.css';
-
-const TOUCH = '(hover: none), (pointer: coarse)';
 
 function Btn({
   label,
