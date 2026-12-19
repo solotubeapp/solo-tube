@@ -538,7 +538,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
 
   void _scheduleHide() {
     _hide?.cancel();
-    _hide = Timer(const Duration(seconds: 3), () {
+    _hide = Timer(const Duration(seconds: 4), () {
       if (mounted && s.playing) setState(() => _controls = false);
     });
   }
@@ -623,7 +623,11 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                       duration: const Duration(milliseconds: 200),
                       child: IgnorePointer(
                         ignoring: !showControls,
-                        child: fullscreen ? _fullscreenControls(prefs) : _portraitControls(),
+                        // Any press on the controls keeps them up for another few seconds.
+                        child: Listener(
+                          onPointerDown: (_) => _scheduleHide(),
+                          child: fullscreen ? _fullscreenControls(prefs) : _portraitControls(),
+                        ),
                       ),
                     ),
                     // Natively the screen's back button is under the player (see

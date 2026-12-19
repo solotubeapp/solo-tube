@@ -131,7 +131,7 @@ void main() {
       await body();
     }
 
-    // The app's controls hide 3 s after playback starts; a tap on the video shows them.
+    // The app's controls hide 4 s after playback starts; a tap on the video shows them.
     Future<void> showControls(String button) async {
       for (var i = 0; i < 3; i++) {
         final f = find.bySemanticsLabel(button);

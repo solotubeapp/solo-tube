@@ -202,7 +202,7 @@ async function doubleTapVideo(id, fx) {
   await sleep(80);
   await page.touchscreen.tap(x, y);
 }
-// The app's overlay buttons show after a tap on the video; they hide 3 s after play.
+// The app's overlay buttons show after a tap on the video; they hide 4 s after play.
 async function tapOverlay(id, label) {
   for (let i = 0; i < 4; i++) {
     const n = (await findNodes(label))[0];

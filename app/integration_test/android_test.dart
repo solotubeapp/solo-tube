@@ -157,7 +157,7 @@ void main() {
       await t.tap(f.first, warnIfMissed: false);
     }
 
-    // Shows the app's controls over the video (a tap toggles them; they hide 3 s
+    // Shows the app's controls over the video (a tap toggles them; they hide 4 s
     // after playback starts), so the next button tap lands.
     Future<void> showControls(String button) async {
       final r = playerRect();
