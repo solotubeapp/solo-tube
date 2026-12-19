@@ -8,12 +8,23 @@
 # socket, taps are real touches from AXe, screenshots come from simctl. Every
 # step has a short time limit, and each video runs in its own job, in parallel.
 #
-# Called by web-preview.yml after the build (artifact "site" of the same run).
+# Shared by every build that deploys a web preview (wave 1 live preview, wave 2/3
+# "wave2" channel): call it after the job that uploads the built site, e.g.
+#   gate:
+#     needs: build
+#     uses: ./.github/workflows/sim-gate.yml
+#     with: {site-artifact: site}          # optional; videos: '["id1","id2"]'
+# and make the deploy job need it. The caller needs `actions: read`.
+# Devices: iPhone (portrait), iPad portrait, iPad landscape; every video on every
+# device is its own job, all in parallel.
 # A push to the gate's own branch runs it against the site built by run
 # SITE_RUN_ID, to work on the gate without rebuilding or deploying anything.
 name: sim-gate
 on:
   workflow_call:
+    inputs:
+      site-artifact: {description: "Artifact of the calling run that holds the built site", type: string, default: site}
+      videos: {description: "JSON list of YouTube ids to play", type: string, default: '["m4sSThxGQL4","FbSNfj2S6Pw"]'}
   push:
     branches: ["claude/project-thread-yedtbn"]
     paths: ["deploy/web-preview/e2e/**", ".github/workflows/sim-gate.yml"]
@@ -23,32 +34,25 @@ permissions:
 env:
   SITE_RUN_ID: "50421142530"
 jobs:
-  iphone:
-    name: iPhone Safari ${{ matrix.video }} (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
+  safari:
+    name: ${{ matrix.target }} Safari ${{ matrix.video }}
+    runs-on: macos-15-intel
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15-intel]
-        video: [m4sSThxGQL4, FbSNfj2S6Pw]
+        video: ${{ fromJSON(inputs.videos || '["m4sSThxGQL4"]') }}
+        target: [iphone-portrait]
     steps:
       - uses: actions/checkout@v4
-      - name: Get the built site (this run)
-        if: github.workflow != 'sim-gate'
-        uses: actions/download-artifact@v4
-        with: {name: site, path: deploy/web-preview/public}
-      - name: Get the built site (run ${{ env.SITE_RUN_ID }})
-        if: github.workflow == 'sim-gate'
-        uses: actions/download-artifact@v4
-        with: {name: site, path: deploy/web-preview/public, run-id: "${{ env.SITE_RUN_ID }}", github-token: "${{ github.token }}"}
-      - name: Boot an iPhone simulator
+      - name: Start the simulator
         id: sim
-        timeout-minutes: 10
+        timeout-minutes: 5
+        env: {TARGET: "${{ matrix.target }}"}
         run: |
-          T0=$SECONDS
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, re, sys
+          import json, os, re, sys
+          ipad = os.environ["TARGET"].startswith("ipad")
           d = json.load(sys.stdin)["devices"]
           best = None
           for rt, devs in d.items():
@@ -56,15 +60,28 @@ jobs:
               if not m: continue
               ver = (int(m.group(1)), int(m.group(2)))
               for dev in devs:
-                  if not re.fullmatch(r"iPhone \d+ Pro", dev["name"]): continue
-                  key = (ver, int(re.search(r"\d+", dev["name"]).group()))
-                  if best is None or key > best[0]: best = (key, dev["udid"], dev["name"], rt)
+                  n = dev["name"]
+                  if ipad:
+                      if not n.startswith("iPad"): continue
+                      rank = 2 if n.startswith("iPad Pro 11") else 1 if n.startswith("iPad Air 11") else 0
+                  else:
+                      if not re.fullmatch(r"iPhone \d+ Pro", n): continue
+                      rank = int(re.search(r"\d+", n).group())
+                  key = (ver, rank, n)
+                  if best is None or key > best[0]: best = (key, dev["udid"], n, rt)
           print(best[1]); print("simulator:", best[2], best[3], file=sys.stderr)
           ')
+          # Boots in the background while AXe and the gate install.
           xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b >/dev/null
-          echo "booted in $((SECONDS - T0)) s"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Get the built site (this run)
+        if: github.workflow != 'sim-gate'
+        uses: actions/download-artifact@v4
+        with: {name: "${{ inputs.site-artifact }}", path: deploy/web-preview/public}
+      - name: Get the built site (run ${{ env.SITE_RUN_ID }})
+        if: github.workflow == 'sim-gate'
+        uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public, run-id: "${{ env.SITE_RUN_ID }}", github-token: "${{ github.token }}"}
       - name: Install AXe (simulator touches) and the gate
         timeout-minutes: 8
         working-directory: deploy/web-preview/e2e
@@ -73,17 +90,36 @@ jobs:
           brew install cameroncooke/axe/axe
           axe --version || true
           npm install --no-audit --no-fund --omit=optional
+      - name: Wait for the simulator, set the orientation
+        timeout-minutes: 8
+        env: {UDID: "${{ steps.sim.outputs.udid }}"}
+        run: |
+          xcrun simctl bootstatus "$UDID" -b >/dev/null
+          perl -e 'alarm shift; exec @ARGV' 60 axe displays --udid "$UDID" || true
+          if [ "${{ matrix.target }}" = ipad-landscape ]; then
+            perl -e 'alarm shift; exec @ARGV' 60 axe rotate left --udid "$UDID"
+          fi
       - name: Tap starts the video, no YouTube UI over the player
         timeout-minutes: 15
         working-directory: deploy/web-preview/e2e
-        env: {SIM_UDID: "${{ steps.sim.outputs.udid }}", E2E_DEBUG: "1"}
+        env:
+          SIM_UDID: "${{ steps.sim.outputs.udid }}"
+          E2E_DEVICE: "${{ startsWith(matrix.target, 'ipad') && 'ipad' || 'iphone' }}"
+          E2E_ORIENTATION: "${{ endsWith(matrix.target, 'landscape') && 'landscape' || 'portrait' }}"
+          E2E_DEBUG: "1"
+          E2E_PROBE: "1"
         run: |
           cp e2e-setup.html ../public/e2e-setup.html
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
           # perl alarm = a hard time limit (macOS has no `timeout`)
+          if [ -n "$E2E_PROBE" ]; then
+            xcrun simctl openurl "$SIM_UDID" "http://127.0.0.1:8080/e2e-setup.html#${{ matrix.video }}"
+            perl -e 'alarm shift; exec @ARGV' 300 node probe.mjs http://127.0.0.1:8080 "${{ matrix.video }}" || true
+            exit 1
+          fi
           perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "${{ matrix.video }}"
       - name: Keep gate screenshots
         if: always()
         uses: actions/upload-artifact@v4
-        with: {name: "sim-gate-${{ matrix.video }}-${{ matrix.runner }}", path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
+        with: {name: "sim-gate-${{ matrix.target }}-${{ matrix.video }}", path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}

@@ -31,6 +31,8 @@ import { Inspector, TimeoutError, findSocket } from './rwi.mjs';
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const VIDEO = process.argv[3] || process.env.E2E_VIDEO || 'm4sSThxGQL4';
+const DEVICE = process.env.E2E_DEVICE || 'iphone';        // label only: the workflow boots it
+const ORIENT = process.env.E2E_ORIENTATION || 'portrait'; // the workflow turns the simulator first
 const UDID = process.env.SIM_UDID;
 if (!UDID) { console.log('FAILED: SIM_UDID is not set'); process.exit(1); }
 const OUT = 'out';
@@ -57,11 +59,27 @@ async function simPng() {
     catch (e) { if (i >= 2) throw e; log(`screenshot failed (${e.message}), retrying`); }
   }
 }
+// simctl captures the screen in the device's native (portrait) orientation; in
+// landscape the picture is turned. ROT (degrees clockwise, found by calibrate())
+// turns every capture upright, so capture pixels line up with what the user sees.
+let ROT = 0;
+function rotate(img, deg) {
+  if (!deg) return img;
+  const { width: w, height: h, data } = img;
+  const o = new PNG({ width: h, height: w });
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // clockwise 90: (x,y) -> (h-1-y, x); 270: (x,y) -> (y, w-1-x)
+    const nx = deg === 90 ? h - 1 - y : y, ny = deg === 90 ? x : w - 1 - x;
+    data.copy(o.data, (ny * h + nx) * 4, (y * w + x) * 4, (y * w + x) * 4 + 4);
+  }
+  return o;
+}
+const upright = (png) => rotate(PNG.sync.read(png), ROT);
 // Prints a screenshot into the log (top part of the screen, half size): the
 // Actions artifact host is not reachable from where results are read, logs are.
 function printShot(name, png, bottomPx) {
   try {
-    const a = PNG.sync.read(png);
+    const a = Buffer.isBuffer(png) ? upright(png) : png;
     const h = Math.min(a.height, Math.ceil(bottomPx || a.height));
     const o = new PNG({ width: a.width >> 1, height: h >> 1 });
     for (let y = 0; y < o.height; y++) for (let x = 0; x < o.width; x++) {
@@ -176,25 +194,39 @@ function diffInBox(a, b, box, cal) {
   return n ? { mean: sum / n, changedFrac: changed / n } : { mean: 0, changedFrac: 0 };
 }
 
-// Where the page sits on the simulator screen: a magenta square at page (0,0),
-// 40x40 CSS px, found in a simulator screenshot. dev = screen px per iOS point.
+// Where the page sits on the (upright) simulator screen: a magenta square at
+// page (0,0), 40x40 CSS px, found in a simulator capture. Also finds ROT: the
+// turn that makes the capture upright (portrait captures of a landscape screen).
+// dev = screen px per iOS point (AXe taps take points).
+function findMarker(img) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+    const i = (y * img.width + x) * 4;
+    if (img.data[i] > 200 && img.data[i + 1] < 90 && img.data[i + 2] > 200) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
 async function calibrate() {
   await js(`const d = document.createElement('div'); d.id = 'e2e-marker';
     d.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;background:#ff00ff;z-index:2147483647;pointer-events:none';
     document.documentElement.appendChild(d); return 1;`);
   await sleep(700);
   const png = await simPng();
-  const img = PNG.sync.read(png);
-  const screenW = await js('return screen.width');
+  const page = await js('return { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }');
   await js(`const d = document.getElementById('e2e-marker'); if (d) d.remove(); return 1;`);
-  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
-  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
-    const i = (y * img.width + x) * 4;
-    if (img.data[i] > 200 && img.data[i + 1] < 90 && img.data[i + 2] > 200) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+  const raw = PNG.sync.read(png);
+  const turns = (raw.width > raw.height) === (page.w > page.h) ? [0] : [90, 270];
+  let m = null;
+  for (const deg of turns) {
+    const img = rotate(raw, deg);
+    const f = findMarker(img);
+    // The page's (0,0) is near the top-left of the upright screen.
+    if (f && f.x0 < img.width / 2 && f.y0 < img.height / 2) { ROT = deg; m = f; break; }
   }
-  if (x1 < 0) { printShot('calibration-no-marker', png); throw new Error('calibration marker not found on the simulator screen'); }
-  const cal = { ox: x0, oy: y0, s: (x1 - x0 + 1) / 40, sy: (y1 - y0 + 1) / 40, dev: img.width / screenW };
+  if (!m) { printShot('calibration-no-marker', raw); throw new Error('calibration marker not found on the simulator screen'); }
+  const cal = { ox: m.x0, oy: m.y0, s: (m.x1 - m.x0 + 1) / 40, sy: (m.y1 - m.y0 + 1) / 40, dev: page.dpr, rot: ROT, page };
   if (Math.abs(cal.s - cal.sy) > 0.1) throw new Error(`calibration is not square: ${JSON.stringify(cal)}`);
+  if (Math.abs(cal.s - cal.dev) > 0.15) log(`note: ${cal.s} screen px per CSS px but devicePixelRatio ${cal.dev} (page zoom?)`);
   return cal;
 }
 
@@ -224,7 +256,7 @@ async function main() {
   const b0 = await ytBox();
   if (!b0) throw new Error('no YouTube box');
   const shotBottom = cal.oy + (b0.y + b0.h + 120) * cal.s;
-  log(`page (0,0) is at screen px (${cal.ox},${cal.oy}), ${cal.s} px per CSS px, ${cal.dev} px per point; video box ${JSON.stringify(b0)}`);
+  log(`${DEVICE} ${ORIENT}: page ${cal.page.w}x${cal.page.h} at screen px (${cal.ox},${cal.oy}) of the upright capture (turned ${cal.rot}°), ${cal.s} px per CSS px, ${cal.dev} px per point; video box ${JSON.stringify(b0)}`);
 
   // A real finger tap: AXe sends a touch to the simulator, in iOS points.
   const tap = async (fx, fy) => {
@@ -274,7 +306,7 @@ async function main() {
       await hideIframe(true);
       let bPng;
       try { await sleep(250); bPng = await simPng(); } finally { await soft(hideIframe(false)); }
-      const a = PNG.sync.read(aPng), b = PNG.sync.read(bPng);
+      const a = upright(aPng), b = upright(bPng);
       els.forEach((el, i) => {
         const d = diffInBox(a, b, { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h }, cal);
         if (d.changedFrac > 0.15 && d.mean > 6) leakSet.add(i);
@@ -348,5 +380,5 @@ if (failures.length) {
   for (const f of failures) console.log(' -', f);
   process.exit(1);
 }
-console.log(`\nPASSED: ${VIDEO}: a tap starts the video and no YouTube UI is visible over the player (Mobile Safari, iOS Simulator).`);
+console.log(`\nPASSED: ${VIDEO} on ${DEVICE} ${ORIENT}: a tap starts the video and no YouTube UI is visible over the player (Safari, iOS Simulator).`);
 process.exit(0);
