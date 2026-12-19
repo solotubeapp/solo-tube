@@ -53,11 +53,9 @@ func (s *Store) BuildPartitionIndexes(ctx context.Context, onBuilt func(Partitio
 	}
 	for _, t := range list {
 		// "CREATE INDEX name ON ONLY public.events USING btree (...) WHERE (...)": the
-		// method, columns and predicate are everything after " USING ".
-		i := strings.Index(t.def, " USING ")
-		if i < 0 {
-			return fmt.Errorf("partition index %s: unexpected definition %q", t.parent, t.def)
-		}
+		// method, columns and predicate are everything after " USING " (pg_get_indexdef
+		// always writes it).
+		_, using, _ := strings.Cut(t.def, " USING ")
 		name := partitionIndexName(t.parent, t.partition)
 		var valid *bool
 		err := s.db.QueryRow(ctx, `
@@ -76,7 +74,7 @@ func (s *Store) BuildPartitionIndexes(ctx context.Context, onBuilt func(Partitio
 		if t.unique {
 			create = "CREATE UNIQUE INDEX"
 		}
-		if _, err := s.db.Exec(ctx, create+` CONCURRENTLY IF NOT EXISTS `+idx+` ON `+part+t.def[i:]); err != nil {
+		if _, err := s.db.Exec(ctx, create+` CONCURRENTLY IF NOT EXISTS `+idx+` ON `+part+` USING `+using); err != nil {
 			return fmt.Errorf("index partition %s: %w", t.partition, err)
 		}
 		if _, err := s.db.Exec(ctx, `ALTER INDEX `+pgx.Identifier{t.parent}.Sanitize()+` ATTACH PARTITION `+idx); err != nil {
