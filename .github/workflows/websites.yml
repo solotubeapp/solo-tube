@@ -1,38 +1,26 @@
 # Solo Tube websites (npm workspaces): the landing site (landing/), the web app (web/)
-# and their design system (packages/ui). Every push runs lint, typecheck and the unit
-# tests with the 100 % coverage gate (Quoc, 2026-12-19), then builds the static sites
-# and deploys them to their own Firebase Hosting sites (solotube-landing, solotube-web)
-# in project solotube-app. Auth is keyless (Workload Identity Federation, see
-# web-preview.yml). Deploys only from this branch; other branches only test.
+# and their design system (packages/ui). Deploys main: builds the static sites, deploys
+# them to their own Firebase Hosting sites (solotube-landing, solotube-web) in project
+# solotube-app, then checks the live sites (Playwright all engines + real Safari).
+# Everything that lands on main has already passed ci.yml (branch protection requires
+# "ci-required": lint, typecheck, unit tests at 100 % coverage, the screen matrix), so
+# no checks are repeated here. Auth is keyless (Workload Identity Federation, see
+# web-preview.yml).
 name: websites
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json", "deploy/websites/**", "deploy/web-preview/data/**", ".github/workflows/websites.yml"]
-  pull_request:
-    paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json"]
 permissions:
   contents: read
   id-token: write
   statuses: write
-concurrency: {group: "websites-${{ github.ref_name }}", cancel-in-progress: true}
+concurrency: {group: "websites-${{ github.ref_name }}", cancel-in-progress: false}
 env:
   NEXT_TELEMETRY_DISABLED: "1"
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: {node-version: 22, cache: npm}
-      - run: npm ci --no-audit --no-fund
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-
   build:
-    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -58,7 +46,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref_name == 'claude/project-thread-3fwwwf'
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

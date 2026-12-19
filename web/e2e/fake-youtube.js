@@ -33,10 +33,15 @@
     this.id = opts.videoId;
     this.muted = false;
     players.push(this);
+    calls.push('new:' + this.id);
     var self = this;
+    // Like YouTube: the video is cued (state 5) when the player says it is ready; a
+    // playVideo() in onReady then plays it.
     setTimeout(function () {
-      self.ev.onReady && self.ev.onReady({ target: self });
+      if (self.destroyed) return;
       self.set(5);
+      calls.push('ready');
+      self.ev.onReady && self.ev.onReady({ target: self });
     }, 60);
   }
   Player.prototype.set = function (s) {
@@ -116,6 +121,7 @@
     return { video_id: this.id };
   };
   Player.prototype.destroy = function () {
+    calls.push('destroy');
     clearInterval(this.timer);
     this.f.remove();
     this.destroyed = true;

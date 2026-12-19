@@ -24,14 +24,14 @@ requires it.
 
 | Part | What | Where |
 |---|---|---|
-| always | framing measurer, device list, coverage gate unit tests | `qa/`, `tools/ci/` |
+| always | unit tests of the CI tools; migration lint (versions unique and in order, ones on `main` never edited); content data lint (subtitles: no zero-length, overlapping or untranslated cues, few long lines; dictionary: keys are lemmas, forms resolve, audio exists, initialisms and "I" in capitals) | `qa/`, `tools/ci/` |
 | backend | `go vet`, `go test -race`, coverage gate, build | ubuntu + Postgres (pgvector) + Redis |
 | app | `flutter analyze`, `flutter test --coverage` + gate, web build, Android APK builds | ubuntu |
 | app framing | every screen of `qa/devices.json`: watch, fullscreen, rotate | Chromium, 3 parallel jobs |
 | app Android | emulator (Pixel 7, API 35) walkthrough + Chrome Pixel 7 player flow | `android.yml`; on branches only for player / page-shell changes, always on main |
 | app Safari | iPhone + iPad portrait/landscape, real Mobile Safari in the iOS Simulator: no YouTube UI over the player | `sim-gate.yml`, macOS; same rule |
 | sites | lint, typecheck, vitest with 100 % thresholds, both builds | ubuntu |
-| sites e2e | web user flows (all engines/devices), landing, web framing matrix in Chrome, Firefox, Safari (WebKit) | ubuntu |
+| sites e2e | web user flows (all engines/devices), landing, and the web screen matrix in Chrome, Firefox, Safari (WebKit): framing, page audit, behaviour (below) | ubuntu |
 
 ### Screens (`qa/devices.json`)
 
@@ -52,6 +52,29 @@ subtitles over the picture are fine.
 Known problems that someone owns go in `qa/known-issues.json`: reported as "known", not
 failing. Remove the entry with the fix.
 
+### Web screen matrix (`web/playwright.matrix.config.ts`)
+
+Every screen of `qa/devices.json` × engine, against the built site with the YouTube
+stand-in (`web/e2e/fake-youtube.js`: plays on a wall clock, refuses to play without a
+user gesture like Chrome and Safari, draws the test card):
+
+- `framing.spec.ts`: the test card inline and in fullscreen, as above.
+- `audit.spec.ts`: every page (English and Vietnamese): no sideways scroll, no control
+  sticking out of the screen, no cut-off text on buttons, tabs and headings, touch
+  targets at least 24 px, no page errors, console errors or unhandled rejections;
+  keyboard Tab walk on desktop (never into the iframe, never hidden or under the header);
+  axe accessibility in dark and light themes.
+- `behaviour.spec.ts`: resizing across every breakpoint / turning the device keeps the
+  same video playing from the same moment; the word card stays on screen, off the
+  tapped word, and inside the player in fullscreen; on phones Back closes the word sheet
+  first; a wrong id shows "not found"; autoplay starts the next video by itself.
+
+### Rule: every bug found by hand gets a check
+
+When an independent agent or a person finds a bug that a machine could have seen, the
+fix comes with a test that fails without it (unit test, or a check above). Past bugs and
+which check covers them: `/mnt/project-files/ci/bug-catalog.md`.
+
 ### Unit-test coverage
 
 Target 100 % everywhere, no ignore comments to dodge it (device-only code goes behind
@@ -68,9 +91,10 @@ the web and landing vitest configs have 100 % thresholds.
 
 ## Deploys
 
-`web-preview.yml` (app web preview) and `websites.yml` (landing + web app, then checks
-of the deployed sites) deploy from `main`; each runs its own build and gates before it
-deploys.
+`websites.yml` deploys the landing site and the web app on every push to `main`
+(already tested by ci.yml), then checks the live sites (Playwright all engines + real
+desktop Safari). `web-preview.yml` (app web preview) is manual: run it with deploy=true.
+`landing-qa.yml` is manual too (ci.yml runs its Playwright checks on every push).
 
 ## Main's protection (GitHub settings)
 

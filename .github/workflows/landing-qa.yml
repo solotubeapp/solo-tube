@@ -3,13 +3,12 @@
 # Chrome, Firefox, Safari/WebKit desktop, iPhone, iPhone SE, iPad portrait + landscape,
 # Android Pixel 7) and in the real Safari on macOS. Screenshots go to a prerelease
 # (ui-landing-qa-<run>-*) so they can be reviewed from anywhere. The deploy and the checks
-# of the deployed site stay in websites.yml.
+# of the deployed site stay in websites.yml. On every push ci.yml runs the same
+# Playwright checks (job sites-e2e); this workflow is kept for a manual run with the
+# real Safari on macOS and the screenshot prerelease.
 name: landing-qa
 on:
   workflow_dispatch:
-  push:
-    branches-ignore: [claude/project-thread-3fwwwf]
-    paths: ["landing/**", "packages/ui/**", ".github/workflows/landing-qa.yml"]
 permissions:
   contents: write
 concurrency: {group: "landing-qa-${{ github.ref_name }}", cancel-in-progress: true}

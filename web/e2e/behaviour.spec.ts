@@ -51,10 +51,16 @@ test('resizing or turning the device keeps the same video playing from where it 
   for (const s of sizes) {
     const count = await page.evaluate(() => (window as unknown as { __ytPlayers: unknown[] }).__ytPlayers.length);
     await page.setViewportSize(s);
-    // A layout change may move the player to a new element; it must go on from the same moment.
-    await expect.poll(async () => (await playing(page))?.id, { timeout: 4_000 }).toBe(VIDEO).catch(() => {});
+    // A layout change may move the player to a new element; it must go on from the same
+    // moment. Let the layout settle first (the old player can still be playing for a frame
+    // or two before it is swapped out).
+    await page.waitForTimeout(700);
+    await expect.poll(async () => (await playing(page))?.id, { timeout: 5_000 }).toBe(VIDEO).catch(() => {});
     const now = await playing(page);
-    if (now?.id !== VIDEO) problems.push(`at ${s.width}x${s.height} the video is not playing any more (players: ${JSON.stringify(await players(page))})`);
+    if (now?.id !== VIDEO) {
+      const calls = await page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls.slice(-10).join(', '));
+      problems.push(`at ${s.width}x${s.height} the video is not playing any more (players: ${JSON.stringify(await players(page))}; last calls: ${calls})`);
+    }
     else if (now.t < before - 1) problems.push(`at ${s.width}x${s.height} the video went back from ${before}s to ${now.t}s (it lost its place)`);
     if (problems.length) break;
     if ((await page.evaluate(() => (window as unknown as { __ytPlayers: unknown[] }).__ytPlayers.length)) > count) rebuilt++;
@@ -71,10 +77,16 @@ test('the word card stays on screen and off the tapped word; inside the player i
   await startPlaying(page);
   const problems: string[] = [];
   const openCard = async (where: string) => {
-    const word = page.locator('[data-word]').filter({ visible: true }).first();
-    const wb = await word.boundingBox();
-    await press(page, word);
     const card = page.getByRole('dialog', { name: /^Word: / });
+    const word = page.locator('[data-word]').filter({ visible: true }).first();
+    let wb = await word.boundingBox();
+    await press(page, word);
+    // The captions move on every second or two: a tap that landed as the line changed
+    // missed its word, so tap the word now there (a person would too).
+    if (!(await card.waitFor({ timeout: 2_000 }).then(() => true, () => false))) {
+      wb = await word.boundingBox();
+      await press(page, word);
+    }
     await expect(card).toBeVisible();
     await page.waitForTimeout(400);
     const r = await card.evaluate((el) => {

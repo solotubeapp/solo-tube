@@ -84,17 +84,26 @@ export function analyzeFrame(img, { dpr = 1, maxBand = 4, minCoverage = 0.6, max
   // things of a similar colour on the page (a blue button) are too small to count.
   // Thin lines of the app's own across the picture (a progress bar) may break a run:
   // gaps up to 12 px are bridged.
+  // A sliver of 1-2 px past a gap (a blended row where the picture's edge meets the page)
+  // is not part of the run: bridging to it would swallow the stripe in between.
   const longestRun = (arr) => {
     let max = 0; for (const v of arr) if (v > max) max = v;
-    const gapMax = 12 * dpr;
-    let best = [0, -1], s = -1, last = -1;
-    for (let i = 0; i <= arr.length; i++) {
+    const gapMax = 12 * dpr, sliver = Math.ceil(3 * dpr);
+    const segs = []; // [from, to] of rows that are mostly fill
+    for (let i = 0, s = -1; i <= arr.length; i++) {
       const on = i < arr.length && max > 0 && arr[i] >= max * 0.3;
-      if (on) { if (s < 0) s = i; last = i; continue; }
-      if (s >= 0 && (i === arr.length || i - last > gapMax)) {
-        if (last - s > best[1] - best[0]) best = [s, last];
-        s = -1;
-      }
+      if (on && s < 0) s = i;
+      if (!on && s >= 0) { segs.push([s, i - 1]); s = -1; }
+    }
+    let best = [0, -1];
+    for (let a = 0; a < segs.length; ) {
+      let b = a;
+      while (b + 1 < segs.length && segs[b + 1][0] - segs[b][1] - 1 <= gapMax) b++;
+      let i = a, j = b;
+      while (i < j && segs[i][1] - segs[i][0] + 1 < sliver) i++;
+      while (j > i && segs[j][1] - segs[j][0] + 1 < sliver) j--;
+      if (segs[j][1] - segs[i][0] > best[1] - best[0]) best = [segs[i][0], segs[j][1]];
+      a = b + 1;
     }
     return { from: best[0], to: best[1], max };
   };

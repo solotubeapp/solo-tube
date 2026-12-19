@@ -147,3 +147,15 @@ test('the card page fits a 16:9 picture inside the frame', () => {
   assert.match(CARD_HTML, /aspect-ratio:16\/9/);
   assert.match(CARD_HTML, /width:min\(100vw,calc\(100vh\*16\/9\)\)/);
 });
+
+test('a blended row of fill colour just past a stripe is not taken as picture', () => {
+  // 2026-12-19, fold 653x280: the row where the page meets the picture's top edge blended
+  // to a blue that counted as fill, and bridging to it swallowed the top stripe.
+  const p = page();
+  p.card(40, 20, 320, 180);
+  p.fill(40, 19, 320, 1, COLORS.fill);
+  p.fill(40, 200, 320, 1, COLORS.fill);
+  const a = analyzeFrame(p.img);
+  assert.deepEqual(a.problems, []);
+  assert.deepEqual(a.rect, { x: 40, y: 20, w: 320, h: 180 });
+});

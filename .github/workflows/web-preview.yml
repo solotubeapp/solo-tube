@@ -13,11 +13,8 @@ on:
       deploy: {description: "Deploy to solotube-preview if the gate passes", type: boolean, default: false}
       record: {description: "Record the Safari gate lanes as videos", type: boolean, default: false}
       channel: {description: "Also deploy the build to this Firebase preview channel (not the live site) for a hand check, without waiting for the gate", type: string, default: ""}
-  push:
-    # pg79ng (wave 1) deploys the live preview; the wave 2 branch deploys to the
-    # "wave2" preview channel (its own URL) so both can be reviewed side by side.
-    branches: ["main", "claude/project-thread-pg79ng", "claude/project-thread-2x2b6p"]
-    paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
+  # Manual only (deploy=true deploys the live preview). Every push already runs the same
+  # build and the Safari gate in ci.yml (jobs app, app-safari).
 permissions:
   contents: read
   actions: read

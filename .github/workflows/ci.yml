@@ -301,7 +301,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: web-out, path: web/out, retention-days: 3}
 
-  # User flows and the framing matrix on the local builds, every engine and device.
+  # User flows and the screen matrix (framing, page audit, behaviour: ~2,000 tests over
+  # every screen x engine) on the local builds, the matrix split in 8 parallel jobs.
   sites-e2e:
     needs: sites
     runs-on: ubuntu-latest
@@ -309,7 +310,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [web-flows, web-framing-1, web-framing-2, landing]
+        suite: [web-flows, web-matrix-1, web-matrix-2, web-matrix-3, web-matrix-4, web-matrix-5, web-matrix-6, web-matrix-7, web-matrix-8, landing]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -326,8 +327,7 @@ jobs:
         run: |
           case "$SUITE" in
             web-flows) cd web && npx playwright test ;;
-            web-framing-1) cd web && npx playwright test -c playwright.matrix.config.ts --shard=1/2 ;;
-            web-framing-2) cd web && npx playwright test -c playwright.matrix.config.ts --shard=2/2 ;;
+            web-matrix-*) cd web && npx playwright test -c playwright.matrix.config.ts --shard="${SUITE#web-matrix-}/8" ;;
             landing) cd landing && npx playwright test ;;
           esac
       - uses: actions/upload-artifact@v4
