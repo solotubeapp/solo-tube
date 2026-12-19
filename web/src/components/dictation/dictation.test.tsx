@@ -131,6 +131,8 @@ describe('Dictation', () => {
     expect(yt().calls.at(-1)).toBe('pause');
     // Check is off until something is typed; Shift+Enter is a new line.
     expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
+    // Pressing Check doesn't take focus from the answer (no layout jump on phones mid-tap).
+    expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Check' }))).toBe(false);
     enter();
     type('trains');
     enter({ shiftKey: true });

@@ -389,7 +389,9 @@ function Session({ items }: { items: DictationItem[] }) {
         </>
       )}
 
-      <div className={d.actions}>
+      {/* Pressing Check keeps the answer focused: on phones a blur would bring the tab bar back
+          and move these buttons out from under the finger before the tap lands. */}
+      <div className={d.actions} onMouseDown={(e) => e.preventDefault()}>
         {result ? (
           <button ref={next} type="button" className="btn primary lg" onClick={goNext}>
             {t.dictation.next}

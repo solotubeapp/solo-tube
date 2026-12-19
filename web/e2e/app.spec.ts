@@ -311,7 +311,7 @@ test('settings: theme switch is kept after a reload; language goes to /vi', asyn
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
   await page.goto('/vi/settings');
   await page.getByRole('group', { name: 'Ngôn ngữ của trang' }).getByRole('link', { name: 'English' }).click();
-  await expect(page).toHaveURL(/:\d+\/settings$/);
+  await expect(page).toHaveURL(/^[a-z]+:\/\/[^/]+\/settings$/);
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
