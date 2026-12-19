@@ -311,11 +311,13 @@ void main() {
       }
       await tapLabel('Back');
       await wait(2000);
-      if (location().startsWith('/watch')) {
+      if (playerFinder.evaluate().isNotEmpty || location().startsWith('/watch')) {
         failures.add(
           "back home: a tap on the player's Back button did not leave the player (the button is under the video overlay); went back through the router",
         );
-        GoRouter.of(t.element(find.byType(Scaffold).last)).pop();
+        GoRouter.of(t.element(playerFinder.evaluate().isNotEmpty ? playerFinder.first : find.byType(Scaffold).last))
+            .pop();
+        await wait(2000);
       }
       await shot('17-home-continue-bar', waitMs: 2500);
     });

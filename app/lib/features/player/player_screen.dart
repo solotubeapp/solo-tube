@@ -260,7 +260,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             child: Stack(
               children: [
                 Center(child: player),
-                if (!fs)
+                // Natively the player is drawn in an overlay above this screen, so
+                // its back button lives in the player's overlay (_PlayerOverlay).
+                if (!fs && kIsWeb)
                   Positioned(
                     left: 8,
                     top: 8,
@@ -540,6 +542,8 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
     super.dispose();
   }
 
+  void _leave() => context.canPop() ? context.pop() : context.go('/home');
+
   void _tap() {
     setState(() => _controls = !_controls);
     if (_controls) _scheduleHide();
@@ -572,7 +576,10 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             // During an ad YouTube's own UI (Skip, "Visit advertiser") must take taps:
             // no mask, no gesture layer, no tap interceptor over the video.
             // Fullscreen hides the screen's own back button, so the overlay has one.
-            if (s.adShowing) return _AdOverlay(showBack: fullscreen || s.pseudoFullscreen, onBack: s.exitFullscreen);
+            if (s.adShowing) {
+              final inFullscreen = fullscreen || s.pseudoFullscreen;
+              return _AdOverlay(showBack: inFullscreen || !kIsWeb, onBack: inFullscreen ? s.exitFullscreen : _leave);
+            }
             return PointerInterceptor(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -611,6 +618,9 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                         child: fullscreen ? _fullscreenControls(prefs) : _portraitControls(),
                       ),
                     ),
+                    // Natively the screen's back button is under the player (see
+                    // _portrait); this one stays visible with or without controls.
+                    if (!kIsWeb && !fullscreen) Positioned(left: 8, top: 8, child: _BackButton(onTap: _leave)),
                     if (_flash != null)
                       Center(
                         child: Container(
