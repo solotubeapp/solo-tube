@@ -17,15 +17,34 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/ids"
+	"github.com/solotubeapp/solo-tube/backend/internal/ratelimit"
 	"github.com/solotubeapp/solo-tube/backend/internal/store"
 )
 
-// OTP rules from the plan: 6 digits, valid 10 minutes, at most 5 sends per hour per
-// email and per IP, at most 5 wrong guesses per code.
+// OTP rules: 6 digits, valid 10 minutes, at most 5 wrong guesses per code. Sends are
+// capped per address and per IP, by the hour and by the day, and wrong guesses lock the
+// address (and, for many, the IP) out for longer and longer: a 6-digit code must not be
+// guessable by asking for code after code.
 const (
 	otpTTL         = 10 * time.Minute
-	otpSendsPerHr  = 5
 	otpMaxAttempts = 5
+
+	otpSendsPerHourEmail = 5
+	otpSendsPerDayEmail  = 10
+	otpSendsPerHourIP    = 5
+	otpSendsPerDayIP     = 20
+
+	// Wrong guesses are counted over a day. An address is first locked at 8 (more than
+	// one used-up code), then again every 4 more; an IP at 30, then every 10 more.
+	// Each lock is 4x the previous one: 15 min, 1 h, 4 h, 16 h, then 24 h.
+	otpFailWindow      = 24 * time.Hour
+	otpEmailLockAt     = 8
+	otpEmailLockEvery  = 4
+	otpIPLockAt        = 30
+	otpIPLockEvery     = 10
+	otpFirstLock       = 15 * time.Minute
+	otpMaxLock         = 24 * time.Hour
+	otpLockGrowthPower = 4
 )
 
 // Errors returned by the OTP flow.
@@ -34,6 +53,27 @@ var (
 	ErrBadEmail    = errors.New("invalid email address")
 	ErrCodeInvalid = errors.New("code is wrong or expired")
 )
+
+// LockedError is returned while an address or IP is locked out after too many wrong
+// codes. Nothing is sent or checked until RetryAfter has passed.
+type LockedError struct{ RetryAfter time.Duration }
+
+func (e *LockedError) Error() string {
+	return fmt.Sprintf("too many wrong codes, try again in %s", e.RetryAfter.Round(time.Minute))
+}
+
+// lockDuration is how long the fails-th wrong guess locks for (0: no lock), given the
+// count of the first lock and the step between later ones.
+func lockDuration(fails, at, every int64) time.Duration {
+	if fails < at || (fails-at)%every != 0 {
+		return 0
+	}
+	d := otpFirstLock
+	for k := (fails - at) / every; k > 0 && d < otpMaxLock; k-- {
+		d *= otpLockGrowthPower
+	}
+	return min(d, otpMaxLock)
+}
 
 // Mailer sends the code email.
 type Mailer interface {
@@ -66,15 +106,25 @@ func (o *OTP) Request(ctx context.Context, email, ip string) error {
 	if err != nil {
 		return err
 	}
-	for _, key := range []string{"otp:rl:email:" + email, "otp:rl:ip:" + ip} {
-		n, err := o.Redis.Incr(ctx, key).Result()
+	if err := o.checkLocks(ctx, email, ip); err != nil {
+		return err
+	}
+	limits := []struct {
+		key string
+		max int64
+		ttl time.Duration
+	}{
+		{"otp:rl:email:" + email, otpSendsPerHourEmail, time.Hour},
+		{"otp:rl:ip:" + ip, otpSendsPerHourIP, time.Hour},
+		{"otp:rl:d:email:" + email, otpSendsPerDayEmail, 24 * time.Hour},
+		{"otp:rl:d:ip:" + ip, otpSendsPerDayIP, 24 * time.Hour},
+	}
+	for _, l := range limits {
+		n, err := ratelimit.Incr(ctx, o.Redis, l.key, l.ttl)
 		if err != nil {
 			return err
 		}
-		if n == 1 {
-			o.Redis.Expire(ctx, key, time.Hour)
-		}
-		if n > otpSendsPerHr {
+		if n > l.max {
 			return ErrRateLimited
 		}
 	}
@@ -89,10 +139,14 @@ func (o *OTP) Request(ctx context.Context, email, ip string) error {
 	return o.Mailer.SendCode(ctx, email, code)
 }
 
-// Verify checks the code and returns a Firebase custom token for the account with that email.
-func (o *OTP) Verify(ctx context.Context, email, code string) (string, error) {
+// Verify checks the code and returns a Firebase custom token for the account with that
+// email. ip is the caller's address (wrong guesses count against it too).
+func (o *OTP) Verify(ctx context.Context, email, code, ip string) (string, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
+		return "", err
+	}
+	if err := o.checkLocks(ctx, email, ip); err != nil {
 		return "", err
 	}
 	code = strings.TrimSpace(code)
@@ -101,8 +155,12 @@ func (o *OTP) Verify(ctx context.Context, email, code string) (string, error) {
 		return "", err
 	}
 	if !ok {
+		if err := o.recordFailure(ctx, email, ip); err != nil {
+			return "", err
+		}
 		return "", ErrCodeInvalid
 	}
+	o.Redis.Del(ctx, "otp:fail:email:"+email)
 	// Reuse the Firebase user that already owns this email (e.g. signed in with Google before).
 	uid, err := o.Store.FirebaseUIDByEmail(ctx, email)
 	if errors.Is(err, store.ErrNotFound) {
@@ -111,6 +169,40 @@ func (o *OTP) Verify(ctx context.Context, email, code string) (string, error) {
 		return "", err
 	}
 	return o.Minter.CustomTokenWithEmail(ctx, uid, email)
+}
+
+// checkLocks returns a *LockedError while the address or the IP is locked out.
+func (o *OTP) checkLocks(ctx context.Context, email, ip string) error {
+	for _, key := range []string{"otp:lock:email:" + email, "otp:lock:ip:" + ip} {
+		ttl, err := o.Redis.PTTL(ctx, key).Result()
+		if err != nil {
+			return err
+		}
+		if ttl > 0 {
+			return &LockedError{RetryAfter: ttl}
+		}
+	}
+	return nil
+}
+
+// recordFailure counts a wrong guess against the address and the IP and locks either
+// out when it reaches its next threshold.
+func (o *OTP) recordFailure(ctx context.Context, email, ip string) error {
+	for _, f := range []struct {
+		id        string
+		at, every int64
+	}{{"email:" + email, otpEmailLockAt, otpEmailLockEvery}, {"ip:" + ip, otpIPLockAt, otpIPLockEvery}} {
+		n, err := ratelimit.Incr(ctx, o.Redis, "otp:fail:"+f.id, otpFailWindow)
+		if err != nil {
+			return err
+		}
+		if d := lockDuration(n, f.at, f.every); d > 0 {
+			if err := o.Redis.Set(ctx, "otp:lock:"+f.id, 1, d).Err(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (o *OTP) hash(email, code string) []byte {

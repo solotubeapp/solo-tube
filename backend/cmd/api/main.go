@@ -48,10 +48,32 @@ func main() {
 	}
 	srv := &httpapi.Server{
 		Cfg: d.Cfg, Store: d.Store, Redis: d.Redis, Verifier: verifier, Log: log,
-		Feed: &feed.Service{Store: d.Store, Redis: d.Redis}, Dict: d.Dict, Pipeline: d.Pipeline,
+		Feed: &feed.Service{Store: d.Store, Redis: d.Redis, RecLogSample: d.Cfg.RecLogSample, CacheTTL: d.Cfg.FeedCacheTTL}, Dict: d.Dict, Pipeline: d.Pipeline,
 		Explain: d.Explain,
 		Notify:  d.Notify,
 		IAP:     stores,
+	}
+	// Account deletion (DELETE /v1/me): the Firebase user goes too when credentials are
+	// set, and Sign in with Apple tokens are revoked when its key is configured.
+	if withCreds {
+		srv.Accounts = fb
+	} else {
+		log.Warn("GOOGLE_APPLICATION_CREDENTIALS not set: account deletion leaves the Firebase user")
+	}
+	if d.Cfg.AppleSignInKeyID != "" {
+		pemData, err := os.ReadFile(d.Cfg.AppleSignInKeyFile)
+		if err != nil {
+			log.Error("APPLE_SIGNIN_KEY_FILE", "err", err)
+			os.Exit(1)
+		}
+		key, err := auth.ParseAppleKey(pemData)
+		if err != nil {
+			log.Error("APPLE_SIGNIN_KEY_FILE", "err", err)
+			os.Exit(1)
+		}
+		srv.AppleRevoke = &auth.AppleRevoker{TeamID: d.Cfg.AppleTeamID, KeyID: d.Cfg.AppleSignInKeyID,
+			ClientIDs: d.Cfg.AppleSignInClientIDs, Key: key}
+		log.Info("Sign in with Apple revocation on", "clients", d.Cfg.AppleSignInClientIDs)
 	}
 	if d.Cfg.YouTubeAPIKey != "" {
 		srv.Vetter = d.Pipeline.YT // channel vote: resolve + vet suggestions (wave 3)

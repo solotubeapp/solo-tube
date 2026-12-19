@@ -110,6 +110,32 @@ type Config struct {
 	GoogleRTDNAudience    string
 	GoogleRTDNEmail       string
 	GoogleRTDNToken       string
+
+	// Sign in with Apple token revocation on account deletion (App Store guideline
+	// 5.1.1(v)). With a Sign in with Apple key (key id + .p8 file) and APPLE_TEAM_ID,
+	// DELETE /v1/me of an account that used Apple must carry a fresh authorization code,
+	// which the server exchanges and revokes at appleid.apple.com. ClientIDs are the
+	// bundle id / Services ids the app signs in with (the first is the default).
+	AppleSignInClientIDs []string
+	AppleSignInKeyID     string
+	AppleSignInKeyFile   string
+
+	// Retention of the append-only logs, in days (0 keeps everything). Whole monthly
+	// partitions are dropped by the hourly maintenance job once all their rows are older.
+	EventsRetentionDays      int
+	RecRequestsRetentionDays int
+	// RecLogSample is the share of For You / Clips lists logged to rec_requests (0..1).
+	RecLogSample float64
+	// FeedCacheTTL is how long a learner's ranked For You list is reused for a fresh
+	// first page (Home opens, pull to refresh) before it is ranked again; follows,
+	// feedback, finished videos and profile changes drop it at once. 0 turns it off.
+	FeedCacheTTL time.Duration
+
+	// Subtitles (GET /v1/videos/{id}/subtitles). Requests without a token get a short
+	// preview only; signed-in learners (guests included) get the whole track, for at
+	// most this many different videos a day per account and per IP.
+	SubtitleVideosPerUserDay int
+	SubtitleVideosPerIPDay   int
 }
 
 // Load reads the configuration from the environment and validates required values.
@@ -166,6 +192,37 @@ func Load() (Config, error) {
 		AndroidCertSHA256:     getList("ANDROID_CERT_SHA256", nil),
 		SeasonalThemes:        getBool("SEASONAL_THEMES", true),
 		ThemeMaxAge:           getDuration("THEME_MAX_AGE", 5*time.Minute),
+
+		AppleSignInClientIDs:     getList("APPLE_SIGNIN_CLIENT_IDS", nil),
+		AppleSignInKeyID:         os.Getenv("APPLE_SIGNIN_KEY_ID"),
+		AppleSignInKeyFile:       os.Getenv("APPLE_SIGNIN_KEY_FILE"),
+		EventsRetentionDays:      getInt("EVENTS_RETENTION_DAYS", 400),
+		RecRequestsRetentionDays: getInt("REC_REQUESTS_RETENTION_DAYS", 90),
+		RecLogSample:             getFloat("REC_LOG_SAMPLE", 0.05),
+		FeedCacheTTL:             getDuration("FEED_CACHE_TTL", 5*time.Minute),
+		SubtitleVideosPerUserDay: getInt("SUBTITLE_VIDEOS_PER_USER_DAY", 300),
+		SubtitleVideosPerIPDay:   getInt("SUBTITLE_VIDEOS_PER_IP_DAY", 3000),
+	}
+	if c.AppleSignInKeyID != "" || c.AppleSignInKeyFile != "" {
+		if c.AppleSignInKeyID == "" || c.AppleSignInKeyFile == "" || c.AppleTeamID == "" {
+			return c, fmt.Errorf("Sign in with Apple revocation needs APPLE_SIGNIN_KEY_ID, APPLE_SIGNIN_KEY_FILE and APPLE_TEAM_ID together")
+		}
+		if len(c.AppleSignInClientIDs) == 0 {
+			c.AppleSignInClientIDs = []string{c.IOSBundleID}
+		}
+	}
+	if c.EventsRetentionDays < 0 || c.RecRequestsRetentionDays < 0 {
+		return c, fmt.Errorf("EVENTS_RETENTION_DAYS and REC_REQUESTS_RETENTION_DAYS must be >= 0 (0 keeps everything)")
+	}
+	if c.EventsRetentionDays > 0 && c.EventsRetentionDays < 31 {
+		// The trending, popularity and streak jobs read the last weeks of events.
+		return c, fmt.Errorf("EVENTS_RETENTION_DAYS must be at least 31 (or 0)")
+	}
+	if c.RecLogSample < 0 || c.RecLogSample > 1 {
+		return c, fmt.Errorf("REC_LOG_SAMPLE must be between 0 and 1")
+	}
+	if c.SubtitleVideosPerUserDay < 1 || c.SubtitleVideosPerIPDay < 1 {
+		return c, fmt.Errorf("SUBTITLE_VIDEOS_PER_USER_DAY and SUBTITLE_VIDEOS_PER_IP_DAY must be positive")
 	}
 	if v := os.Getenv("APPLE_APP_ID"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
@@ -222,6 +279,13 @@ func getBool(k string, def bool) bool {
 
 func getInt(k string, def int) int {
 	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}
+
+func getFloat(k string, def float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(k), 64); err == nil {
 		return v
 	}
 	return def

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,6 +80,35 @@ func (s *Store) UpsertUser(ctx context.Context, id Identity) (uuid.UUID, error) 
 		return uuid.Nil, fmt.Errorf("upsert user: %w", err)
 	}
 	return uid, nil
+}
+
+// ResolveUser returns the user of a verified identity, reading before writing: the row
+// is only upserted (UpsertUser) when it is missing, when the token carries something new
+// (email, name, picture, provider, guest status) or when last_seen_at is older than
+// seenEvery. Most cache misses of the API are therefore a single indexed read.
+func (s *Store) ResolveUser(ctx context.Context, id Identity, seenEvery time.Duration) (uuid.UUID, error) {
+	var (
+		uid       uuid.UUID
+		email     *string
+		name, pic string
+		anon      bool
+		providers []string
+		seenAt    time.Time
+	)
+	err := s.Pool.QueryRow(ctx, `
+		SELECT id, email, display_name, photo_url, is_anonymous, auth_providers, last_seen_at
+		FROM users WHERE firebase_uid = $1 AND deleted_at IS NULL`, id.FirebaseUID).
+		Scan(&uid, &email, &name, &pic, &anon, &providers, &seenAt)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, fmt.Errorf("resolve user: %w", err)
+	}
+	if err == nil && time.Since(seenAt) < seenEvery && anon == id.Anonymous &&
+		(id.Email == "" || (email != nil && *email == id.Email)) &&
+		(id.Name == "" || name == id.Name) && (id.Picture == "" || pic == id.Picture) &&
+		(id.Provider == "" || slices.Contains(providers, id.Provider)) {
+		return uid, nil
+	}
+	return s.UpsertUser(ctx, id)
 }
 
 // GetUser loads a user with their topics.

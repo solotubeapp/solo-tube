@@ -157,13 +157,17 @@ func (s *Service) ClipsForYou(ctx context.Context, user uuid.UUID, level float32
 		ranked = ranked[:listLimit]
 	}
 	list := make([]uuid.UUID, len(ranked))
-	logItems := make([]map[string]any, len(ranked))
 	for i, r := range ranked {
 		list[i] = r.ClipID
-		logItems[i] = map[string]any{"c": r.ClipID, "v": r.VideoID, "rank": i, "score": round3(r.Score), "parts": roundMap(r.Parts)}
 	}
-	if b, err := json.Marshal(logItems); err == nil {
-		_ = s.Store.SaveRecRequest(ctx, reqID, user, surface, ClipModelVersion, b)
+	if s.sampled(rng) {
+		logItems := make([]map[string]any, 0, min(len(ranked), recLogItems))
+		for i, r := range ranked[:min(len(ranked), recLogItems)] {
+			logItems = append(logItems, map[string]any{"c": r.ClipID, "v": r.VideoID, "rank": i, "score": round3(r.Score), "parts": roundMap(r.Parts)})
+		}
+		if b, err := json.Marshal(logItems); err == nil {
+			_ = s.Store.SaveRecRequest(ctx, reqID, user, surface, ClipModelVersion, b)
+		}
 	}
 	if len(list) > pageSize {
 		b, _ := json.Marshal(list)

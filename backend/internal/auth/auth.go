@@ -102,6 +102,21 @@ func (f *Firebase) CustomTokenWithEmail(ctx context.Context, uid, email string) 
 	return f.client.CustomTokenWithClaims(ctx, uid, map[string]any{"st_provider": "email", "st_email": email})
 }
 
+// CanDeleteUsers reports whether DeleteUser works (it needs service-account credentials).
+func (f *Firebase) CanDeleteUsers() bool { return f.canMint }
+
+// DeleteUser removes the Firebase Auth user (account deletion). A user that does not
+// exist (deleted by an earlier attempt) is not an error, so retries are safe.
+func (f *Firebase) DeleteUser(ctx context.Context, uid string) error {
+	if !f.canMint {
+		return errors.New("deleting Firebase users needs service-account credentials (GOOGLE_APPLICATION_CREDENTIALS)")
+	}
+	if err := f.client.DeleteUser(ctx, uid); err != nil && !fbauth.IsUserNotFound(err) {
+		return fmt.Errorf("delete firebase user: %w", err)
+	}
+	return nil
+}
+
 // DevVerifier accepts "dev:<uid>" tokens. Only wired up when APP_ENV=dev and
 // AUTH_DEV_BYPASS=true (config refuses it elsewhere); it wraps a real verifier.
 type DevVerifier struct {

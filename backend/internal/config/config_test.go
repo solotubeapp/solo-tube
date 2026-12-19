@@ -56,3 +56,32 @@ func TestAppleSandboxIsOptIn(t *testing.T) {
 		t.Fatalf("explicit: %v %v", c.AppleAllowSandbox, err)
 	}
 }
+
+// Final review #3, #10, #33, #34: retention, feed cache, subtitle caps, Apple revocation.
+func TestRetentionAndAbuseDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "prod")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EventsRetentionDays != 400 || c.RecRequestsRetentionDays != 90 || c.RecLogSample != 0.05 || c.FeedCacheTTL.Minutes() != 5 ||
+		c.SubtitleVideosPerUserDay != 300 || c.SubtitleVideosPerIPDay != 3000 || c.AppleSignInKeyID != "" {
+		t.Fatalf("defaults: %+v", c)
+	}
+	for k, v := range map[string]string{"EVENTS_RETENTION_DAYS": "10", "REC_REQUESTS_RETENTION_DAYS": "-1", "REC_LOG_SAMPLE": "1.5",
+		"SUBTITLE_VIDEOS_PER_USER_DAY": "0", "APPLE_SIGNIN_KEY_ID": "KEY"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, v)
+			if _, err := Load(); err == nil {
+				t.Errorf("%s=%s accepted", k, v)
+			}
+		})
+	}
+	t.Setenv("EVENTS_RETENTION_DAYS", "0") // keep forever
+	t.Setenv("APPLE_SIGNIN_KEY_ID", "KEY")
+	t.Setenv("APPLE_SIGNIN_KEY_FILE", "/secrets/apple.p8")
+	t.Setenv("APPLE_TEAM_ID", "TEAM")
+	if c, err = Load(); err != nil || c.EventsRetentionDays != 0 || len(c.AppleSignInClientIDs) != 1 || c.AppleSignInClientIDs[0] != "com.solotube.soloTube" {
+		t.Fatalf("custom: %v %+v", err, c.AppleSignInClientIDs)
+	}
+}

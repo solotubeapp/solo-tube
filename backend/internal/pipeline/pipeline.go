@@ -361,7 +361,12 @@ func (p *Pipeline) handleSweep(ctx context.Context, _ *asynq.Task) error {
 	if _, err := p.Store.FailExhaustedAudioJobs(ctx, MaxAudioAttempts); err != nil {
 		return err
 	}
-	return p.Store.EnsureEventPartitions(ctx, 2)
+	for _, table := range []string{store.EventsTable, store.RecRequestsTable} {
+		if err := p.Store.EnsureMonthlyPartitions(ctx, table, 2); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p *Pipeline) handleTrending(ctx context.Context, _ *asynq.Task) error {
