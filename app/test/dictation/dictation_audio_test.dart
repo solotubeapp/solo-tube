@@ -116,4 +116,31 @@ void main() {
       expect(audio.playing, isFalse);
     });
   });
+
+  test('the player page loads again, empty: the sentence is cued again and stops (QA round 6)', () {
+    fakeAsync((async) {
+      audio.prepare(item('v1', 3, 20, 24));
+      audio.play();
+      async.flushMicrotasks();
+      expect(audio.playing, isTrue);
+      embed.log.clear();
+      embed.reloaded();
+      async.flushMicrotasks();
+      expect(embed.log, ['cue v1 19.85']);
+      expect(audio.playing, isFalse);
+      // Playing it again seeks in the re-cued video.
+      audio.play();
+      async.flushMicrotasks();
+      expect(embed.seeks, ['seek 19.85']);
+      expect(audio.playing, isTrue);
+    });
+  });
+
+  test('a reload before any sentence was prepared does nothing', () {
+    fakeAsync((async) {
+      embed.reloaded();
+      async.flushMicrotasks();
+      expect(embed.log, isEmpty);
+    });
+  });
 }

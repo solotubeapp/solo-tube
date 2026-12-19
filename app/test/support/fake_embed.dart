@@ -10,6 +10,7 @@ class FakeEmbed implements YoutubeEmbed {
   final log = <String>[];
   final _values = StreamController<YoutubePlayerValue>.broadcast(sync: true);
   final _positions = StreamController<double>.broadcast(sync: true);
+  final _reloads = StreamController<void>.broadcast(sync: true);
   bool closed = false;
 
   /// Whether a seek lands (reports the new position) at once, as a working player
@@ -26,6 +27,14 @@ class FakeEmbed implements YoutubeEmbed {
   Stream<YoutubePlayerValue> get values => _values.stream;
   @override
   Stream<double> get positions => _positions.stream;
+  @override
+  Stream<void> get reloads => _reloads.stream;
+
+  /// The player's page loaded again, empty, and is ready for commands.
+  void reloaded() {
+    state = PlayerState.unknown;
+    _reloads.add(null);
+  }
 
   void setState(PlayerState s, {YoutubeError error = YoutubeError.none}) {
     state = s;
@@ -90,5 +99,6 @@ class FakeEmbed implements YoutubeEmbed {
     closed = true;
     await _values.close();
     await _positions.close();
+    await _reloads.close();
   }
 }

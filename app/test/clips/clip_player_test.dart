@@ -144,4 +144,50 @@ void main() {
       pb.dispose();
     });
   });
+
+  group('the player page loads again, empty (QA round 6 iPhone H1)', () {
+    test('a playing clip is cued where it was and plays on', () {
+      fakeAsync((async) {
+        final pb = make();
+        pb.play();
+        async.flushMicrotasks();
+        embed.tick(18.5);
+        embed.log.clear();
+        embed.reloaded();
+        async.flushMicrotasks();
+        expect(embed.log, ['cue vid00000001 18.5', 'play', 'hideCaptions']);
+        expect(pb.playing, isTrue);
+        pb.dispose();
+      });
+    });
+
+    test('a clip the learner paused is cued where it was and stays paused', () {
+      fakeAsync((async) {
+        final pb = make();
+        pb.play();
+        async.flushMicrotasks();
+        embed.tick(30);
+        pb.togglePlay(); // the learner pauses it
+        async.flushMicrotasks();
+        embed.log.clear();
+        embed.reloaded();
+        async.flushMicrotasks();
+        expect(embed.log, ['cue vid00000001 30.0']);
+        expect(pb.playing, isFalse);
+        pb.dispose();
+      });
+    });
+
+    test('a position outside the clip (a stale tick) cues the clip at its edge', () {
+      fakeAsync((async) {
+        final pb = make();
+        embed.tick(3);
+        embed.log.clear();
+        embed.reloaded();
+        async.flushMicrotasks();
+        expect(embed.log, ['cue vid00000001 10.0']);
+        pb.dispose();
+      });
+    });
+  });
 }

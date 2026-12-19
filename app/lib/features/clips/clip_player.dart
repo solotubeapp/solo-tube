@@ -228,6 +228,10 @@ abstract class ClipPlayback extends ChangeNotifier {
 
   bool get disposed => _disposed;
 
+  /// Whether playback is wanted (asked for and not paused since).
+  @protected
+  bool get wantsPlay => _wantPlay;
+
   @override
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
@@ -255,6 +259,7 @@ class YoutubeClipPlayback extends ClipPlayback {
     this.rate = rate;
     _valueSub = this.embed.values.listen(_onValue);
     _posSub = this.embed.positions.listen(onTick);
+    _reloadSub = this.embed.reloads.listen((_) => unawaited(_recover()));
     // Cued once at the clip start: the first frame is ready when it becomes current,
     // and play starts right there.
     unawaited(this.embed.cue(clip.videoId, startSeconds: clip.startSec));
@@ -263,7 +268,20 @@ class YoutubeClipPlayback extends ClipPlayback {
   final YoutubeEmbed embed;
   StreamSubscription<YoutubePlayerValue>? _valueSub;
   StreamSubscription<double>? _posSub;
+  StreamSubscription<void>? _reloadSub;
   PlayerState _state = PlayerState.unknown;
+
+  // The player's page loaded again, empty (its view was rebuilt elsewhere): cue the
+  // clip where it was and play on if it was playing (QA round 6 iPhone H1).
+  Future<void> _recover() async {
+    if (disposed) return;
+    final at = position.value.clamp(clip.startSec, clip.endSec).toDouble();
+    final resume = wantsPlay && !userPaused;
+    _state = PlayerState.unknown;
+    onPlaying(false);
+    await embed.cue(clip.videoId, startSeconds: at);
+    if (resume && !disposed) await play();
+  }
 
   void _onValue(YoutubePlayerValue v) {
     if (v.error != YoutubeError.none) onError();
@@ -294,6 +312,7 @@ class YoutubeClipPlayback extends ClipPlayback {
   void dispose() {
     _valueSub?.cancel();
     _posSub?.cancel();
+    _reloadSub?.cancel();
     unawaited(embed.close());
     super.dispose();
   }

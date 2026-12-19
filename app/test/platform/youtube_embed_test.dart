@@ -68,6 +68,8 @@ class RawPlayer with ResilientEmbedCommands {
   @override
   Stream<double> get positions => const Stream.empty();
   @override
+  Stream<void> get reloads => const Stream.empty();
+  @override
   void hideCaptions() {}
   @override
   Widget view() => const SizedBox();

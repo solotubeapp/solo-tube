@@ -38,7 +38,7 @@ class ClipActions {
 /// One clip as designed (Clips.png): the 16:9 video with its "Clip · 0:18 / 0:42" chip
 /// and a thin progress bar, the previous / current / next lines with the Vietnamese
 /// line in gold, the controls row, then channel, title and "Watch full video".
-class ClipView extends ConsumerWidget {
+class ClipView extends ConsumerStatefulWidget {
   const ClipView({super.key, required this.clip, required this.playback, required this.actions, this.highlight});
 
   final Clip clip;
@@ -49,12 +49,26 @@ class ClipView extends ConsumerWidget {
   final String? highlight;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ClipView> createState() => _ClipViewState();
+}
+
+class _ClipViewState extends ConsumerState<ClipView> {
+  // The video sits in a different place in the portrait and side-by-side layouts:
+  // the key moves it there whole, so turning the phone never re-creates the player
+  // (its frame would load again, empty: QA round 6 iPhone H1, Android N1).
+  final _videoKey = GlobalKey(debugLabel: 'clip-video');
+
+  Clip get clip => widget.clip;
+  ClipActions get actions => widget.actions;
+  String? get highlight => widget.highlight;
+
+  @override
+  Widget build(BuildContext context) {
     final lang = ref.watch(profileProvider.select((p) => p.nativeLang));
     final track = ref.watch(clipTrackProvider((clip.videoId, lang)));
     final prefs = ref.watch(playerPrefsProvider);
     final window = ClipWindow(clip, track.value ?? const []);
-    final pb = playback;
+    final pb = widget.playback;
     final position = pb?.position ?? _FixedPosition(clip.startSec);
     return LayoutBuilder(
       builder: (context, box) {
@@ -70,6 +84,7 @@ class ClipView extends ConsumerWidget {
         final layout = ClipLayout.of(context, box.biggest, captions);
         final compact = layout.compact;
         final video = SizedBox(
+          key: _videoKey,
           height: layout.videoHeight,
           width: layout.videoWidth,
           child: _ClipVideo(clip: clip, playback: pb, window: window),
