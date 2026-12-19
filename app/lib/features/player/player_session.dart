@@ -494,18 +494,18 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     notifyListeners();
   }
 
-  /// Lets taps reach the YouTube player and shows all of it (ads only), or keeps
-  /// taps out and crops YouTube's UI off (see CroppedYoutubePlayerController).
+  /// Lets taps reach the YouTube player and shows its UI (ads only), or keeps taps
+  /// out and YouTube's UI hidden (see CroppedYoutubePlayerController).
   void _setInputLocked(bool locked) {
     if (kIsWeb) {
       ytSetInputLocked(videoId, locked);
-      ytSetCrop(videoId, locked);
+      ytSetAd(videoId, !locked);
     } else {
       // The player page sets pointer-events on <html> from PlayerParams; the
       // player's iframe inherits it.
       controller.webViewController
           .runJavaScript(
-            "document.documentElement.style.pointerEvents='${locked ? 'none' : 'auto'}';${cropScript(locked)}",
+            "document.documentElement.style.pointerEvents='${locked ? 'none' : 'auto'}';${adScript(!locked)}",
           )
           .catchError((Object _) {});
     }

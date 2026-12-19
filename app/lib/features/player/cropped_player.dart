@@ -3,15 +3,18 @@ import 'package:flutter/services.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 /// The player page Solo Tube loads instead of youtube_player_iframe's own: the same
-/// page (same bridge, same placeholders) with YouTube's UI cropped out of sight.
+/// page (same bridge, same placeholders) that keeps YouTube's own UI (title bar,
+/// channel avatar, "More videos", share, logo, paid-promotion label) from showing,
+/// even with controls off, without anything laid over the video:
 ///
-/// YouTube's embedded player draws its title bar, channel avatar, "More videos"
-/// row, logo and paid-promotion label along the player's top and bottom edges,
-/// even with controls off, and centres the video inside the player. The page makes
-/// the player taller than the video and shows only the video's 16:9 rectangle, so
-/// that UI is drawn outside the visible area: nothing is laid over the picture.
-/// See assets/player/player.html. During an ad the crop is lifted
-/// ([cropScript]) so its Skip button can be reached.
+/// * in the app (iOS and Android webviews) the page shares the player's origin, so
+///   it turns that UI off inside the player's frame with a style;
+/// * on the web the player is a cross-origin frame, so the page makes the player
+///   taller than the video and shows only the video's 16:9 rectangle: that UI,
+///   anchored to the player's top and bottom edges, falls outside the visible area.
+///
+/// See assets/player/player.html. During an ad both are lifted ([adScript]) so its
+/// Skip button can be reached.
 const playerPageAsset = 'assets/player/player.html';
 
 /// Fills the page's `<<name>>` placeholders, as youtube_player_iframe does.
@@ -19,8 +22,8 @@ const playerPageAsset = 'assets/player/player.html';
 String fillPlayerPage(String page, Map<String, String> data) =>
     page.replaceAllMapped(RegExp(r'<<([a-zA-Z]+)>>'), (m) => data[m.group(1)] ?? m.group(0)!);
 
-/// Script for the player page: crop on (YouTube's UI hidden) or off (ads).
-String cropScript(bool on) => 'try{stSetCrop($on);}catch(e){}';
+/// Script for the player page: an ad plays (YouTube's UI shown) or not (hidden).
+String adScript(bool ad) => 'try{stSetAd($ad);}catch(e){}';
 
 /// A [YoutubePlayerController] that loads [playerPageAsset].
 class CroppedYoutubePlayerController extends YoutubePlayerController {
