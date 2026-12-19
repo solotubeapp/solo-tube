@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -86,12 +88,22 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
                         ),
                       ),
                     ),
-                    SliverGrid.count(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 2.35,
-                      children: [for (final t in Topic.all) _topicTile(t, p)],
+                    // Two columns while a topic name fits a tile at the text size in
+                    // use; one with large text on a narrow phone, so names wrap
+                    // between words and are never cut (QA round 6 Android N4).
+                    SliverLayoutBuilder(
+                      builder: (context, c) {
+                        final layout = TopicGridLayout.of(c.crossAxisExtent, MediaQuery.textScalerOf(context));
+                        return SliverGrid(
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: layout.columns,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 10,
+                            mainAxisExtent: layout.tileHeight,
+                          ),
+                          delegate: SliverChildListDelegate([for (final t in Topic.all) _topicTile(t, p)]),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -143,5 +155,27 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
         ),
       ),
     );
+  }
+}
+
+/// How the topic tiles are laid out in a [width] wide list at a text size.
+@immutable
+class TopicGridLayout {
+  const TopicGridLayout(this.columns, this.tileHeight);
+
+  final int columns;
+  final double tileHeight;
+
+  /// Below this width per unit of text scale, a tile of a two-column grid can't
+  /// hold the longest names ("Business & Startup") in two lines.
+  static const twoColumnsFrom = 260.0;
+
+  static TopicGridLayout of(double width, TextScaler scaler) {
+    final scale = scaler.scale(14) / 14;
+    final columns = width / scale >= twoColumnsFrom ? 2 : 1;
+    // Two lines of the name (14 px, line height 1.25) and the padding, at least the
+    // designed 56 px (a 48 px touch target with room around the icon).
+    final height = math.max(56.0, scaler.scale(14) * 1.25 * 2 + 18);
+    return TopicGridLayout(columns, height);
   }
 }

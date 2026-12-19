@@ -23,6 +23,13 @@ import 'profile_providers.dart';
 import 'saved_videos.dart';
 import 'video_list_screens.dart' show ProfilePageHeader;
 
+/// Whether the Settings rows put their values under their titles: large text on a
+/// narrow phone (less than 320 px of width per unit of text scale).
+bool settingsRowsStacked(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+  return MediaQuery.sizeOf(context).width / scale < 320;
+}
+
 /// Profile > Settings (design: Settings): account, learning, subtitles, app, notifications.
 /// Moved out of Profile (wave 2, QA #10); Profile opens it from the gear.
 class SettingsScreen extends ConsumerWidget {
@@ -38,14 +45,21 @@ class SettingsScreen extends ConsumerWidget {
     final premium = ent.isPremium;
     final info = LevelInfo.of(profile.level);
 
+    // Large text on a narrow phone: a row's value goes under its title, so the title
+    // keeps the width and wraps between words (QA round 6 Android N4: "Subscriptio/n").
+    final stacked = settingsRowsStacked(context);
     Widget value(String text) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(text, style: TextStyle(fontSize: 14, color: p.muted)),
-        const SizedBox(width: 2),
+        if (!stacked) ...[Text(text, style: TextStyle(fontSize: 14, color: p.muted)), const SizedBox(width: 2)],
         Icon(Icons.chevron_right_rounded, color: p.muted),
       ],
     );
+    Widget? under(String text, [String? subtitle]) {
+      final lines = [?subtitle, if (stacked) text];
+      if (lines.isEmpty) return null;
+      return Text(lines.join('\n'), style: TextStyle(color: p.muted));
+    }
 
     Widget section(String title, List<Widget> children) => Padding(
       padding: const EdgeInsets.only(top: 22),
@@ -112,6 +126,7 @@ class SettingsScreen extends ConsumerWidget {
                     ListTile(
                       leading: const Icon(Icons.workspace_premium_outlined),
                       title: const Text('Subscription'),
+                      subtitle: under(premium ? 'Premium' : 'Free'),
                       trailing: value(premium ? 'Premium' : 'Free'),
                       onTap: () => showPremium(context, feature: 'Choosing a plan'),
                     ),
@@ -120,6 +135,7 @@ class SettingsScreen extends ConsumerWidget {
                       key: const ValueKey('settings-devices'),
                       leading: const Icon(Icons.devices_rounded),
                       title: const Text('Devices'),
+                      subtitle: under(ent.hasAccountPremium ? (premium ? 'Premium here' : 'Not on this device') : 'All devices'),
                       trailing: value(ent.hasAccountPremium ? (premium ? 'Premium here' : 'Not on this device') : 'All devices'),
                       onTap: () => context.push('/settings/devices'),
                     ),
@@ -137,11 +153,13 @@ class SettingsScreen extends ConsumerWidget {
                     ListTile(
                       leading: const Icon(Icons.language_rounded),
                       title: const Text('Native language'),
-                      trailing: Text('Tiếng Việt', style: TextStyle(fontSize: 14, color: p.muted)),
+                      subtitle: under('Tiếng Việt'),
+                      trailing: stacked ? null : Text('Tiếng Việt', style: TextStyle(fontSize: 14, color: p.muted)),
                     ),
                     ListTile(
                       leading: const Icon(Icons.signal_cellular_alt_rounded),
                       title: const Text('English level'),
+                      subtitle: under('${profile.level.round()} · ${info.cefr}'),
                       trailing: value('${profile.level.round()} · ${info.cefr}'),
                       onTap: () => _pickLevel(context, ref),
                     ),
@@ -154,14 +172,14 @@ class SettingsScreen extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: p.muted),
                       ),
-                      trailing: value('${profile.topics.length} selected'),
+                      trailing: value(stacked ? '' : '${profile.topics.length} selected'),
                       onTap: () => context.push('/settings/topics'),
                     ),
                     // Wave 2: which side of a flashcard shows first.
                     ListTile(
                       leading: const Icon(Icons.filter_none_rounded),
                       title: const Text('Flashcard front side'),
-                      subtitle: Text('Word or meaning first', style: TextStyle(color: p.muted)),
+                      subtitle: under(ref.watch(flashcardFrontProvider) == FlashcardFront.native ? 'Tiếng Việt' : 'English', 'Word or meaning first'),
                       trailing: value(ref.watch(flashcardFrontProvider) == FlashcardFront.native ? 'Tiếng Việt' : 'English'),
                       onTap: () => _pickFlashcardFront(context, ref),
                     ),
@@ -182,18 +200,25 @@ class SettingsScreen extends ConsumerWidget {
                       value: prefs.autoPause,
                       onChanged: (v) => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(autoPause: v)),
                     ),
-                    ListTile(
-                      title: const Text('Subtitle size'),
-                      trailing: SegmentedButton<double>(
-                        segments: const [
-                          ButtonSegment(value: 0.9, label: Text('S')),
-                          ButtonSegment(value: 1.0, label: Text('M')),
-                          ButtonSegment(value: 1.15, label: Text('L')),
-                        ],
-                        selected: {prefs.subSize},
-                        showSelectedIcon: false,
-                        onSelectionChanged: (v) => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(subSize: v.first)),
-                      ),
+                    // S / M / L go under the label when they don't fit beside it.
+                    Builder(
+                      builder: (context) {
+                        final sizes = SegmentedButton<double>(
+                          segments: const [
+                            ButtonSegment(value: 0.9, label: Text('S')),
+                            ButtonSegment(value: 1.0, label: Text('M')),
+                            ButtonSegment(value: 1.15, label: Text('L')),
+                          ],
+                          selected: {prefs.subSize},
+                          showSelectedIcon: false,
+                          onSelectionChanged: (v) => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(subSize: v.first)),
+                        );
+                        return ListTile(
+                          title: const Text('Subtitle size'),
+                          subtitle: stacked ? Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: sizes)) : null,
+                          trailing: stacked ? null : sizes,
+                        );
+                      },
                     ),
                   ]),
                   section('APP', const [AppearanceTile(), SeasonalSettingsTiles()]), // wave 3: seasonal themes
