@@ -7,6 +7,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../core/config.dart';
+import '../firebase_options.dart';
 import 'auth_service.dart';
 
 /// Firebase Auth: anonymous guest first, then Google / Apple / email linked to the
@@ -22,6 +23,28 @@ class FirebaseAuthService implements AuthService {
 
   /// Called with the old guest token after switching to an existing account.
   final Future<void> Function(String guestToken)? onMerge;
+
+  // google_sign_in 7 must be initialized once per app run; a failed attempt may retry.
+  static Future<void>? _googleInit;
+
+  Future<void> _initGoogle(GoogleSignIn gs) {
+    final ids = googleClientIds(defaultTargetPlatform);
+    return _googleInit ??= gs.initialize(clientId: ids.clientId, serverClientId: ids.serverClientId).catchError((Object e) {
+      _googleInit = null;
+      throw e;
+    });
+  }
+
+  /// The OAuth clients for google_sign_in. Android needs the project's *web* client as
+  /// serverClientId to get an ID token Firebase accepts (GOOGLE_SERVER_CLIENT_ID, else
+  /// google-services.json's default_web_client_id is used natively). iOS takes its own
+  /// client (GOOGLE_IOS_CLIENT_ID, else GoogleService-Info.plist / Info.plist GIDClientID).
+  @visibleForTesting
+  static ({String? clientId, String? serverClientId}) googleClientIds(
+    TargetPlatform platform, {
+    String server = DefaultFirebaseOptions.googleServerClientId,
+    String ios = DefaultFirebaseOptions.iosClientId,
+  }) => (clientId: platform == TargetPlatform.iOS && ios.isNotEmpty ? ios : null, serverClientId: server.isEmpty ? null : server);
 
   @override
   Stream<AuthState> get changes => _auth.idTokenChanges().map(_map);
@@ -91,7 +114,7 @@ class FirebaseAuthService implements AuthService {
         return;
       }
       final gs = GoogleSignIn.instance;
-      await gs.initialize();
+      await _initGoogle(gs);
       final account = await gs.authenticate();
       final idToken = account.authentication.idToken;
       await _linkOrSignIn(GoogleAuthProvider.credential(idToken: idToken));

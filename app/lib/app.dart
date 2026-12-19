@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/appearance.dart';
+import 'core/orientation.dart';
 import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
@@ -39,6 +42,7 @@ import 'features/shell/main_shell.dart';
 import 'features/streak/streak_screen.dart';
 import 'features/words/words_screen.dart';
 import 'theme/app_theme.dart';
+import 'theme/colors.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final onboarded = ValueNotifier<bool>(ref.read(profileProvider).onboarded);
@@ -137,7 +141,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => ClipLinkScreen(key: ValueKey(s.pathParameters['id']), id: s.pathParameters['id']!),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (_, _, shell) => MainShell(shell: shell),
+        builder: (_, _, shell) => TabBackToHome(shell: shell, child: MainShell(shell: shell)),
         branches: [
           StatefulShellBranch(
             routes: [GoRoute(path: '/home', builder: (_, _) => const HomeScreen())],
@@ -162,8 +166,13 @@ class SoloTubeApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Web: Chrome's address bar (the theme-color meta, which the engine sets from this
+    // colour) follows the app's light or dark background.
+    final mode = ref.watch(themeModeProvider);
+    final darkUi = mode == ThemeMode.dark || (mode == ThemeMode.system && MediaQuery.platformBrightnessOf(context) == Brightness.dark);
     return MaterialApp.router(
       title: 'Solo Tube',
+      color: darkUi ? StColors.bg : StColors.lBg,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
@@ -172,15 +181,21 @@ class SoloTubeApp extends ConsumerWidget {
       builder: (context, child) {
         final dark = Theme.of(context).brightness == Brightness.dark;
         // Status bar icons follow the theme; the player and Clips set their own (light).
+        // Edge to edge (AppOrientation.lockPortrait): the navigation bar is transparent
+        // too, and its buttons (3-button mode) follow the theme so they stay visible.
         child = AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             statusBarIconBrightness: dark ? Brightness.light : Brightness.dark, // Android
             statusBarBrightness: dark ? Brightness.dark : Brightness.light, // iOS
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarDividerColor: Colors.transparent,
+            systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            systemNavigationBarContrastEnforced: false,
           ),
           child: child!,
         );
-        if (!kIsWeb) return child;
+        if (!kIsWeb) return NativeWidthCap(dark: dark, child: child);
         // On a wide browser window, show the app at phone width. A phone held
         // sideways (short height) uses the full width so the landscape player fills
         // the screen. Same widget tree either way, so rotating never rebuilds the
@@ -196,6 +211,42 @@ class SoloTubeApp extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Tablets and unfolded foldables (Android 16+ ignores the portrait lock at 600 dp and
+/// wider, so the app can also run in landscape there): every screen is designed for a
+/// phone, so the app is shown as a centered column of at most [maxWidth], like the
+/// web app on a wide window. The player's fullscreen uses the whole window. Phones are
+/// never affected (narrower than [maxWidth]). Same widget tree either way, so a fold
+/// or rotation never rebuilds the pages (or reloads a video).
+class NativeWidthCap extends StatelessWidget {
+  const NativeWidthCap({super.key, required this.dark, required this.child});
+  final bool dark;
+  final Widget child;
+
+  static const maxWidth = 600.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppOrientation.videoFullscreen,
+      builder: (context, fullscreen, child) {
+        final mq = MediaQuery.of(context);
+        final width = fullscreen ? mq.size.width : math.min(mq.size.width, maxWidth);
+        return ColoredBox(
+          color: dark ? Colors.black : const Color(0xFFE8E8E8),
+          child: Center(
+            child: SizedBox(
+              width: width,
+              // Screens that measure the window see the column they are drawn in.
+              child: MediaQuery(data: mq.copyWith(size: Size(width, mq.size.height)), child: child!),
+            ),
+          ),
+        );
+      },
+      child: child,
     );
   }
 }

@@ -1,7 +1,19 @@
+import 'package:flutter/foundation.dart';
+
 /// Build-time configuration (pass with --dart-define).
 abstract final class AppConfig {
-  /// Base URL of the Go API, e.g. https://api.watchsolotube.com
-  static const apiBase = String.fromEnvironment('API_BASE', defaultValue: 'http://localhost:8080');
+  /// Base URL of the Go API, e.g. https://api.watchsolotube.com (--dart-define=API_BASE).
+  /// Without it, the local dev backend: http://localhost:8080, or on Android
+  /// http://10.0.2.2:8080, the host machine as the emulator sees it (debug builds allow
+  /// plain HTTP to these hosts only; android/app/src/debug).
+  static String get apiBase => devApiBase(_apiBase, platform: kIsWeb ? null : defaultTargetPlatform);
+  static const _apiBase = String.fromEnvironment('API_BASE');
+
+  @visibleForTesting
+  static String devApiBase(String configured, {TargetPlatform? platform}) {
+    if (configured.isNotEmpty) return configured;
+    return platform == TargetPlatform.android ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
+  }
 
   /// "api" talks to the backend; "static" reads a published snapshot (web preview
   /// without a backend: guest mode, data under [staticBase]).

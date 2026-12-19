@@ -16,24 +16,36 @@ abstract final class AppOrientation {
   static bool? appControlsOverride;
   static bool get _appControls => appControlsOverride ?? !kIsWeb;
 
-  /// The normal state: portrait. Called at start-up.
+  /// True while the native player is in fullscreen: the app then uses the whole
+  /// window even on a tablet (app.dart caps the width of everything else).
+  static final videoFullscreen = ValueNotifier<bool>(false);
+
+  /// The normal state: portrait, drawn edge to edge behind transparent system bars
+  /// (Android 15+ enforces edge-to-edge for apps targeting SDK 35+; declaring it keeps
+  /// older Android versions the same). Called at start-up.
+  ///
+  /// Tablets and unfolded foldables (600 dp+) ignore the portrait request on Android 16+.
   static Future<void> lockPortrait() async {
     if (!_appControls) return;
     await SystemChrome.setPreferredOrientations(portrait);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
   /// The player's fullscreen: landscape, system bars hidden until swiped in.
   static Future<void> enterVideoFullscreen() async {
+    videoFullscreen.value = true;
     if (!_appControls) return;
     await SystemChrome.setPreferredOrientations(fullscreenVideo);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   /// Back from the player's fullscreen (or the player closed while in it):
-  /// portrait again, system bars back.
+  /// portrait again, system bars back, edge to edge as at start (`manual` could leave
+  /// the navigation bar opaque or shift the layout under SDK 35+ edge-to-edge).
   static Future<void> exitVideoFullscreen() async {
+    videoFullscreen.value = false;
     if (!_appControls) return;
     await SystemChrome.setPreferredOrientations(portrait);
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: SystemUiOverlay.values);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 }

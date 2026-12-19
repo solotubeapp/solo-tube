@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -22,6 +21,7 @@ import 'core/providers.dart';
 import 'core/streak.dart';
 import 'data/api_repository.dart';
 import 'data/growth_repository.dart';
+import 'data/install_secrets.dart';
 import 'data/local_store.dart';
 import 'data/repository.dart';
 import 'data/static_repository.dart';
@@ -32,6 +32,7 @@ import 'features/notifications/push_messaging.dart';
 // Premium, in-app purchase, devices (wave 3)
 import 'features/premium/premium_startup.dart';
 import 'firebase_options.dart';
+import 'widgets/config_error_app.dart';
 
 Future<void> main() async {
   // Web: real paths (/words, /channel/xyz) instead of /#/words; hosting serves
@@ -43,7 +44,8 @@ Future<void> main() async {
   unawaited(AppOrientation.lockPortrait());
   // Wave 3 (offline): the web loads the player's page on first use; keep it now.
   if (kIsWeb) unawaited(precachePlayerHtml());
-  final local = await LocalStore.open();
+  // Android: this install's device id/key live in a file Auto Backup never copies.
+  final local = await LocalStore.open(secrets: await InstallSecrets.forThisDevice());
   // Streak (wave 2): watch time is counted when the player's progress is saved.
   late final ProviderContainer container;
   void onWatched(double seconds) => container.read(streakProvider.notifier).recordActivity(ActivityKind.watch, seconds: seconds);
@@ -57,9 +59,7 @@ Future<void> main() async {
   } else {
     // Wave 3: the device id/name the server uses for the 3-device Premium limit.
     final device = await DeviceIdentity.load(local);
-    final options = DefaultFirebaseOptions.currentPlatform;
-    if (options != null) {
-      await Firebase.initializeApp(options: options);
+    if (await FirebaseSetup.initialize()) {
       if (!kIsWeb) push = FirebasePushMessaging();
       late final ApiRepository api;
       auth = FirebaseAuthService(onMerge: (guestToken) => mergeGuestReliably(api, local, guestToken));
@@ -73,11 +73,15 @@ Future<void> main() async {
           unawaited(local.setPendingMerge(null));
         }
       }
+    } else if (kReleaseMode) {
+      // A store build without Firebase would sell Premium to anonymous guests and never
+      // deliver a push: stop with a clear message instead (app/README.md, "Firebase").
+      runApp(const ConfigErrorApp(message: FirebaseSetup.notConfiguredMessage));
+      return;
     } else {
-      // Platform not registered with Firebase yet: dev backend with guest tokens.
+      // Debug/profile build without Firebase: dev backend with guest tokens.
       auth = LocalAuthService(local);
       repo = ApiRepository(auth, onWatched: onWatched, device: device);
-      if (kReleaseMode) debugPrint('Firebase is not configured for this platform; running as guest.');
     }
   }
 

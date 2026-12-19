@@ -28,6 +28,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('My words at 130% text on a 360 dp phone: no cut button labels (round 4 #11, ${light ? 'light' : 'dark'})', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpApp(tester, words: [word('commute')], now: now, light: light);
+      tester.view.physicalSize = const Size(360 * 3, 640 * 3);
+      await tester.pumpAndSettle();
+      expectWhole(tester, find.text('Flashcards'));
+      expectWhole(tester, find.text('Dictation'));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Profile: the level line and the stat labels fit (${light ? 'light' : 'dark'})', (tester) async {
       await pumpApp(tester, location: '/profile', words: [word('commute')], now: now, light: light, prefs: {'onboarded': true, 'level': 3.0});
       await narrow(tester);

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -94,4 +95,25 @@ class MainShell extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// System Back (Android) on the Clips, Words or Profile tab goes to Home first; only Back
+/// on Home leaves the app (tabs keep no back stack: goBranch). canPop is known ahead of
+/// time, so Android 13+ predictive back previews the right result: the back-to-home
+/// animation on Home, staying in the app elsewhere. Pages pushed inside a tab are popped
+/// by their own navigator before this is asked. The web keeps the browser's history
+/// (it already walks back through the tabs).
+class TabBackToHome extends StatelessWidget {
+  const TabBackToHome({super.key, required this.shell, required this.child});
+  final StatefulNavigationShell shell;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: kIsWeb || shell.currentIndex == 0,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) shell.goBranch(0);
+    },
+    child: child,
+  );
 }

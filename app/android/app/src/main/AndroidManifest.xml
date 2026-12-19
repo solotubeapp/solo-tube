@@ -1,10 +1,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Declared here, not only merged from plugins (firebase_messaging adds it too). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Backups carry only the learner's preferences, never this install's device
+         id/key, the signed-in session or the FCM registration (res/xml/*backup*,
+         *extraction*). Predictive back (Android 13+) is on; Flutter's PopScope routes
+         system Back (tabs go Home first, fullscreen exits first). -->
     <application
-        android:label="solo_tube"
+        android:label="Solo Tube"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
-        <!-- Portrait only (review #6). The player's fullscreen switches to landscape at run
-             time with SystemChrome.setPreferredOrientations (lib/core/orientation.dart). -->
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_content"
+        android:enableOnBackInvokedCallback="true">
+        <!-- Portrait on phones (review #6). The player's fullscreen switches to landscape at
+             run time with SystemChrome.setPreferredOrientations (lib/core/orientation.dart).
+             Android 16+ ignores the lock on screens 600 dp and wider (tablets, unfolded
+             foldables): the Flutter layouts cap their width there (app.dart) and the
+             players never enter fullscreen on rotation (autoFullScreen: false). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -51,6 +64,14 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="new_videos" />
+        <!-- Status-bar icon of pushes: a white silhouette of the logo (a full-colour
+             launcher icon shows as a white blob), tinted with the brand green. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_solotube" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -66,6 +87,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Device text-to-speech, the pronunciation fallback (flutter_tts): the TTS
+             engine must be visible to the app on Android 11+. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
 </manifest>

@@ -669,38 +669,43 @@ class _WatchMomentButton extends ConsumerWidget {
             showPremium(context, feature: 'Watching the moment in the video');
           }
         },
-        child: SizedBox(
-          height: 46,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(premium ? Icons.play_circle_outline_rounded : Icons.lock_outline_rounded, size: 18, color: p.text),
-              const SizedBox(width: 8),
-              const Flexible(
-                child: Text(
-                  'Watch this moment',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
-              ),
-              // The plan is called Premium everywhere (review #17).
-              if (!premium) const SizedBox(width: 8),
-              if (!premium)
-                Semantics(
-                  label: 'Premium feature',
-                  excludeSemantics: true,
-                  child: Container(
-                    key: const ValueKey('watch-moment-pro'),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(color: p.primaryFill, borderRadius: BorderRadius.circular(6)),
-                    child: Text(
-                      'PREMIUM',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: p.primaryInk),
-                    ),
+        // Grows to two lines at large text sizes rather than cut the label (round 4 #11).
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 46),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(premium ? Icons.play_circle_outline_rounded : Icons.lock_outline_rounded, size: 18, color: p.text),
+                const SizedBox(width: 8),
+                const Flexible(
+                  child: Text(
+                    'Watch this moment',
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, height: 1.25, fontWeight: FontWeight.w600),
                   ),
                 ),
-            ],
+                // The plan is called Premium everywhere (review #17).
+                if (!premium) const SizedBox(width: 8),
+                if (!premium)
+                  Semantics(
+                    label: 'Premium feature',
+                    excludeSemantics: true,
+                    child: Container(
+                      key: const ValueKey('watch-moment-pro'),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(color: p.primaryFill, borderRadius: BorderRadius.circular(6)),
+                      child: Text(
+                        'PREMIUM',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: p.primaryInk),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

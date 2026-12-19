@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/colors.dart';
 import 'notifications_controller.dart';
+import 'push_messaging.dart';
 import '../../widgets/sheets.dart';
 
 /// The notification settings rows, used in Profile and in the sheet behind the
@@ -31,6 +32,14 @@ class NotificationSettingsTiles extends ConsumerWidget {
           value: s.enabled,
           onChanged: ctrl.setEnabled,
         ),
+        if (denied)
+          ListTile(
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Allow notifications in phone settings'),
+            subtitle: Text('Your phone won’t ask again, so turn them on there', style: TextStyle(color: p.muted, fontSize: 13)),
+            trailing: Icon(Icons.open_in_new_rounded, color: p.muted, size: 20),
+            onTap: () => ref.read(pushMessagingProvider).openSettings(),
+          ),
         Divider(height: 1, color: p.border, indent: 16),
         ListTile(
           enabled: s.enabled,
