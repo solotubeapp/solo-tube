@@ -17,7 +17,7 @@ import { Builder, By, Origin } from 'selenium-webdriver';
 import { Pointer } from 'selenium-webdriver/lib/input.js';
 import { PNG } from 'pngjs';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8080';
 const VIDEOS = (process.env.E2E_VIDEOS || 'm4sSThxGQL4,FbSNfj2S6Pw').split(',');
@@ -30,14 +30,30 @@ const failures = [];
 const UDID = process.env.SIM_UDID || 'booted';
 const T0 = Date.now();
 const log = (m) => console.log(`[${String(Math.round((Date.now() - T0) / 1000)).padStart(4)}s] ${m}`);
-// Screenshot of the whole simulator screen, taken outside WebDriver: works even
-// when the Safari session hangs, and shows any system dialog in the way.
-function simShot(name) {
+// Screenshots come from the simulator itself (`simctl io screenshot`), not from
+// WebDriver: safaridriver's screenshot never answered on the CI runner (run 5),
+// and the simulator's picture is exactly what the iPhone user sees.
+function simPng() {
+  const f = `${OUT}/_screen.png`;
+  execFileSync('xcrun', ['simctl', 'io', UDID, 'screenshot', f], { timeout: 30000, stdio: 'ignore' });
+  return fs.readFileSync(f);
+}
+// Prints a screenshot into the log (top part of the screen, half size).
+function printShot(name, png, bottomPx) {
   try {
-    const f = `${OUT}/${name}.png`;
-    execFileSync('xcrun', ['simctl', 'io', UDID, 'screenshot', f], { timeout: 30000, stdio: 'ignore' });
-    console.log(`E2E_SHOT ${name} ${fs.readFileSync(f).toString('base64')}`);
-  } catch (e) { log(`simctl screenshot failed: ${e.message}`); }
+    const a = PNG.sync.read(png);
+    const h = Math.min(a.height, Math.ceil(bottomPx || a.height));
+    const o = new PNG({ width: a.width >> 1, height: h >> 1 });
+    for (let y = 0; y < o.height; y++) for (let x = 0; x < o.width; x++) {
+      const i = ((y * 2) * a.width + x * 2) * 4, j = (y * o.width + x) * 4;
+      o.data[j] = a.data[i]; o.data[j + 1] = a.data[i + 1]; o.data[j + 2] = a.data[i + 2]; o.data[j + 3] = 255;
+    }
+    console.log(`E2E_SHOT ${name} ${PNG.sync.write(o).toString('base64')}`);
+  } catch (e) { log(`could not print ${name}: ${e.message}`); }
+}
+function simShot(name) {
+  try { const png = simPng(); fs.writeFileSync(`${OUT}/${name}.png`, png); printShot(name, png); }
+  catch (e) { log(`simctl screenshot failed: ${e.message}`); }
 }
 // Every WebDriver call goes through this: a hard time limit, and on a hang a
 // simulator screenshot so the log shows where and why it hung.
@@ -93,9 +109,10 @@ const HOST = (id) => `
   }
   return null;`;
 
-function diffInBox(a, b, box, scale) {
-  const x0 = Math.floor((box.x + 2) * scale), y0 = Math.floor((box.y + 2) * scale);
-  const x1 = Math.ceil((box.x + box.w - 2) * scale), y1 = Math.ceil((box.y + box.h - 2) * scale);
+// box is in page CSS px; cal maps page px to screen px (see calibrate()).
+function diffInBox(a, b, box, cal) {
+  const x0 = Math.floor(cal.ox + (box.x + 2) * cal.s), y0 = Math.floor(cal.oy + (box.y + 2) * cal.s);
+  const x1 = Math.ceil(cal.ox + (box.x + box.w - 2) * cal.s), y1 = Math.ceil(cal.oy + (box.y + box.h - 2) * cal.s);
   let n = 0, changed = 0, sum = 0;
   for (let y = Math.max(0, y0); y < Math.min(a.height, b.height, y1); y++) {
     for (let x = Math.max(0, x0); x < Math.min(a.width, b.width, x1); x++) {
@@ -166,6 +183,29 @@ async function run(driver, videoId) {
       .perform());
   };
 
+  // Where the page sits on the simulator screen: put a magenta square at page
+  // (0,0), 40x40 CSS px, and find it in a simulator screenshot.
+  const calibrate = async () => {
+    await D('marker on', () => driver.executeScript(`const d = document.createElement('div'); d.id = 'e2e-marker';
+      d.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;background:#ff00ff;z-index:2147483647;pointer-events:none';
+      document.documentElement.appendChild(d);`));
+    await sleep(700);
+    const img = PNG.sync.read(simPng());
+    await D('marker off', () => driver.executeScript(`const d = document.getElementById('e2e-marker'); if (d) d.remove();`));
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+      const i = (y * img.width + x) * 4;
+      if (img.data[i] > 200 && img.data[i + 1] < 90 && img.data[i + 2] > 200) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) throw new Error('calibration marker not found on the simulator screen');
+    return { ox: x0, oy: y0, s: (x1 - x0 + 1) / 40, sy: (y1 - y0 + 1) / 40 };
+  };
+  const cal = await calibrate();
+  const shotBottom = { v: 0 };
+  { const b0 = await ytBox(); if (b0) shotBottom.v = cal.oy + (b0.y + b0.h + 120) * cal.s; }
+  log(`${videoId}: page (0,0) is at screen px (${cal.ox},${cal.oy}), ${cal.s} px per CSS px (y ${cal.sy})`);
+  if (Math.abs(cal.s - cal.sy) > 0.1) throw new Error(`calibration is not square: ${JSON.stringify(cal)}`);
+
   let shot = 0;
   async function check(label) {
     const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
@@ -174,19 +214,18 @@ async function run(driver, videoId) {
     try { ui = await ytUi(); } catch (e) { if (e instanceof Hang) throw e; log(`${name}: frame check failed: ${String(e.message).slice(0, 150)}`); }
     const els = ui ? ui.els : [];
     const fb = await ytBox();
-    const aB64 = await D('screenshot', () => driver.takeScreenshot(), 60000);
-    fs.writeFileSync(`${OUT}/${name}.png`, Buffer.from(aB64, 'base64'));
+    const aPng = simPng();
+    fs.writeFileSync(`${OUT}/${name}.png`, aPng);
     const st = await state(), t = await time();
     if (ui && ui.ad) adsSeen.push(`${name} (${ui.adCls})`);
     const leakSet = new Set();
     if (els.length && fb) {
       await hideIframe(true);
-      let bB64;
-      try { bB64 = await D('screenshot without player', () => driver.takeScreenshot(), 60000); } finally { await hideIframe(false); }
-      const a = PNG.sync.read(Buffer.from(aB64, 'base64')), b = PNG.sync.read(Buffer.from(bB64, 'base64'));
-      const scale = a.width / fb.vw;
+      let bPng;
+      try { await sleep(250); bPng = simPng(); } finally { await hideIframe(false); }
+      const a = PNG.sync.read(aPng), b = PNG.sync.read(bPng);
       els.forEach((el, i) => {
-        const d = diffInBox(a, b, { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h }, scale);
+        const d = diffInBox(a, b, { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h }, cal);
         if (d.changedFrac > 0.15 && d.mean > 6) leakSet.add(i);
         el.diff = Math.round(d.changedFrac * 100);
       });
@@ -199,8 +238,8 @@ async function run(driver, videoId) {
     summary.push({ name, st, t, ad: ui ? ui.ad : null, n: els.length, leaks: leaks.length, frame: !!ui });
     if (leaks.length) {
       failures.push(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 8).join('; ')}`);
-      console.log(`E2E_SHOT ${name}-LEAK ${aB64}`);
-    } else if (KEY_SHOTS.test(label)) console.log(`E2E_SHOT ${name} ${aB64}`);
+      printShot(`${name}-LEAK`, aPng, shotBottom.v);
+    } else if (KEY_SHOTS.test(label)) printShot(name, aPng, shotBottom.v);
     return st;
   }
   const at = async (label, ...delays) => { let t = Date.now(); for (const d of delays) { await sleep(Math.max(0, t + d - Date.now())); await check(`${label}-${d}ms`); } };
@@ -247,9 +286,7 @@ async function run(driver, videoId) {
 }
 
 async function save(driver, name) {
-  const b = await D('screenshot', () => driver.takeScreenshot(), 60000).catch(() => null);
-  if (b) { fs.writeFileSync(`${OUT}/${name}.png`, Buffer.from(b, 'base64')); console.log(`E2E_SHOT ${name} ${b}`); }
-  else simShot(`${name}-sim`);
+  simShot(name);
 }
 
 const caps = { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true };
@@ -272,6 +309,17 @@ async function startSession() {
   return null;
 }
 const endSession = (d) => d && within(d.quit(), 30000, 'quit').catch(() => {});
+// A stuck safaridriver keeps Safari "paired" with the dead session (run 5), so a
+// new session needs a new safaridriver and a fresh Safari.
+async function restartSafaridriver() {
+  log('restarting safaridriver and Safari');
+  try { execFileSync('pkill', ['-f', 'safaridriver -p 4444'], { timeout: 10000, stdio: 'ignore' }); } catch (_) {}
+  try { execFileSync('xcrun', ['simctl', 'terminate', UDID, 'com.apple.mobilesafari'], { timeout: 30000, stdio: 'ignore' }); } catch (_) {}
+  await sleep(3000);
+  const logFd = fs.openSync('/tmp/safaridriver.log', 'a');
+  spawn('safaridriver', ['-p', '4444', '--diagnose'], { detached: true, stdio: ['ignore', logFd, logFd] }).unref();
+  await sleep(8000);
+}
 
 let driver = await startSession();
 if (!driver) { console.log('FAILED: could not start Safari on the simulator'); process.exit(1); }
@@ -287,6 +335,7 @@ for (const v of VIDEOS) {
       if (tries === 2) { failures.push(`${v}: Safari session stuck twice: ${e.message}`); }
       else failures.length = before; // retry from scratch
       await endSession(driver);
+      await restartSafaridriver();
       driver = await startSession();
       if (!driver) { failures.push('could not restart Safari'); break; }
     }
