@@ -155,7 +155,11 @@ async function check(name, q, { quiet = false } = {}) {
     const png = await screencap();
     fs.writeFileSync(`${OUT}/${name}.png`, png);
     if (quiet) return { name, player: false };
-    const msg = `${name}: could not inspect the YouTube player (no debuggable WebView with a player)`;
+    // After YouTube refused this video the app swaps the player for its thumbnail,
+    // so there is no webview left to inspect: that follows from the bot check.
+    const vid = name.slice(0, 11); // YouTube ids are 11 characters (and may contain '-')
+    const refused = [...botWall].some((b) => b.slice(0, 11) === vid);
+    const msg = `${refused ? 'BLOCKED (YouTube refused this video, the app replaced the player with its thumbnail): ' : ''}${name}: could not inspect the YouTube player (no debuggable WebView with a player)`;
     failures.push(msg);
     log(msg);
     printShot(`${name}-NOPLAYER`, png);
