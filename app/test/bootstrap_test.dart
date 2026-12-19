@@ -47,6 +47,8 @@ void main() {
     mergeCallbacks = [];
   });
 
+  List<String> routes() => [for (final r in server.requests) '${r.method} ${r.path}'];
+
   AppBoot boot({bool isStatic = false, bool firebase = true, bool release = false, DateTime Function()? now}) => AppBoot(
     isStatic: isStatic,
     releaseMode: release,
@@ -113,7 +115,7 @@ void main() {
     final local = await LocalStore.open();
     await local.setPendingMerge('left-tok');
     await start(boot());
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await until(() => server.requests.any((r) => r.path == '/v1/me/merge'));
     expect(server.only('POST /v1/me/merge').data, {'guest_token': 'left-tok'});
   });
 
@@ -141,14 +143,14 @@ void main() {
     SharedPreferences.setMockInitialValues({'onboarded': true, 'native_lang': 'vi', 'level': 5.0});
     push.permitted = true;
     await start(boot());
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    expect(server.requests.map((r) => '${r.method} ${r.path}'), contains('PATCH /v1/me'));
+    await until(() => routes().contains('PATCH /v1/me'));
+    await until(() => routes().contains('PUT /v1/me/push-token')); // granted at start
     auth.switchTo(auth.state); // the auth stream starts with the current account
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    final before = server.requests.length;
+    await pumpEventQueue();
+    final before = routes().where((r) => r == 'PUT /v1/me/push-token').length;
     auth.switchTo(const AuthState(AuthKind.account, uid: 'user-2'));
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    expect(server.requests.skip(before).map((r) => '${r.method} ${r.path}'), contains('PUT /v1/me/push-token'), reason: 'the push token moves to the new account');
+    // The push token moves to the new account.
+    await until(() => routes().where((r) => r == 'PUT /v1/me/push-token').length > before);
   });
 
   test('a missing page is not fetched again; other errors keep the default retry', () {
@@ -166,4 +168,13 @@ void main() {
     await t.pumpWidget(const SizedBox());
     c.dispose();
   });
+}
+
+/// Waits (real time, at most 5 s) until [done] holds.
+Future<void> until(bool Function() done) async {
+  final end = DateTime.now().add(const Duration(seconds: 5));
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
 }
