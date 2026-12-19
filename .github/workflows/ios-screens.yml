@@ -115,6 +115,7 @@ jobs:
             app/drive.log
       - name: Publish as a pre-release (easy to download)
         if: always()
+        continue-on-error: true
         timeout-minutes: 10
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
@@ -125,7 +126,9 @@ jobs:
           # A release now and then comes back 403 from the API; try once more
           # without pinning the commit, and if that fails too, print small
           # JPEGs into the log (E2E_SHOT lines), which can always be read.
-          if gh release create "$tag" build/screens/*.png drive.log --prerelease --target "${{ github.sha }}" --title "$title" --notes "$notes" \
+          # No --target: a tag on a commit that changes workflow files needs a
+          # permission the job token can't have (HTTP 403); the default branch is fine.
+          if gh release create "$tag" build/screens/*.png drive.log --prerelease --title "$title" --notes "$notes" \
             || { sleep 20; gh release create "$tag" build/screens/*.png drive.log --prerelease --title "$title" --notes "$notes"; }; then
             exit 0
           fi

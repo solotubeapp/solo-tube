@@ -69,13 +69,15 @@ jobs:
       - name: Publish screenshots as a pre-release
         timeout-minutes: 5
         if: always()
+        continue-on-error: true
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           cd deploy/web-preview/e2e/android
           ls out-native >/dev/null 2>&1 || exit 0
           tar czf android-native-shots.tar.gz out-native
+          # No --target: see ios-screens.yml. A failed upload must not fail the lane.
           gh release create "android-native-${{ github.run_id }}" android-native-shots.tar.gz \
-            --prerelease --target "${{ github.sha }}" --title "Android native ${{ github.run_id }}" \
+            --prerelease --title "Android native ${{ github.run_id }}" \
             --notes "Android emulator screenshots and logs (run ${{ github.run_id }})."
       - uses: actions/upload-artifact@v4
         timeout-minutes: 5
@@ -115,13 +117,15 @@ jobs:
       - name: Publish screenshots as a pre-release
         timeout-minutes: 5
         if: always()
+        continue-on-error: true
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           cd deploy/web-preview/e2e/android
           ls out-web >/dev/null 2>&1 || exit 0
           tar czf android-web-shots.tar.gz out-web
+          # No --target: see ios-screens.yml. A failed upload must not fail the lane.
           gh release create "android-web-${{ github.run_id }}" android-web-shots.tar.gz \
-            --prerelease --target "${{ github.sha }}" --title "Android web (Chrome) ${{ github.run_id }}" \
+            --prerelease --title "Android web (Chrome) ${{ github.run_id }}" \
             --notes "Chrome with a Pixel 7 profile: screenshots (run ${{ github.run_id }})."
       - uses: actions/upload-artifact@v4
         timeout-minutes: 5
