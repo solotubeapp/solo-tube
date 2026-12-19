@@ -165,6 +165,27 @@ describe('word card placement', () => {
       band: { top: 64, bottom: 365 },
     });
     expect(short).toMatchObject({ top: 64, maxHeight: 301 });
+    // Full screen on a narrow screen: above the captions by the word, never under the video.
+    const full = placeWordCard({
+      player: { left: 0, top: 0, width: 600, height: 960 },
+      word: { left: 500, top: 700, width: 60, height: 30 },
+      captionsTop: 690,
+      viewport: 600,
+      card,
+      band: { top: 64, bottom: 948 },
+      full: true,
+    });
+    expect(full).toEqual({ left: 600 - 8 - 328, top: 690 - 14 - 300, arrow: 'down', arrowX: 530 - 264, maxHeight: 668 });
+    // Little room above the captions: the card shrinks (scrolls inside) and stays off the word.
+    const cramped = placeWordCard({
+      player: { left: 0, top: 0, width: 280, height: 650 },
+      word: { left: 10, top: 200, width: 40, height: 30 },
+      captionsTop: 190,
+      viewport: 280,
+      card,
+      full: true,
+    });
+    expect(cramped).toMatchObject({ left: 8, top: 8, arrow: null, maxHeight: 168 });
     const fits = placeWordCard({
       player: { left: 24, top: 80, width: 966, height: 543 },
       word: { left: 820, top: 500, width: 60, height: 30 },

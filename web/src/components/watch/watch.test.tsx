@@ -616,6 +616,12 @@ describe('Watch page (phone and tablet)', () => {
     act(() => m.change(() => false));
     await flush();
     expect(yt().vars.start).toBe(42);
+    // Swapped once more before that player was ready: the next one still starts at 42 and plays.
+    act(() => m.change((q) => q.includes('(max-width: 699px)')));
+    await flush();
+    act(() => m.change(() => false));
+    await flush();
+    expect(yt().vars.start).toBe(42);
     act(() => yt().ready());
     expect(yt().calls).toContain('play');
     // Paused: the next one stays paused at the same moment.

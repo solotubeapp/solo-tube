@@ -140,7 +140,9 @@ export function usePlayer(o: PlayerOptions) {
     return () => {
       cancelled = true;
       const last = s.get();
-      carry.current = { videoId: opts.videoId, t: last.position, playing: last.playing || reloads.current.resume || last.loadError };
+      // Swapped again before this player was ready (two layout swaps in a row): keep what it carried.
+      carry.current =
+        !last.ready && kept ? kept : { videoId: opts.videoId, t: last.position, playing: last.playing || reloads.current.resume || last.loadError };
       reloads.current.resume = false;
       window.removeEventListener('pagehide', s.saveNow);
       document.removeEventListener('visibilitychange', save);
