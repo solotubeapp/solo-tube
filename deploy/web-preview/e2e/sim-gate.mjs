@@ -33,10 +33,13 @@ const log = (m) => console.log(`[${String(Math.round((Date.now() - T0) / 1000)).
 // Screenshots come from the simulator itself (`simctl io screenshot`), not from
 // WebDriver: safaridriver's screenshot never answered on the CI runner (run 5),
 // and the simulator's picture is exactly what the iPhone user sees.
+// The runner is slow while Flutter boots (one simctl call took over 30 s in run 6).
 function simPng() {
   const f = `${OUT}/_screen.png`;
-  execFileSync('xcrun', ['simctl', 'io', UDID, 'screenshot', f], { timeout: 30000, stdio: 'ignore' });
-  return fs.readFileSync(f);
+  for (let i = 1; ; i++) {
+    try { execFileSync('xcrun', ['simctl', 'io', UDID, 'screenshot', f], { timeout: 90000, stdio: 'ignore' }); return fs.readFileSync(f); }
+    catch (e) { if (i >= 2) throw e; log(`simctl screenshot failed (${e.message}), retrying`); }
+  }
 }
 // Prints a screenshot into the log (top part of the screen, half size).
 function printShot(name, png, bottomPx) {
@@ -59,7 +62,7 @@ function simShot(name) {
 // simulator screenshot so the log shows where and why it hung.
 class Hang extends Error {}
 let hangs = 0;
-async function D(what, fn, ms = 30000) {
+async function D(what, fn, ms = 60000) {
   let timer;
   try {
     return await Promise.race([fn(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Hang(`${what}: no answer from Safari in ${ms} ms`)), ms); })]);
@@ -100,7 +103,9 @@ const SHOWN_UI = `
   let ad = false;
   if (document.querySelector('.ad-showing, .ad-interrupting')) ad = true;
   else if (adEl) { const r = adEl.getBoundingClientRect(); const cs = getComputedStyle(adEl); ad = r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden'; }
-  return { els: out, vw, vh, ad, adCls: adEl ? String(adEl.className.baseVal ?? adEl.className).slice(0, 80) : '' };`;
+  const errEl = document.querySelector('[class*="ErrorScreen"], [class*="error-screen"], .ytp-error, [class*="rrorContent"]');
+  const err = errEl && errEl.getBoundingClientRect().width > 0 ? (errEl.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+  return { els: out, vw, vh, ad, err, adCls: adEl ? String(adEl.className.baseVal ?? adEl.className).slice(0, 80) : '' };`;
 
 // Top document helpers: the app's srcdoc iframe that hosts the YouTube player.
 const HOST = (id) => `
@@ -144,7 +149,7 @@ async function run(driver, videoId) {
   log(`${videoId}: app loaded, waiting for the YouTube player`);
   let ready = false;
   for (let i = 0; i < 60 && !ready; i++) {
-    ready = await soft(D('player ready?', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); return !!(f && f.contentWindow.player && f.contentWindow.player.getPlayerState);`), 20000));
+    ready = await soft(D('player ready?', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); return !!(f && f.contentWindow.player && f.contentWindow.player.getPlayerState);`), 60000));
     if (!ready) await sleep(1000);
   }
   if (!ready) { failures.push(`${videoId}: YouTube player never became ready`); await save(driver, `${videoId}-noplayer`); return; }
@@ -206,6 +211,27 @@ async function run(driver, videoId) {
   log(`${videoId}: page (0,0) is at screen px (${cal.ox},${cal.oy}), ${cal.s} px per CSS px (y ${cal.sy})`);
   if (Math.abs(cal.s - cal.sy) > 0.1) throw new Error(`calibration is not square: ${JSON.stringify(cal)}`);
 
+  // Records what a tap does: the touch/pointer events the page receives, and the
+  // player calls the app makes (with the page's user-activation state at that time).
+  await D('instrument taps', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); const w = f.contentWindow;
+    window.__e2eEv = []; w.__e2eCalls = [];
+    for (const t of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'click']) window.addEventListener(t, (e) => {
+      const p = (e.changedTouches && e.changedTouches[0]) || e;
+      window.__e2eEv.push(t + (e.pointerType ? '/' + e.pointerType : '') + '@' + Math.round(p.clientX) + ',' + Math.round(p.clientY) + (e.isTrusted ? '' : ' UNTRUSTED') + ' on ' + ((e.target && e.target.tagName) || '?').toLowerCase());
+    }, true);
+    const act = (x) => (x.navigator.userActivation ? (x.navigator.userActivation.isActive ? 'active' : 'inactive') : 'n/a');
+    for (const m of ['playVideo', 'pauseVideo', 'seekTo', 'loadVideoById', 'cueVideoById', 'mute', 'unMute']) {
+      const o = w.player[m]; if (typeof o !== 'function') continue;
+      w.player[m] = function () { w.__e2eCalls.push(m + '(' + [...arguments].join(',').slice(0, 30) + ') top ' + act(window) + ', frame ' + act(w)); return o.apply(this, arguments); };
+    }
+    return true;`));
+  const tapReport = async (what) => {
+    const r = await soft(D('tap report', () => driver.executeScript(`const f = (() => {${HOST(videoId)}})(); const w = f && f.contentWindow;
+      const out = { ev: window.__e2eEv || [], calls: (w && w.__e2eCalls) || [] }; window.__e2eEv = []; if (w) w.__e2eCalls = []; return out;`)));
+    log(`${videoId}: ${what}: page got ${r && r.ev.length ? r.ev.join(' | ') : 'NO touch/pointer events'}; app called ${r && r.calls.length ? r.calls.join(' | ') : 'no player method'}`);
+    return r;
+  };
+
   let shot = 0;
   async function check(label) {
     const name = `${videoId}-${String(++shot).padStart(2, '0')}-${label}`;
@@ -232,9 +258,9 @@ async function run(driver, videoId) {
     }
     // Rects as a fraction of the YouTube video box: [left, top, width, height].
     const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: ui ? [R3(el.x / ui.vw), R3(el.y / ui.vh), R3(el.w / ui.vw), R3(el.h / ui.vh)] : null, diff: el.diff, leak: leakSet.has(i) }));
-    console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, frame: ui ? [ui.vw, ui.vh] : null, box: fb, els: rows })}`);
+    console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, frame: ui ? [ui.vw, ui.vh] : null, box: fb, els: rows })}`);
     const leaks = rows.filter((r) => r.leak).map((r) => `${r.c || r.t} @${JSON.stringify(r.r)} (${r.diff}%)`);
-    log(`${name}: state ${st}, t=${t}, ad=${ui ? ui.ad : '?'}, ${els.length} YouTube elements shown, ${leaks.length} visible through the mask (${Date.now() - t0} ms)`);
+    log(`${name}: state ${st}, t=${t}, ad=${ui ? ui.ad : '?'}${ui && ui.err ? `, YouTube error: "${ui.err}"` : ''}, ${els.length} YouTube elements shown, ${leaks.length} visible through the mask (${Date.now() - t0} ms)`);
     summary.push({ name, st, t, ad: ui ? ui.ad : null, n: els.length, leaks: leaks.length, frame: !!ui });
     if (leaks.length) {
       failures.push(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 8).join('; ')}`);
@@ -253,9 +279,11 @@ async function run(driver, videoId) {
     started = st === 1 || t > 0.5;
     if (!started) await sleep(1000);
   }
+  const tr = await tapReport('tap on the play button');
+  if (tr && !tr.ev.length) log(`${videoId}: WARNING the touch tap never reached the page, so this run cannot tell whether a tap starts playback`);
   log(`${videoId}: TOUCH TAP ON THE APP'S PLAY BUTTON ${started ? 'STARTED' : 'DID NOT START'} PLAYBACK (state ${await state()}, t=${await time()})`);
   if (!started) {
-    failures.push(`${videoId}: a touch tap on the app's play button did not start the video (state ${await state()})`);
+    failures.push(`${videoId}: a touch tap on the app's play button did not start the video (state ${await state()}; tap ${tr && tr.ev.length ? 'reached the page' : 'did NOT reach the page'}; app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'no player method'})`);
     await save(driver, `${videoId}-tap-did-not-start`);
     await player('(player.playVideo(), 1)');
     await at('start-api', 1500, 5000);
@@ -265,8 +293,10 @@ async function run(driver, videoId) {
   await at('playing', 6000);
   await tap(0.2, 0.5); // the iPhone bug: a tap on the playing video
   await at('tap-while-playing', 300, 800, 2500);
+  await tapReport('tap on the video');
   await tap(0.8, 0.25);
   await at('tap2-while-playing', 300, 2000);
+  await tapReport('second tap on the video');
   await player('(player.pauseVideo(), 1)');
   await at('paused', 1500, 5000);
   await player('(player.seekTo(player.getCurrentTime() + 30, true), 1)');
