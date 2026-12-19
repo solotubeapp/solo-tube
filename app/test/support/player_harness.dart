@@ -161,6 +161,10 @@ Future<PlayerHarness> pumpPlayer(
         path: '/watch/:id',
         builder: (_, s) => PlayerScreen(key: ValueKey(s.pathParameters['id']), videoId: s.pathParameters['id']!),
       ),
+      GoRoute(
+        path: '/channel/:id',
+        builder: (_, s) => Scaffold(body: Center(child: Text('route:channel ${s.pathParameters['id']}'))),
+      ),
     ],
   );
   addTearDown(router.dispose);
