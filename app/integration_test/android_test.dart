@@ -224,7 +224,11 @@ void main() {
           m = await check('$id-02-start-wait${i + 1}');
         }
         if (m['state'] != 1) {
-          blocked = RegExp(r'not a bot|Sign in to confirm').hasMatch('${m['err'] ?? ''}');
+          // The app swaps a refused video for its thumbnail, so YouTube's own message
+          // may be gone by now: the app's can't-play line says the same.
+          blocked =
+              RegExp(r'not a bot|Sign in to confirm').hasMatch('${m['err'] ?? ''}') ||
+              find.textContaining("can't play this video right now").evaluate().isNotEmpty;
           fail(
             blocked
                 ? 'BLOCKED: $id: YouTube refused playback on this runner ("Sign in to confirm you\'re not a bot"); play, pause, seek, next/previous sentence and loop could not be tested'

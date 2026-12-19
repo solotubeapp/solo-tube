@@ -37,10 +37,14 @@ class ProfileScreen extends ConsumerWidget {
               border: Border.all(color: p.border),
             ),
             clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(height: 1, color: p.border, indent: 16), children[i]],
-              ],
+            // Own Material so the rows' ink shows over the card's colour.
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(height: 1, color: p.border, indent: 16), children[i]],
+                ],
+              ),
             ),
           ),
         ],
