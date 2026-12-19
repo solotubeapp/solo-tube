@@ -10,7 +10,10 @@
 //    builds block as cleartext (QA round 6 Android N5);
 //  - share links: SHARE_BASE (default https://solotube-preview.web.app, AppConfig.shareBase)
 //    must be https:// on the same host as -Psolotube.linkHost (the app-links host in the
-//    manifest), else shared and invite links don't open the app.
+//    manifest), else shared and invite links don't open the app;
+//  - the public site: SITE_BASE (default https://solotube-preview.web.app,
+//    AppConfig.siteBase: Terms, Privacy, support) must be https://, else those links
+//    open over cleartext or not at all (QA round 7 Android L9).
 // The static web-preview data source (DATA_SOURCE=static) needs no Firebase and no backend.
 //
 // An app bundle (flutter build appbundle) only goes to Google Play, so a problem fails it;
@@ -29,6 +32,7 @@ fun dartDefines(): Map<String, String> =
 /// Defaults shared with build.gradle.kts (linkHost) and lib/core/config.dart (SHARE_BASE).
 val defaultLinkHost = "solotube-preview.web.app"
 val defaultShareBase = "https://solotube-preview.web.app"
+val defaultSiteBase = "https://solotube-preview.web.app"
 
 fun httpsHost(url: String): String? =
     runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() }?.host
@@ -75,6 +79,10 @@ val releaseProblems: List<String> = buildList {
             "SHARE_BASE host $shareHost differs from the app-links host $linkHost (-Psolotube.linkHost): " +
                 "shared and invite links would open the browser, not the app. Use the same host for both.",
         )
+    }
+    val site = defines["SITE_BASE"]?.takeIf { it.isNotBlank() } ?: defaultSiteBase
+    if (httpsHost(site) == null) {
+        add("SITE_BASE=$site is not an https:// URL: Terms, Privacy Policy and support links would not open.")
     }
 }
 
