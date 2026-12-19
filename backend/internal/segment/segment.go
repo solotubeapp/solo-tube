@@ -24,6 +24,8 @@ const (
 	TargetChars = 40
 	// minPartChars keeps a soft split from leaving a tiny fragment.
 	minPartChars = 12
+	// shortPartChars: pieces shorter than this pay a little per missing character.
+	shortPartChars = 22
 	// oneLineChars is about what fits one line on a phone at the default size.
 	oneLineChars = 44
 	MaxDuration  = 7.0
@@ -77,13 +79,16 @@ var (
 		"which", "that", "when", "if", "or", "where", "while", "who", "then", "until", "although", "though",
 		"since", "unless", "as", "the", "a", "an", "to", "it", "its", "this", "these", "those", "i", "you",
 		"he", "she", "we", "they", "my", "your", "our", "their", "his", "her", "not", "is", "are", "was",
-		"were", "will", "would", "can", "could", "there", "what", "how", "why")
+		"were", "will", "would", "can", "could", "there", "what", "how", "why",
+		"upon", "within", "around", "toward", "towards", "beyond", "among", "amongst", "throughout", "onto", "than")
 	prep = set("in", "on", "at", "for", "with", "from", "by", "about", "into", "through",
-		"over", "under", "after", "before", "during", "without", "between", "across", "against")
+		"over", "under", "after", "before", "during", "without", "between", "across", "against",
+		"upon", "within", "around", "toward", "towards", "beyond", "among", "amongst", "throughout", "onto")
 	badEnd = set("the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "my", "your",
 		"his", "her", "our", "their", "its", "this", "these", "those", "is", "are",
 		"was", "were", "be", "and", "or", "but", "i", "you", "we", "they", "it's",
-		"i'm", "very", "more", "most", "not", "just", "from", "by", "into", "like")
+		"i'm", "very", "more", "most", "not", "just", "from", "by", "into", "like",
+		"upon", "within", "around", "toward", "towards", "among", "amongst", "onto", "than")
 	article  = set("a", "an", "the")
 	particle = set("out", "up", "off", "down", "away", "back")
 	abbr     = set("mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "u.s.", "e.g.", "i.e.", "etc.", "no.")
@@ -287,10 +292,13 @@ func breakCost(ts []token, i int) float64 {
 		c += 4 // "the southern part | of", "rose out | of": both bind tightly
 	}
 	if !natural && !goodStart[np] {
-		c += 6 // mid-phrase
+		c += 9 // mid-phrase
 	}
 	if badEnd[Norm(prev)] {
 		c += 40
+	}
+	if (np == "and" || np == "or" || np == "by" || np == "to") && i+1 < len(ts) && Norm(ts[i+1].t) == Norm(prev) {
+		c += 15 // a fixed pair: "over | and over", "more | and more", "day | by day"
 	}
 	return c
 }
@@ -316,6 +324,11 @@ func cueCost(n, chars int, dur float64, whole bool) float64 {
 		}
 		if chars < minPartChars {
 			c += 12
+		}
+		if chars < shortPartChars {
+			// A run of short pieces reads as stutter ("channel is underpinned"): prefer
+			// fewer, fuller lines when a sentence has to be split anyway.
+			c += float64(shortPartChars-chars) * 0.5
 		}
 		if dur < minPartDuration {
 			c += 15

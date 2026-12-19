@@ -1,0 +1,57 @@
+package segment
+
+import (
+	"strings"
+	"testing"
+)
+
+// fakeTimed times each word by its length at cps characters per second, with a short
+// pause after a comma, as Whisper word timings roughly look.
+func fakeTimed(s string, cps float64) ([]Segment, []Word) {
+	var ws []Word
+	t := 0.0
+	for _, w := range strings.Fields(s) {
+		d := float64(len(w)+1) / cps
+		ws = append(ws, Word{W: strings.Trim(w, ",."), S: t, E: t + d})
+		t += d + 0.03
+		if strings.HasSuffix(w, ",") {
+			t += 0.2
+		}
+	}
+	return []Segment{{Text: s, S: 0, E: t}}, ws
+}
+
+// Lines from the first real batch run (2026-12-19) that were cut mid-phrase into
+// fragments of about a second ("channel is underpinned").
+func TestNoFragmentedPhrases(t *testing.T) {
+	cases := []struct {
+		text string
+		bad  []string // "a|b": a cue must not end with a while the next starts with b
+	}{
+		{"Almost every single primitive building channel is underpinned by countless different lies, and we've got tons of evidence to prove it.",
+			[]string{"building|channel", "underpinned|by"}},
+		{"After sifting through forum post upon forum post about the ways in which these primitive builders lie, in order to generate sometimes up to 500 million views per video, users continued to mention one name over and over, crediting him as legitimate amongst the sea of phonies.",
+			[]string{"forum|post", "over|and"}},
+	}
+	for _, cps := range []float64{14, 18} {
+		for _, tc := range cases {
+			segs, ws := fakeTimed(tc.text, cps)
+			cues := Cut(segs, ws)
+			for i := 1; i < len(cues); i++ {
+				prev := strings.Fields(cues[i-1].Text)
+				next := strings.Fields(cues[i].Text)
+				pair := Norm(prev[len(prev)-1]) + "|" + Norm(next[0])
+				for _, b := range tc.bad {
+					if pair == b {
+						t.Errorf("cps %.0f: cut %q | %q", cps, cues[i-1].Text, cues[i].Text)
+					}
+				}
+			}
+			for _, c := range cues {
+				if n := len([]rune(c.Text)); n > oneLineChars+4 {
+					t.Errorf("cps %.0f: cue too long for one line (%d): %q", cps, n, c.Text)
+				}
+			}
+		}
+	}
+}

@@ -37,6 +37,15 @@ func TestRealTranscripts(t *testing.T) {
 			st := segment.Measure(cues)
 			t.Logf("cues=%d maxChars=%d overChars=%d overDur=%d underDur=%d overCPS=%d wpm=%.0f",
 				st.Cues, st.MaxChars, st.OverChars, st.OverDur, st.UnderDur, st.OverCPS, st.WordsPerMinute)
+			short, total := 0, 0
+			for _, c := range cues {
+				n := len([]rune(c.Text))
+				total += n
+				if n < 20 {
+					short++
+				}
+			}
+			t.Logf("avgChars=%.1f short(<20)=%d", float64(total)/float64(len(cues)), short)
 			if st.Overlaps > 0 || st.OverChars > 0 {
 				t.Errorf("hard limits broken: %+v", st)
 			}
