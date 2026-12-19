@@ -94,6 +94,19 @@ func TestExplainManyEdges(t *testing.T) {
 	if _, _, err := e.ExplainMany(ctx, in, []int{2, 4}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+	// The same for a single line (no batch call).
+	ctx, cancel = context.WithCancel(bg)
+	e.LLM = &script{handle: func(int32, llm.Request) (llm.Response, error) {
+		cancel()
+		return llm.Response{}, errors.New("aborted")
+	}}
+	if _, _, err := e.ExplainMany(ctx, in, []int{2}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	e.LLM = &script{handle: func(int32, llm.Request) (llm.Response, error) { return llm.Response{}, llm.ErrQuotaExhausted }}
+	if _, _, err := e.ExplainMany(bg, in, []int{2}); !errors.Is(err, llm.ErrQuotaExhausted) {
+		t.Fatal(err)
+	}
 	calls := &script{handle: func(int32, llm.Request) (llm.Response, error) { return llm.Response{}, llm.ErrQuotaExhausted }}
 	e.LLM = calls
 	if _, _, err := e.ExplainMany(bg, in, []int{2, 4}); !errors.Is(err, llm.ErrQuotaExhausted) || calls.n.Load() != 1 {
@@ -227,6 +240,16 @@ func TestFirstCacheFailures(t *testing.T) {
 	}
 	if a2, err := service(env, failAt{}).First(bg, in); err != nil || a2.Meaning != a.Meaning {
 		t.Fatalf("cached: %v", err)
+	}
+	// An answer made for an older version of the line is replaced.
+	env.Exec(`UPDATE explain_cache SET sentence = 'an older line', answer = '{"meaning": "old"}'`)
+	if a3, err := service(env, failAt{}).First(bg, in); err != nil || a3.Meaning == "old" {
+		t.Fatalf("older line served: %+v %v", a3, err)
+	}
+	// Storing the new answer fails.
+	env.Exec(`DELETE FROM explain_cache`)
+	if _, err := service(env, failAt{failSQL: "INSERT INTO explain_cache"}).First(bg, in); !errors.Is(err, errDB) {
+		t.Fatal(err)
 	}
 	// Reading the cache fails; the focus answer's fallback read fails.
 	if _, err := service(env, failAt{at: 1}).First(bg, in); !errors.Is(err, errDB) {
