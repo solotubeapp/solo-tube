@@ -122,3 +122,27 @@ void ytSetInputLocked(String key, bool locked) {
     }
   } catch (_) {}
 }
+
+/// Turns the player page's crop on (YouTube's UI hidden outside the visible area)
+/// or off (during an ad, so its Skip button can be reached) for the player keyed
+/// [key]. See assets/player/player.html.
+void ytSetCrop(String key, bool on) {
+  final id = _elementId(key);
+  try {
+    final frames = web.document.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      final frame = frames.item(i);
+      if (frame == null || !frame.isA<web.HTMLIFrameElement>()) continue;
+      final f = frame as web.HTMLIFrameElement;
+      final doc = f.contentDocument;
+      if (doc == null || doc.getElementById(id) == null) continue;
+      final root = doc.documentElement;
+      if (root == null) continue;
+      if (on) {
+        root.classList.remove('st-uncrop');
+      } else {
+        root.classList.add('st-uncrop');
+      }
+    }
+  } catch (_) {}
+}
