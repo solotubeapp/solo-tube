@@ -82,8 +82,13 @@ class _DemoPlayer extends StatelessWidget {
   /// The video scene's height (smaller on short screens).
   final double sceneHeight;
 
+  /// Players narrower than this give the word popup their whole width.
+  static const narrowWidth = 300.0;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => _build(box.maxWidth < narrowWidth));
+
+  Widget _build(bool narrow) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
@@ -195,14 +200,19 @@ class _DemoPlayer extends StatelessWidget {
               ],
             ),
             // The word popup over the scene; on a narrow phone it keeps inside the
-            // player (the meaning used to run off the card on iPhone SE).
+            // player (the meaning used to run off the card on iPhone SE). Its bottom
+            // stays just above the subtitle, however tall it gets, and a narrow player
+            // gives it the whole width so it stays short (QA round 5, iPhone L6: it
+            // covered "My daily commute costs more…" at 320x568).
             Positioned(
-              left: 56,
+              left: narrow ? 12 : 56,
               right: 12,
-              top: sceneHeight - 90,
+              top: 0,
+              height: sceneHeight + 4, // the subtitle starts 10 px below the scene
               child: Align(
-                alignment: Alignment.centerLeft,
+                alignment: Alignment.bottomLeft,
                 child: Container(
+                  key: const ValueKey('demo-word-popup'),
                   constraints: const BoxConstraints(maxWidth: 250),
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                   decoration: BoxDecoration(
@@ -212,6 +222,7 @@ class _DemoPlayer extends StatelessWidget {
                     boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 30, offset: Offset(0, 12))],
                   ),
                   child: const Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text.rich(

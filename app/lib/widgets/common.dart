@@ -368,9 +368,13 @@ class _ThumbImageState extends State<ThumbImage> {
 /// so screen readers announce whether it is chosen (`aria-checked` on the web; a
 /// plain `selected` only becomes `aria-current` there).
 class ChoiceSemantics extends StatelessWidget {
-  const ChoiceSemantics({super.key, required this.selected, required this.child, this.multiple = false, this.label});
+  const ChoiceSemantics({super.key, required this.selected, required this.child, this.multiple = false, this.label, this.onTap});
   final bool selected, multiple;
   final String? label;
+
+  /// The tap, when [child]'s own semantics are left out (a Material chip that would
+  /// describe itself as a checkbox).
+  final VoidCallback? onTap;
   final Widget child;
 
   @override
@@ -380,6 +384,7 @@ class ChoiceSemantics extends StatelessWidget {
     selected: selected,
     inMutuallyExclusiveGroup: !multiple,
     label: label,
+    onTap: onTap,
     child: child,
   );
 }

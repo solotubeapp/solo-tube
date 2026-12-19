@@ -253,6 +253,29 @@ void main() {
     expect(h.logged.any((e) => e.$1 == 'clip_save'), isTrue);
   });
 
+  for (final size in const [Size(412, 839), Size(375, 553), Size(320, 568)]) {
+    testWidgets('"Clip saved" floats over the video, not over Watch full video (QA round 5 L8), ${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+      await tester.runAsync(loadFonts);
+      await pumpClips(tester, threeClips(), shell: true, size: size);
+      await tester.pumpAndSettle();
+      final handle = tester.ensureSemantics();
+      final watchFull = tester.getRect(find.bySemanticsLabel(RegExp('^Watch full video')).first);
+      final controls = tester.getRect(find.bySemanticsLabel('Replay clip').first);
+      final video = tester.getRect(find.byType(AspectRatio).first);
+      await tester.tap(find.bySemanticsLabel('Save clip').first);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      final toast = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
+      expect(toast.bottom, lessThanOrEqualTo(video.bottom), reason: 'over the video');
+      expect(toast.top, greaterThanOrEqualTo(video.top));
+      expect(toast.overlaps(watchFull), isFalse);
+      expect(toast.overlaps(controls), isFalse);
+      handle.dispose();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing, reason: 'gone after 2 s');
+    });
+  }
+
   testWidgets('Following with no clips shows an empty state that leads to For You', (tester) async {
     await pumpClips(tester, threeClips());
     await tester.tap(find.text('Following'));

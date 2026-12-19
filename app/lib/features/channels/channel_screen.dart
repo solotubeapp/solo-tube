@@ -11,6 +11,7 @@ import '../../models/models.dart';
 import '../../models/profile_models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tap_target.dart';
 import '../words/words_screen.dart' show meaningColor;
 import 'channel_widgets.dart';
 import 'follow_controller.dart';
@@ -232,12 +233,14 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
               children: [
                 Expanded(
                   child: SizedBox(
-                    height: 44,
+                    height: minTapTarget(context), // 44 px to look at (QA round 5: 44 dp on Android)
                     child: FilledButton(
                       onPressed: () => toggleFollow(context, ref, c.id, !following, title: c.title),
                       style: FilledButton.styleFrom(
                         backgroundColor: following ? p.surface : p.primaryFill,
                         foregroundColor: following ? p.text : p.primaryInk,
+                        fixedSize: const Size.fromHeight(44),
+                        tapTargetSize: MaterialTapTargetSize.padded,
                         shape: const StadiumBorder(),
                         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
                       ),
@@ -251,7 +254,7 @@ class _ChannelScreenState extends ConsumerState<ChannelScreen> {
                     ),
                   ),
                 ),
-                if (following) ...[const SizedBox(width: 10), MuteBellButton(channel: c.ref, muted: c.muted, size: 44)],
+                if (following) ...[const SizedBox(width: 8), MuteBellButton(channel: c.ref, muted: c.muted, size: 44)], // the bell's touch target adds 2 px
               ],
             ),
           ),
@@ -545,6 +548,9 @@ class _Tabs extends StatelessWidget {
         child: InkWell(
           onTap: () => onChanged(t),
           child: Container(
+            // A full-size touch target (QA round 5: 41 px): the room goes above the label.
+            constraints: BoxConstraints(minHeight: minTapTarget(context)),
+            alignment: Alignment.bottomLeft,
             padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
             margin: const EdgeInsets.only(right: 22),
             decoration: BoxDecoration(

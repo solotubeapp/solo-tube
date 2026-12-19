@@ -9,6 +9,8 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 import '../../core/app_frame.dart';
 import '../../core/entitlements.dart';
 import '../../core/events.dart';
+import '../../core/platform/back_trap.dart';
+import '../../core/platform/browser_history.dart';
 import '../../core/pos.dart';
 import '../../core/providers.dart';
 import '../../core/words.dart';
@@ -24,6 +26,7 @@ import 'dictation_items.dart';
 import 'limit_sheet.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/nav.dart';
+import '../../widgets/tap_target.dart';
 
 /// Opens dictation (all sentences, or one video's), or the "come back tomorrow"
 /// sheet over the current screen when today's Free sentences are used up. Entry
@@ -94,11 +97,14 @@ Future<DictationLimitChoice?> showDictationLimit(BuildContext context, WidgetRef
 
 /// Dictation: listen to a sentence from a video, type it, see what was right.
 class DictationScreen extends ConsumerStatefulWidget {
-  const DictationScreen({super.key, this.videoId});
+  const DictationScreen({super.key, this.videoId, this.history});
 
   /// Only sentences from this video (opened from a video); null = saved words and
   /// recently watched videos.
   final String? videoId;
+
+  /// The browser's history (tests pass a fake); the platform's by default.
+  final BrowserHistory? history;
 
   @override
   ConsumerState<DictationScreen> createState() => _DictationScreenState();
@@ -129,11 +135,27 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   bool _hasText = false;
   void _onInput() {
     final has = _input.text.trim().isNotEmpty;
-    if (has != _hasText) setState(() => _hasText = has);
+    if (has == _hasText) return;
+    setState(() => _hasText = has);
+    _syncBackTrap();
+  }
+
+  /// Web: the browser's Back asks before dropping a typed answer, like the close
+  /// button and the system Back (PopScope, which go_router doesn't consult for the
+  /// browser's history) do (QA round 5 Android M4, round 4 #13).
+  late final BackTrap _backTrap = BackTrap(widget.history);
+
+  void _syncBackTrap() {
+    if (_unchecked && !_backTrap.armed) {
+      _backTrap.arm(() => unawaited(_leave()));
+    } else if (!_unchecked && _backTrap.armed) {
+      _backTrap.release();
+    }
   }
 
   @override
   void dispose() {
+    _backTrap.dispose();
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -141,7 +163,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     super.dispose();
   }
 
-  void _close() => popOrGo(context, '/words');
+  void _close() {
+    _backTrap.release(); // its extra entry goes first, then the page
+    popOrGo(context, '/words');
+  }
 
   /// A typed answer that hasn't been checked yet would be lost by leaving.
   bool get _unchecked => _hasText && _result == null;
@@ -157,7 +182,11 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         confirmLabel: 'Leave',
         confirmKey: const ValueKey('dictation-leave'),
       );
-      if (!ok || !mounted) return;
+      if (!mounted) return;
+      if (!ok) {
+        _syncBackTrap(); // a browser Back used up the trap: the next one asks again
+        return;
+      }
     }
     _close();
   }
@@ -188,6 +217,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
       _result = r;
       _missed = missed;
     });
+    _syncBackTrap();
     // Bring the feedback into view, and the missed-word card once it has loaded,
     // so nothing stays hidden under the pinned Next button.
     _revealResult();
@@ -316,8 +346,12 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
                   Expanded(
                     child: quota.counterText == null
                         ? const SizedBox.shrink()
-                        : GestureDetector(
+                        // The whole height of the row answers the tap (QA round 5: 16 px).
+                        : TapTarget(
                             onTap: () => showDictationLimit(context, ref),
+                            label: quota.counterText,
+                            width: false,
+                            alignment: Alignment.centerRight,
                             child: Text(
                               quota.counterText!,
                               key: const ValueKey('dictation-counter'),
@@ -525,11 +559,13 @@ class _AudioCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    // The chips' touch targets reach 7 px above and below them (the gaps
+                    // around them make up for it).
+                    const SizedBox(height: 9),
                     Wrap(
                       alignment: WrapAlignment.center,
                       spacing: 8,
-                      runSpacing: 8,
+                      runSpacing: 0,
                       children: [
                         _Chip(label: '0.75x', bold: true, selected: audio.slow, semantics: 'Slow speed', onTap: () => audio.setSlow(!audio.slow)),
                         _Chip(
@@ -545,14 +581,14 @@ class _AudioCard extends StatelessWidget {
                       ],
                     ),
                     if (hint) ...[
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 7),
                       Text(
                         dictationHint(item.en),
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 16, height: 1.5, letterSpacing: 1.2, color: p.text2, fontWeight: FontWeight.w600),
                       ),
                     ],
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 9),
                     Text(
                       audio.failed ? 'This video can’t be played here. Try the next sentence.' : (item.videoTitle.isEmpty ? '' : 'From “${item.videoTitle}”'),
                       textAlign: TextAlign.center,
@@ -583,31 +619,37 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final fg = selected ? context.pal.accent : p.text;
+    // 34 px to look at, a full-size touch target (QA round 5).
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       label: semantics,
-      child: Material(
-        color: p.raised,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: selected ? p.text : Colors.transparent),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Container(
-            height: 34,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 6)],
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: fg),
-                ),
-              ],
+      child: TapTarget(
+        onTap: onTap,
+        width: false,
+        child: Material(
+          color: p.raised,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: selected ? p.text : Colors.transparent),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 6)],
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: fg),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -616,16 +658,17 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Wrong words red (struck through); the right words green, missing ones underlined.
+/// Mistakes are red: struck through in the answer, bold in the sentence. Green means
+/// right everywhere else in the app ("Got it", "Saved"), so it never marks a miss
+/// (QA round 5: missed words were green).
 Color _red(BuildContext context) => context.pal.danger;
-Color _green(BuildContext context) => context.pal.accent;
 
 /// The checked answer as two lines (review #28: one interleaved line was hard to
 /// read): what the learner wrote, wrong and extra words struck through in red; then
-/// the sentence, the words they missed or got wrong in green (missing ones
+/// the sentence, the words they missed or got wrong in bold red (missing ones
 /// underlined). A perfect answer is just the sentence.
 ///
-/// A small spelling slip counts as right, so it isn't green like a miss: it gets a
+/// A small spelling slip counts as right, so it isn't red like a miss: it gets a
 /// wavy gold underline on both lines, and a key under the result says which is
 /// which (QA round 4 #19: "option" for "options" and a left-out "the" looked the
 /// same next to "6 of 7 right").
@@ -637,7 +680,7 @@ class _ResultView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final red = TextStyle(color: _red(context), decoration: TextDecoration.lineThrough, decorationColor: _red(context));
-    final green = TextStyle(color: _green(context), fontWeight: FontWeight.w700);
+    final miss = TextStyle(color: _red(context), fontWeight: FontWeight.w700);
     const slip = TextStyle(decoration: TextDecoration.underline, decorationStyle: TextDecorationStyle.wavy, decorationColor: StColors.gold);
     final hasSlip = result.tokens.any((t) => t.mark == WordMark.typo);
     final hasMiss = result.tokens.any((t) => t.mark == WordMark.wrong || t.mark == WordMark.missing);
@@ -661,10 +704,10 @@ class _ResultView extends StatelessWidget {
             WordMark.correct => (t.text, null),
             WordMark.missing => (
               t.text,
-              green.copyWith(decoration: TextDecoration.underline, decorationColor: _green(context), decorationStyle: TextDecorationStyle.dotted),
+              miss.copyWith(decoration: TextDecoration.underline, decorationColor: _red(context), decorationStyle: TextDecorationStyle.dotted),
             ),
             WordMark.typo => (t.text, slip),
-            _ => (t.text, green),
+            _ => (t.text, miss),
           },
     ]);
     Widget label(String text) => Padding(
@@ -690,11 +733,17 @@ class _ResultView extends StatelessWidget {
         children: [
           if (!result.perfect) ...[
             label('YOU WROTE'),
-            Text.rich(TextSpan(style: style, children: wrote), key: const ValueKey('dictation-wrote')),
+            Text.rich(
+              TextSpan(style: style, children: wrote),
+              key: const ValueKey('dictation-wrote'),
+            ),
             const SizedBox(height: 12),
             label('THE SENTENCE'),
           ],
-          Text.rich(TextSpan(style: style, children: sentence), key: const ValueKey('dictation-sentence')),
+          Text.rich(
+            TextSpan(style: style, children: sentence),
+            key: const ValueKey('dictation-sentence'),
+          ),
           if (hasSlip) ...[
             const SizedBox(height: 10),
             Text.rich(
@@ -702,10 +751,7 @@ class _ResultView extends StatelessWidget {
               TextSpan(
                 style: TextStyle(fontSize: 12, height: 1.4, color: p.muted),
                 children: [
-                  if (hasMiss) ...[
-                    TextSpan(text: 'Green', style: green),
-                    const TextSpan(text: ': missed or wrong. '),
-                  ],
+                  if (hasMiss) ...[TextSpan(text: 'Red', style: miss), const TextSpan(text: ': missed or wrong. ')],
                   const TextSpan(text: 'Wavy', style: slip),
                   const TextSpan(text: ': small spelling slip, counted right.'),
                 ],
@@ -742,7 +788,7 @@ class _Feedback extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(good ? Icons.check_rounded : Icons.hearing_rounded, size: 18, color: good ? _green(context) : p.muted),
+            child: Icon(good ? Icons.check_rounded : Icons.hearing_rounded, size: 18, color: good ? p.accent : p.muted),
           ),
           const SizedBox(width: 10),
           Expanded(

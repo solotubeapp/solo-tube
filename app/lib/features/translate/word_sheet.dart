@@ -107,7 +107,10 @@ class _WordSheetState extends ConsumerState<WordSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.only(top: 10, bottom: mq.size.height < 700 ? 10 : 14),
+            // 4 px of the gap below sit inside the scrolling details: Share and Close
+            // rise 4 px above the word, and the list would cut their touch targets
+            // there (QA round 5: 48x44).
+            padding: EdgeInsets.only(top: 10, bottom: mq.size.height < 700 ? 6 : 10),
             child: Center(
               child: Container(
                 width: 40,
@@ -120,7 +123,7 @@ class _WordSheetState extends ConsumerState<WordSheet> {
           // they are on screen without scrolling even on a short phone browser.
           Flexible(
             child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, e == null ? 24 + mq.padding.bottom : 14),
+              padding: EdgeInsets.fromLTRB(20, 4, 20, e == null ? 24 + mq.padding.bottom : 14),
               child: entry.when(
                 data: (e) => _content(e),
                 loading: () => _header(null, loading: true),

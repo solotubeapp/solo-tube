@@ -16,6 +16,7 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/notifications/push_messaging.dart';
 import 'package:solo_tube/features/notifications/system_notifications.dart';
 import 'package:solo_tube/firebase_options.dart';
+import 'package:solo_tube/models/growth.dart';
 
 /// Round 4 Android QA: Firebase on Android/iOS, release signing, backups, notifications,
 /// large screens, dev networking and branding.
@@ -104,12 +105,89 @@ void main() {
     });
 
     test('a restored install (old phone\'s preferences, empty install store) gets a new id and key', () async {
-      SharedPreferences.setMockInitialValues({'device_id': 'old-phone-id', 'device_key': 'old-phone-key', 'onboarded': true});
-      final local = await LocalStore.open(secrets: await AsyncInstallSecrets.open(SharedPreferencesAsync()));
+      SharedPreferences.setMockInitialValues({'device_id': 'old-phone-id', 'device_key': 'old-phone-key', 'guest_id': 'old-guest', 'onboarded': true});
+      final local = await LocalStore.open(secrets: await AsyncInstallSecrets.open(SharedPreferencesAsync()), updatedInPlace: () async => false);
       expect(local.deviceId, isNot('old-phone-id'));
       expect(local.deviceKey, isNot('old-phone-key'));
+      expect(local.guestId, isNull, reason: 'a new guest, as with Firebase\'s anonymous session (QA round 5 L7)');
       expect(local.onboarded, isTrue, reason: 'learner preferences do come back');
-      expect((await SharedPreferences.getInstance()).containsKey('device_id'), isFalse);
+      final main = await SharedPreferences.getInstance();
+      expect(main.containsKey('device_id'), isFalse);
+      expect(main.containsKey('guest_id'), isFalse);
+    });
+
+    test('an update from a build before the move keeps this phone\'s id, key and guest (QA round 5 L7)', () async {
+      SharedPreferences.setMockInitialValues({
+        'device_id': 'this-phone-id',
+        'device_key': 'this-phone-key',
+        'guest_id': 'this-guest',
+        'pending_merge_token': 't',
+        'pending_merge_at': DateTime.now().millisecondsSinceEpoch, // an int in older builds
+        'onboarded': true,
+      });
+      final local = await LocalStore.open(secrets: await AsyncInstallSecrets.open(SharedPreferencesAsync()), updatedInPlace: () async => true);
+      expect(local.deviceId, 'this-phone-id', reason: 'the same device for the server: no stale entry in Devices');
+      expect(local.deviceKey, 'this-phone-key');
+      expect(local.guestId, 'this-guest');
+      expect(local.pendingMerge?.$1, 't');
+      final main = await SharedPreferences.getInstance();
+      for (final k in InstallSecrets.keys) {
+        expect(main.containsKey(k), isFalse, reason: '$k moved out of the backed-up preferences');
+      }
+      // The next launch reads them from the install store.
+      final again = await LocalStore.open(
+        secrets: await AsyncInstallSecrets.open(SharedPreferencesAsync()),
+        updatedInPlace: () async => fail('nothing left to move'),
+      );
+      expect(again.deviceId, 'this-phone-id');
+      expect(again.guestId, 'this-guest');
+    });
+
+    test('an update never overwrites what the install store already has', () async {
+      final store = SharedPreferencesAsync();
+      await store.setString('device_id', 'install-id');
+      SharedPreferences.setMockInitialValues({'device_id': 'stale-id', 'device_key': 'old-key'});
+      final local = await LocalStore.open(secrets: await AsyncInstallSecrets.open(store), updatedInPlace: () async => true);
+      expect(local.deviceId, 'install-id');
+      expect(local.deviceKey, 'old-key');
+    });
+
+    test('the guest id lives in the install store too', () async {
+      SharedPreferences.setMockInitialValues({});
+      final local = await LocalStore.open(secrets: await AsyncInstallSecrets.open(SharedPreferencesAsync()));
+      await local.setGuestId('g1');
+      expect(local.guestId, 'g1');
+      expect((await SharedPreferences.getInstance()).containsKey('guest_id'), isFalse);
+    });
+
+    group('updatedInPlace: the install\'s update time after its first install time', () {
+      const channel = MethodChannel('solotube/install');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      for (final (answer, want) in [(true, true), (false, false), (null, false)]) {
+        test('Android says $answer', () async {
+          messenger.setMockMethodCallHandler(channel, (c) async {
+            expect(c.method, 'updatedInPlace');
+            return answer;
+          });
+          expect(await InstallSecrets.updatedInPlace(), want);
+        });
+      }
+
+      test('no answer (an older activity, an error): false, so nothing from a backup is kept', () async {
+        messenger.setMockMethodCallHandler(channel, (c) async => throw PlatformException(code: 'x'));
+        expect(await InstallSecrets.updatedInPlace(), isFalse);
+        messenger.setMockMethodCallHandler(channel, null);
+        expect(await InstallSecrets.updatedInPlace(), isFalse, reason: 'MissingPluginException');
+      });
+
+      test('MainActivity answers it on its own channel', () {
+        final activity = File('android/app/src/main/kotlin/com/solotube/solo_tube/MainActivity.kt').readAsStringSync();
+        expect(activity, contains('const val INSTALL_CHANNEL = "solotube/install"'));
+        expect(activity, contains('"updatedInPlace" -> result.success(updatedInPlace())'));
+        expect(activity, contains('info.lastUpdateTime > info.firstInstallTime'));
+      });
     });
 
     test('without an install store (iOS, web) nothing moves', () async {
@@ -217,6 +295,38 @@ void main() {
     });
   });
 
+  group('app links (QA round 5 Android L5)', () {
+    // Every long link a share card can carry (when no short /s/ link can be made).
+    final targets = <ShareTarget>[
+      const VideoShare('abcdefghijk', at: 12),
+      const SentenceShare('abcdefghijk', cue: 3, startSec: 8.4),
+      const ClipShare('a3daddc3f644'),
+      const WordShare('commute', videoId: 'abcdefghijk', at: 4),
+      const WordShare('commute'),
+      const StreakShare(tzOffsetMinutes: 420),
+    ];
+
+    test('the Android app-link filter covers every share card\'s long link', () {
+      final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      final filter = RegExp(r'<intent-filter android:autoVerify="true">([\s\S]*?)</intent-filter>').firstMatch(manifest)!.group(1)!;
+      final paths = RegExp(r'android:path="([^"]+)"').allMatches(filter).map((m) => m.group(1)!).toSet();
+      final prefixes = RegExp(r'android:pathPrefix="([^"]+)"').allMatches(filter).map((m) => m.group(1)!).toSet();
+      for (final t in targets) {
+        final path = Uri.parse(t.path).path;
+        expect(paths.contains(path) || prefixes.any(path.startsWith), isTrue, reason: '${t.path} opens in the browser, not the app');
+      }
+    });
+
+    test('so does the iOS apple-app-site-association template', () {
+      final aasa = File('../deploy/links/apple-app-site-association.template.json').readAsStringSync();
+      final patterns = RegExp(r'\{"/": "([^"]+)"\}').allMatches(aasa).map((m) => m.group(1)!).toSet();
+      bool covered(String path) => patterns.any((p) => p.endsWith('/*') ? path.startsWith(p.substring(0, p.length - 1)) : p == path);
+      for (final t in targets) {
+        expect(covered(Uri.parse(t.path).path), isTrue, reason: t.path);
+      }
+    });
+  });
+
   group('release build config (#2, #9)', () {
     test('release signing from key.properties, strict in CI, no template TODOs', () {
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
@@ -224,11 +334,27 @@ void main() {
       expect(gradle, contains('applicationId = "com.solotube.solo_tube"'));
       expect(gradle, contains('namespace = "com.solotube.solo_tube"'));
       expect(gradle, contains('rootProject.file("key.properties")'));
-      expect(gradle, contains('RELEASE_STRICT'));
       expect(gradle, contains('if (file("google-services.json").exists())'));
+      expect(gradle, contains('apply(from = "release_preflight.gradle.kts")'));
       expect(File('android/settings.gradle.kts').readAsStringSync(), contains('id("com.google.gms.google-services") version'));
       final ignore = File('android/.gitignore').readAsStringSync();
       expect(ignore, allOf(contains('key.properties'), contains('**/*.jks'), contains('**/*.keystore')));
+    });
+
+    test('release preflight (QA round 5 Android L6): key, Firebase and Google sign-in; bundles fail', () {
+      final preflight = File('android/app/release_preflight.gradle.kts').readAsStringSync();
+      expect(preflight, contains('rootProject.file("key.properties")'));
+      // The Firebase values the app reads (lib/firebase_options.dart), else the services file.
+      for (final define in ['FIREBASE_ANDROID_APP_ID', 'FIREBASE_API_KEY_ANDROID', 'FIREBASE_MESSAGING_SENDER_ID', 'GOOGLE_SERVER_CLIENT_ID']) {
+        expect(preflight, contains('"$define"'), reason: define);
+        expect(File('lib/firebase_options.dart').readAsStringSync(), contains("'$define'"), reason: '$define is a define the app reads');
+      }
+      expect(preflight, contains('project.file("google-services.json").exists()'));
+      expect(preflight, contains('defines["DATA_SOURCE"] != "static"'));
+      // An app bundle is strict unless RELEASE_STRICT=0; an APK only with RELEASE_STRICT=1.
+      expect(preflight, contains('val strict = strictEnv == "1" || (bundle && strictEnv != "0")'));
+      expect(preflight, contains('it.endsWith("bundleRelease")'));
+      expect(preflight, contains('throw GradleException('));
     });
 
     test('cleartext HTTP only in debug builds and only to the dev hosts', () {

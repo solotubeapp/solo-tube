@@ -120,9 +120,11 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 10), // same inset as every page header
-              SizedBox(
-                height: 44,
+              // 44 px, taller when large text needs it (QA round 5: 130% text).
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Stack(
+                  alignment: Alignment.center,
                   children: [
                     Positioned(
                       left: 6,
@@ -135,8 +137,9 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                       ),
                     ),
                     Center(
+                      heightFactor: 1,
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           const Text('Flashcards', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                           if (_session.total > 0 && !finished)
@@ -721,10 +724,23 @@ class _EdgeCounters extends StatelessWidget {
       return Column(mainAxisSize: MainAxisSize.min, children: [studyAgain, const SizedBox(height: 8), gotItButton]);
     }
     // Inset from the screen edges as whole pills (QA round 4 #14: half-pills cut by
-    // the edges read as content running off the screen).
+    // the edges read as content running off the screen). When large text makes the
+    // two wider than the screen, the row shrinks to fit rather than cut "Got it"
+    // (QA round 5 Android L2: 130% text on a 320 dp phone).
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(children: [studyAgain, const Spacer(), gotItButton]),
+      child: LayoutBuilder(
+        builder: (context, box) => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: box.maxWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [studyAgain, const SizedBox(width: 8), gotItButton],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

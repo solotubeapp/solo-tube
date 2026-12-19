@@ -5,11 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/models.dart';
 import '../../theme/colors.dart';
+import '../../widgets/snack_bars.dart';
 import 'saved_videos.dart';
 
 /// The "⋮" button of a video row or card: opens [showVideoMenu].
 class VideoMenuButton extends StatelessWidget {
-  const VideoMenuButton({super.key, required this.video, this.showChannel = true, this.size = 44});
+  const VideoMenuButton({super.key, required this.video, this.showChannel = true, this.size = 48});
   final VideoCard video;
 
   /// Offer "Go to channel" (off on that channel's own page).
@@ -79,17 +80,16 @@ Future<void> showVideoMenu(BuildContext context, VideoCard video, {bool showChan
                     HapticFeedback.lightImpact();
                     final now = await saves.setSaved(video, !saved);
                     if (!context.mounted) return;
-                    final messenger = ScaffoldMessenger.of(context);
-                    messenger
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(now ? 'Saved for later' : 'Removed from Saved videos'),
-                          action: now
-                              ? SnackBarAction(label: 'View', onPressed: () => context.push('/saved'))
-                              : SnackBarAction(label: 'Undo', onPressed: () => saves.setSaved(video, true)),
-                        ),
-                      );
+                    PageSnackBars.instance.show(
+                      ScaffoldMessenger.of(context),
+                      actionSnackBar(
+                        context,
+                        content: Text(now ? 'Saved for later' : 'Removed from Saved videos'),
+                        action: now
+                            ? SnackBarAction(label: 'View', onPressed: () => context.push('/saved'))
+                            : SnackBarAction(label: 'Undo', onPressed: () => saves.setSaved(video, true)),
+                      ),
+                    );
                   },
                 ),
                 if (showChannel && video.channel.id.isNotEmpty)

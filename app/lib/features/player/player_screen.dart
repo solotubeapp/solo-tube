@@ -14,6 +14,7 @@ import '../../core/connectivity.dart'; // wave 3
 import '../../core/events.dart';
 import '../../core/orientation.dart';
 import '../../core/platform/back_trap.dart';
+import '../../core/platform/browser_bar.dart';
 import '../../core/providers.dart';
 import '../../data/repository.dart' show NotFoundException;
 import '../../models/community_models.dart' show UnavailableReason;
@@ -267,7 +268,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (was == false && online && s.loadError != null && s.detail == null) s.retry();
     });
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: withBrowserBar(SystemUiOverlayStyle.light, StColors.black),
       child: YoutubePlayerScaffoldLite(
         session: s,
         onWord: (word, line, ctx, wordIndex) => _openWord(word, line, sheetContext: ctx, fullscreen: true, wordIndex: wordIndex),

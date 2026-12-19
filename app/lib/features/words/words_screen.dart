@@ -10,6 +10,8 @@ import '../../core/words.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/snack_bars.dart';
+import '../../widgets/tap_target.dart';
 import '../dictation/dictation_screen.dart';
 import '../translate/pronouncer.dart';
 import 'word_detail_sheet.dart';
@@ -129,7 +131,8 @@ class _WordsScreenState extends ConsumerState<WordsScreen> {
                         color: p.bg,
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                          // The chips' touch targets reach 7.5 px above and below them.
+                          padding: const EdgeInsets.fromLTRB(16, 8.5, 16, 0),
                           child: Row(
                             children: [
                               _Chip(label: 'All ${words.length}', selected: _filter == null, onTap: () => setState(() => _filter = null)),
@@ -341,24 +344,34 @@ class _PillButton extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, box) {
-            var text = label;
-            final short = shortLabel;
-            if (short != null) {
-              final room = box.maxWidth - (icon != null ? 26 : 0);
+            double widthOf(String text) {
               final painter = TextPainter(
-                text: TextSpan(text: label, style: DefaultTextStyle.of(context).style),
+                text: TextSpan(text: text, style: DefaultTextStyle.of(context).style),
                 textScaler: MediaQuery.textScalerOf(context),
                 textDirection: Directionality.of(context),
                 maxLines: 1,
               )..layout();
-              if (painter.width > room) text = short;
+              final w = painter.width;
               painter.dispose();
+              return w;
             }
+
+            const iconRoom = 26.0; // the icon and its gap
+            var text = label;
+            var withIcon = icon != null;
+            final short = shortLabel;
+            if (short != null && widthOf(label) > box.maxWidth - (withIcon ? iconRoom : 0)) text = short;
+            // Large text on a narrow phone: the label goes before the icon does
+            // (QA round 5 Android L2: "Dictat…" at 130% on 320 dp).
+            if (withIcon && widthOf(text) > box.maxWidth - iconRoom) withIcon = false;
             return Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
-                Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                if (withIcon) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
+                // Still too wide (larger text yet): smaller, never cut.
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1)),
+                ),
               ],
             );
           },
@@ -377,24 +390,32 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    void tap() {
+      HapticFeedback.selectionClick();
+      onTap();
+    }
+
+    // 33 px to look at; the touch target (and the screen reader's frame) is full
+    // size (QA round 5: 33 px tall).
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceSemantics(
         selected: selected,
-        child: Material(
-          color: selected ? p.primaryFill : p.surface,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
+        child: TapTarget(
+          onTap: tap,
+          width: false,
+          child: Material(
+            color: selected ? p.primaryFill : p.surface,
             borderRadius: BorderRadius.circular(10),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onTap();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              child: Text(
-                label,
-                style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.primaryInk : p.text),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: tap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                child: Text(
+                  label,
+                  style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: selected ? p.primaryInk : p.text),
+                ),
               ),
             ),
           ),
@@ -566,13 +587,15 @@ class _WordRow extends ConsumerWidget {
     final notifier = ref.read(savedWordsProvider.notifier);
     final removed = await notifier.remove(word.key);
     if (removed == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('Removed “${removed.entry.lemma}”'),
-          action: SnackBarAction(label: 'Undo', textColor: StColors.green, onPressed: () => notifier.restore(removed)),
-        ),
-      );
+    // The row is gone by now (swiped away): the messenger's context stays.
+    if (!messenger.mounted) return;
+    PageSnackBars.instance.show(
+      messenger,
+      actionSnackBar(
+        messenger.context,
+        content: Text('Removed “${removed.entry.lemma}”'),
+        action: SnackBarAction(label: 'Undo', textColor: StColors.green, onPressed: () => notifier.restore(removed)),
+      ),
+    );
   }
 }

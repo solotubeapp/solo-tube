@@ -58,6 +58,10 @@
                 <data android:path="/clips"/>
                 <data android:path="/invite"/>
                 <data android:path="/streak"/>
+                <!-- Long-link fallbacks when no short /s/ link can be made: a word
+                     card without a video (/search?q=word), a streak card (/home). -->
+                <data android:path="/search"/>
+                <data android:path="/home"/>
             </intent-filter>
         </activity>
         <!-- New-video notifications (wave 2): channel created in MainActivity. -->

@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
+import '../../widgets/snack_bars.dart';
 import 'notifications_controller.dart';
 import 'push_messaging.dart';
 import '../../widgets/nav.dart';
@@ -38,11 +39,12 @@ class _NotifPermissionScreenState extends ConsumerState<NotifPermissionScreen> {
     } else {
       // The system stops asking after a refusal (twice on Android): offer its settings.
       final push = ref.read(pushMessagingProvider);
+      // Shown as this screen closes: it stays on the page underneath, for a while.
+      const off = Text('Notifications are off. You can turn them on in your phone settings.');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Notifications are off. You can turn them on in your phone settings.'),
-          action: push.supported ? SnackBarAction(label: 'Settings', onPressed: push.openSettings) : null,
-        ),
+        push.supported
+            ? actionSnackBar(context, content: off, action: SnackBarAction(label: 'Settings', onPressed: push.openSettings))
+            : const SnackBar(content: off),
       );
     }
     _close();

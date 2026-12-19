@@ -26,6 +26,7 @@ class TapTarget extends StatelessWidget {
     this.selected,
     this.width = true,
     this.height = true,
+    this.alignment = Alignment.center,
   });
 
   final Widget child;
@@ -38,6 +39,10 @@ class TapTarget extends StatelessWidget {
   /// only grow tall).
   final bool width, height;
 
+  /// Where the control sits in the touch area (a chip on the bottom edge of a
+  /// row keeps its place, its touch area reaching up).
+  final AlignmentGeometry alignment;
+
   @override
   Widget build(BuildContext context) {
     final min = minTapTarget(context);
@@ -47,7 +52,7 @@ class TapTarget extends StatelessWidget {
       onTap: onTap,
       child: ConstrainedBox(
         constraints: BoxConstraints(minWidth: width ? min : 0, minHeight: height ? min : 0),
-        child: Center(widthFactor: 1, heightFactor: 1, child: child),
+        child: Align(alignment: alignment, widthFactor: 1, heightFactor: 1, child: child),
       ),
     );
     if (label != null) {
