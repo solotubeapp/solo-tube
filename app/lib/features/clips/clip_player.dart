@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -48,25 +49,25 @@ abstract class ClipPlayback extends ChangeNotifier {
   @visibleForTesting
   static Duration autoplayGrace = const Duration(milliseconds: 2500);
 
-  /// How long YouTube's title bar, logo and "More videos" card may show after a
-  /// start, resume or seek (even with controls off): the clip masks them meanwhile.
-  static const seekMask = Duration(milliseconds: 3500);
+  /// How long YouTube's own centre control (its play/pause disc) may show after a
+  /// start, resume or seek. Its title bar, "More videos" row and logo never show:
+  /// the player page turns them off (app) or crops them off (web), see
+  /// CroppedYoutubePlayerController. The centre one can't be cropped, so on the web
+  /// the clip shows its own opaque button over it meanwhile ([youtubeCentreUp]).
+  static const centreShow = Duration(milliseconds: 5500);
 
-  /// How long the top strip stays masked after the clip first plays (some videos
-  /// show an "includes paid promotion" label there).
-  static const firstStartMask = Duration(seconds: 11);
+  /// Whether YouTube's frame is cross-origin, so its UI is cropped, not turned off
+  /// (the web). Tests set it.
+  static bool web = kIsWeb;
 
   /// After looping, how long to wait for the player to land at the start before
   /// another loop may be asked for (position ticks from before the seek don't count).
   static const loopRetry = Duration(milliseconds: 2500);
 
-  Timer? _seekMaskTimer, _firstStartTimer, _loopGuard;
+  Timer? _centreTimer, _loopGuard;
 
-  /// YouTube may be showing its chrome after a start or seek: mask both strips.
-  bool get recentlySeeked => _seekMaskTimer?.isActive ?? false;
-
-  /// The first seconds of the first play: mask the top strip.
-  bool get firstStartTop => _firstStartTimer?.isActive ?? false;
+  /// Web: YouTube's centre control may be up after a start or seek.
+  bool get youtubeCentreUp => web && (_centreTimer?.isActive ?? false);
 
   // Player hooks --------------------------------------------------------------
   @protected
@@ -165,7 +166,7 @@ abstract class ClipPlayback extends ChangeNotifier {
     if (_disposed || p == playing) return;
     playing = p;
     if (p) {
-      _markSeek(firstStart: !started);
+      _markSeek();
       started = true;
       needsTap = false;
       _tapTimer?.cancel();
@@ -213,14 +214,10 @@ abstract class ClipPlayback extends ChangeNotifier {
     await playerSeek(t);
   }
 
-  void _markSeek({bool firstStart = false}) {
-    if (_disposed) return;
-    _seekMaskTimer?.cancel();
-    _seekMaskTimer = Timer(seekMask, notifyListeners);
-    if (firstStart) {
-      _firstStartTimer?.cancel();
-      _firstStartTimer = Timer(firstStartMask, notifyListeners);
-    }
+  void _markSeek() {
+    if (_disposed || !web) return;
+    _centreTimer?.cancel();
+    _centreTimer = Timer(centreShow, notifyListeners);
     notifyListeners();
   }
 
@@ -242,8 +239,7 @@ abstract class ClipPlayback extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _tapTimer?.cancel();
-    _seekMaskTimer?.cancel();
-    _firstStartTimer?.cancel();
+    _centreTimer?.cancel();
     _loopGuard?.cancel();
     position.dispose();
     super.dispose();
