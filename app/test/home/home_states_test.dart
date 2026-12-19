@@ -11,6 +11,7 @@ import 'package:solo_tube/core/connectivity.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart' show FeedTab, FeedTabX;
+import 'package:solo_tube/features/home/feed_controller.dart';
 import 'package:solo_tube/features/home/home_screen.dart';
 import 'package:solo_tube/features/offline/offline_view.dart';
 import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
@@ -217,4 +218,43 @@ void main() {
       expect(repo.feedCalls.length, feeds + 1);
     });
   });
+
+  testWidgets('a short first page loads the next one, without repeats', (t) async {
+    final repo = _PagedHomeRepo();
+    final c = await _pump(t, repo);
+    expect(repo.cursors, [null, '1']);
+    expect(find.text('Video 0'), findsOneWidget);
+    expect(find.text('Video 1'), findsOneWidget);
+    expect(c.read(feedProvider(FeedTab.forYou)).items.map((v) => v.id), ['vid00000000', 'vid00000001']);
+  });
+
+  test('a next page that fails keeps the cards and the way to more', () async {
+    final repo = _PagedHomeRepo()..failSecond = true;
+    final c = ProviderContainer(overrides: [repositoryProvider.overrideWithValue(repo)]);
+    addTearDown(c.dispose);
+    c.listen(feedProvider(FeedTab.forYou), (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    await c.read(feedProvider(FeedTab.forYou).notifier).loadMore();
+    final s = c.read(feedProvider(FeedTab.forYou));
+    expect(s.items.map((v) => v.id), ['vid00000000']);
+    expect(s.error, isNotNull);
+    expect(s.hasMore, isTrue);
+  });
+}
+
+/// For You in two pages; the second repeats the first card (or fails).
+class _PagedHomeRepo extends _HomeRepo {
+  _PagedHomeRepo() : super((_) => _page());
+  final cursors = <String?>[];
+  bool failSecond = false;
+
+  @override
+  Future<FeedPage> feed(FeedTab tab, {String? cursor}) async {
+    if (tab != FeedTab.forYou) return _page();
+    cursors.add(cursor);
+    if (cursor == null) return FeedPage([card('vid00000000', title: 'Video 0')], '1');
+    if (failSecond) throw _offline;
+    return FeedPage([card('vid00000000', title: 'Video 0'), card('vid00000001', title: 'Video 1')], null);
+  }
 }
