@@ -101,12 +101,13 @@ test('the word card stays on screen and off the tapped word; inside the player i
     if (wb && !(r.x >= wb.x + wb.width || r.x + r.w <= wb.x || r.y >= wb.y + wb.height || r.y + r.h <= wb.y)) problems.push(`${where}: the word card covers the word that was tapped`);
     if (r.inFs === false) problems.push(`${where}: the word card is outside the fullscreen player (invisible in fullscreen)`);
     if (!r.onTop) problems.push(`${where}: something covers the word card`);
-    await page.keyboard.press('Escape');
+    // Its close button (Escape in fullscreen belongs to the browser: it leaves fullscreen).
+    await press(page, card.getByRole('button', { name: /^Close/ }).first());
     await expect(card).toBeHidden();
   };
   await openCard('inline');
   const full = page.getByRole('button', { name: 'Full screen (f)' }).first();
-  if (!/^iphone/.test(device) && (await full.count())) {
+  if (await full.count()) {
     await wake(page, full);
     await press(page, full);
     await page.waitForTimeout(800);

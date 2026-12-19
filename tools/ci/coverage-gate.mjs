@@ -115,6 +115,12 @@ export function changedGaps(uncovered, changed) {
   return out;
 }
 
+/** The gaps not already listed as changed-line misses (the same line under another path form). */
+export function otherGaps(gaps, changedMisses) {
+  const keys = changedMisses.map((m) => m.split(': ')[0]);
+  return gaps.filter((g) => !keys.some((k) => k === g || k.endsWith(`/${g}`) || g.endsWith(`/${k}`)));
+}
+
 function listDart(dir) {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -180,9 +186,9 @@ function main() {
   if (floor === undefined) { console.error(`no floor "${floorKey}" in coverage-floor.json`); process.exit(2); }
   const v = verdict({ hit: r.hit, total: r.total, missingFiles: missing.length, ignores: ignores.length, changedMisses: changedMisses.length, floor });
 
-  const head = `${kind === 'go' ? 'Go statements' : 'Flutter lines'}: ${r.hit}/${r.total} covered (${v.pct.toFixed(2)} %)${floor < 100 ? `, floor ${floor} % (target 100 %)` : ''}`;
+  const head = `${kind === 'go' ? 'Go statements' : 'Flutter lines'}: ${r.hit}/${r.total} covered (${(Math.floor(v.pct * 100) / 100).toFixed(2)} %)${floor < 100 ? `, floor ${floor} % (target 100 %)` : ''}`;
   console.log(head);
-  const list = [...changedMisses, ...missing, ...ignores, ...r.gaps];
+  const list = [...changedMisses, ...missing, ...ignores, ...otherGaps(r.gaps, changedMisses)];
   if (list.length) console.log(`Not covered (${list.length}):\n  ${list.slice(0, 200).join('\n  ')}${list.length > 200 ? `\n  ... ${list.length - 200} more` : ''}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Coverage\n\n${v.ok ? '✅' : '❌'} ${head}\n\n${v.errors.map((e) => `- ${e}\n`).join('')}\n${list.length ? `<details><summary>${list.length} not covered</summary>\n\n\`\`\`\n${list.slice(0, 500).join('\n')}\n\`\`\`\n</details>\n` : ''}\n`);

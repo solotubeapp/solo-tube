@@ -37,7 +37,9 @@ const projects: Project[] = MATRIX.flatMap((d): Project[] => {
   }
   return ENGINES.map(([engine, p]) => ({
     name: `${d.name}-${engine}`,
-    use: { ...p, viewport: { width: d.width!, height: d.height! }, deviceScaleFactor: 1 },
+    // The screen is the window: fullscreen fills it (headless Firefox otherwise sizes a
+    // fullscreen element to its default 1366x768 screen, whatever the viewport).
+    use: { ...p, viewport: { width: d.width!, height: d.height! }, screen: { width: d.width!, height: d.height! }, deviceScaleFactor: 1 },
     metadata: { device: d.name, kind: d.kind },
   }));
 })

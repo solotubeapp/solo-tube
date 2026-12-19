@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { goGaps, lcovGaps, hasCode, changedLines, changedGaps, verdict } from './coverage-gate.mjs';
+import { goGaps, lcovGaps, hasCode, changedLines, changedGaps, verdict, otherGaps } from './coverage-gate.mjs';
 
 test('go: a block counts as covered when any package run covered it (-coverpkg)', () => {
   const r = goGaps('mode: set\na/x.go:1.1,2.2 3 1\na/x.go:3.1,4.2 2 0\na/x.go:3.1,4.2 2 1\na/y.go:5.1,6.2 1 0\n');
@@ -73,4 +73,9 @@ test('verdict: new code is held to 100 % whatever the floor', () => {
   const v = verdict({ hit: 9700, total: 10000, floor: 97, changedMisses: 2 });
   assert.equal(v.ok, false);
   assert.match(v.errors[0], /2 line\(s\) this branch added or changed have no test/);
+});
+
+test('a changed-line miss is not listed twice under another path form', () => {
+  const misses = ['app/lib/a.dart:3: changed by this branch and not covered', 'backend/internal/x.go:9: changed by this branch and not covered'];
+  assert.deepEqual(otherGaps(['lib/a.dart:3', 'lib/a.dart:4', 'github.com/o/r/backend/internal/x.go:9'], misses), ['lib/a.dart:4']);
 });

@@ -35,6 +35,14 @@ async function measure(page: Page, info: TestInfo, step: Step, { fullscreen = fa
   const vp = page.viewportSize()!;
   const a = analyzeFrame(PNG.sync.read(png), { maxBand: fullscreen ? Infinity : MAX_BAND });
   const problems = [...a.problems];
+  if (!a.found) {
+    // Say where the player is, so a failure can be read without the screenshot.
+    const where = await page.evaluate(() => {
+      const f = document.querySelector('iframe[title="YouTube video player"]')?.getBoundingClientRect();
+      return { iframe: f ? [f.x, f.y, f.width, f.height].map(Math.round) : null, scrollY: Math.round(scrollY), inner: [innerWidth, innerHeight] };
+    });
+    problems[problems.length - 1] += ` (${JSON.stringify(where)})`;
+  }
   if (a.found && a.rect && fullscreen) {
     const fillsW = a.rect.w >= vp.width - 2;
     const fillsH = a.rect.h >= vp.height - 2;
@@ -68,9 +76,11 @@ test('the video shows whole and 16:9, inline and in fullscreen', async ({ page }
   const full = page.getByRole('button', { name: 'Full screen (f)' }).first();
   // iPhone Safari has no element fullscreen API, so no button there; everywhere else the
   // button must be there.
-  const iphone = /^iphone/.test(String(info.project.metadata.device));
+  // A browser without the element fullscreen API (iPhone Safari) gets no button; every
+  // other browser must have it.
+  const api = await page.evaluate(() => !!(document.fullscreenEnabled || (document as unknown as { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled));
   await wake(page, full);
-  if (!iphone) await expect(full, 'the Full screen button').toBeVisible();
+  if (api) await expect(full, 'the Full screen button').toBeVisible();
   if (await full.isVisible().catch(() => false)) {
     await press(page, full);
     await page.waitForTimeout(800);
