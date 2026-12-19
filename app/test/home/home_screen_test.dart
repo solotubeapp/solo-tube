@@ -16,6 +16,7 @@ import 'package:solo_tube/theme/colors.dart';
 import '../discover/fakes.dart' show card;
 import '../support/fakes.dart';
 import '../support/harness.dart' show loadFonts;
+import '../support/touch_area.dart';
 
 class _FeedRepo extends FakeRepo {
   _FeedRepo([this.count = 8]);
@@ -224,6 +225,14 @@ void main() {
       expect(tester.getRect(find.text('Video 1')).top, greaterThan(first.bottom));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('the search field is full size to touch (QA round 7 Android L4: 42 tall)', (tester) async {
+      await pumpHome(tester, const Size(390, 844));
+      final field = tester.getRect(find.byKey(const ValueKey('home-search')));
+      expect(field.height, greaterThanOrEqualTo(minTouch));
+      final ink = find.ancestor(of: find.byKey(const ValueKey('home-search')), matching: find.byType(InkWell));
+      expectTouchArea(tester, find.text('Search videos, channels or words'), ink);
+    }, variant: phones);
 
     testWidgets('a phone keeps one card per row', (tester) async {
       await pumpHome(tester, const Size(390, 844));

@@ -329,6 +329,13 @@ void main() {
       expect(find.textContaining('“second” here means'), findsOneWidget);
       expect(find.text('Tàu ở đây chạy đúng giờ, đến từng giây.'), findsOneWidget);
       expect(find.text('Hide hint'), findsNothing, reason: 'hint goes away once checked');
+      // A 32 px pill, 48 px to touch (QA round 7 Android L4: 90x32).
+      final save = find.byKey(const ValueKey('dictation-save-word'));
+      final pill = find.descendant(of: save, matching: find.byType(Material));
+      expect(tester.getSize(pill).height, 32);
+      expect(tester.getSize(save).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(save).width, greaterThanOrEqualTo(48));
+      expectTouchArea(tester, pill, save);
       await tester.tap(find.text('Save word'));
       await tester.pumpAndSettle();
       expect(find.text('Saved'), findsOneWidget);

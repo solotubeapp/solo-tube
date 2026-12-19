@@ -154,16 +154,21 @@ class _TabLabel extends StatelessWidget {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Container(
-          padding: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+      // 48 px to touch on every platform (QA round 7 Android L4: 61x47 and 76x47).
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Container(
+            padding: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: selected ? Colors.white : Colors.transparent, width: 2)),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 16, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xB3FFFFFF)),
+            ),
           ),
         ),
       ),

@@ -930,26 +930,27 @@ class _MissedWordCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                SizedBox(
-                  height: 32,
-                  child: FilledButton(
-                    onPressed: () async {
-                      HapticFeedback.mediumImpact();
-                      await ref
-                          .read(savedWordsProvider.notifier)
-                          .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
-                      ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
-                      if (!saved && context.mounted) await showGuestPrompt(context, ref);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: saved ? p.raised : p.primaryFill,
-                      foregroundColor: saved ? context.pal.accent : p.primaryInk,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: const StadiumBorder(),
-                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
-                    ),
-                    child: Text(saved ? 'Saved' : 'Save word'),
+                // A 32 px pill to look at, 48 px to touch (QA round 7 Android L4: 90x32).
+                FilledButton(
+                  key: const ValueKey('dictation-save-word'),
+                  onPressed: () async {
+                    HapticFeedback.mediumImpact();
+                    await ref
+                        .read(savedWordsProvider.notifier)
+                        .toggle(SavedWord(word: e.lemma, entry: e, sentence: item.en, videoId: item.videoId, at: item.start, savedAt: DateTime.now()));
+                    ref.read(eventsProvider).log(saved ? 'word_unsave' : 'word_save', videoId: item.videoId, surface: 'dictation', props: {'word': e.lemma});
+                    if (!saved && context.mounted) await showGuestPrompt(context, ref);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: saved ? p.raised : p.primaryFill,
+                    foregroundColor: saved ? context.pal.accent : p.primaryInk,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
                   ),
+                  child: Text(saved ? 'Saved' : 'Save word'),
                 ),
               ],
             ),

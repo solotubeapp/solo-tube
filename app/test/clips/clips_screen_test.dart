@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/widgets/common.dart' show ChoiceSemantics;
 import 'package:solo_tube/auth/local_auth.dart';
 import 'package:solo_tube/core/connectivity.dart';
 import 'package:solo_tube/core/events.dart';
@@ -178,6 +179,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(WordSheet), findsNothing);
     expect(a.playing, isTrue);
+  });
+
+  testWidgets('the For You and Following tabs are 48 px to touch (QA round 7 Android L4: 61x47, 76x47)', (tester) async {
+    await pumpClips(tester, threeClips());
+    for (final label in ['For You', 'Following']) {
+      final text = find.text(label);
+      final area = tester.getRect(find.ancestor(of: text, matching: find.byType(GestureDetector)).first);
+      expect(area.height, greaterThanOrEqualTo(48), reason: label);
+      expect(area.width, greaterThanOrEqualTo(48), reason: label);
+      expect(area.center.dy, closeTo(tester.getRect(find.ancestor(of: text, matching: find.byType(Container)).first).center.dy, 0.5), reason: '$label: the label stays centered');
+    }
+    await tester.tapAt(tester.getRect(find.text('Following')).topCenter - const Offset(0, 7));
+    await tester.pump();
+    expect(find.byWidgetPredicate((w) => w is ChoiceSemantics && w.selected), findsOneWidget);
+    final selected = tester.widget<ChoiceSemantics>(find.ancestor(of: find.text('Following'), matching: find.byType(ChoiceSemantics)));
+    expect(selected.selected, isTrue, reason: 'a tap above the word switches tabs');
   });
 
   testWidgets('EN and VI toggles hide their lines', (tester) async {
