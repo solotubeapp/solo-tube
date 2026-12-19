@@ -1,0 +1,15 @@
+{
+  "name": "solotube-android-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Android lane: YouTube's own UI must never show over the player (native app on the emulator, web app in Chrome with an Android profile).",
+  "scripts": {
+    "native-host": "node native-host.mjs",
+    "web": "node web-chrome.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0",
+    "ws": "8.18.3"
+  }
+}

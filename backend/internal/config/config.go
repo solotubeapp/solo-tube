@@ -1,0 +1,136 @@
+// Package config reads every runtime setting from environment variables.
+// Nothing is hard-coded so the same image runs locally, on GCP and on Hetzner.
+package config
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config is the full runtime configuration shared by all binaries.
+type Config struct {
+	Env         string // dev | staging | prod
+	HTTPAddr    string
+	DatabaseURL string
+	RedisURL    string
+
+	// Firebase project used to verify ID tokens (and mint custom tokens for email OTP).
+	FirebaseProjectID string
+	// AuthDevBypass lets requests authenticate with "Bearer dev:<uid>". Only honoured when Env == "dev".
+	AuthDevBypass bool
+
+	YouTubeAPIKey string
+	GeminiAPIKey  string
+	GroqAPIKey    string
+
+	TranslateModel string // primary subtitle translation model
+	ReviewModel    string // meaning-check / editor pass
+	ClassifyModel  string // topics, level, tags
+	DictModel      string // dictionary entries for tapped words
+	EmbedModel     string
+
+	// Shared secret for the home-network edge agent that fetches audio and runs STT.
+	EdgeToken string
+
+	// SMTP for the email one-time code. Empty host = codes are only logged (dev).
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUser     string
+	SMTPPassword string
+	MailFrom     string
+
+	PublicCacheMaxAge time.Duration // Cache-Control max-age for public JSON (subtitles, dictionary)
+	CORSOrigins       []string
+	// TrustedProxies are the load balancer / CDN networks whose forwarding headers
+	// (CF-Connecting-IP, X-Forwarded-For) are believed. Anyone else's are ignored, so
+	// per-IP rate limits cannot be dodged by setting a header.
+	TrustedProxies []*net.IPNet
+}
+
+// Load reads the configuration from the environment and validates required values.
+func Load() (Config, error) {
+	c := Config{
+		Env:               get("APP_ENV", "prod"), // fail safe: dev features need an explicit APP_ENV=dev
+		HTTPAddr:          get("HTTP_ADDR", ":8080"),
+		DatabaseURL:       get("DATABASE_URL", "postgres://solotube:solotube@localhost:5432/solotube?sslmode=disable"),
+		RedisURL:          get("REDIS_URL", "redis://localhost:6379/0"),
+		FirebaseProjectID: get("FIREBASE_PROJECT_ID", "solotube-app"),
+		AuthDevBypass:     getBool("AUTH_DEV_BYPASS", false),
+		YouTubeAPIKey:     os.Getenv("YOUTUBE_API_KEY"),
+		GeminiAPIKey:      os.Getenv("GEMINI_API_KEY"),
+		GroqAPIKey:        os.Getenv("GROQ_API_KEY"),
+		TranslateModel:    get("TRANSLATE_MODEL", "gemini-3.1-flash-lite"),
+		ReviewModel:       get("REVIEW_MODEL", "gemini-3.1-flash-lite"),
+		ClassifyModel:     get("CLASSIFY_MODEL", "gemini-3.1-flash-lite"),
+		DictModel:         get("DICT_MODEL", "gemini-3.1-flash-lite"),
+		EmbedModel:        get("EMBED_MODEL", "gemini-embedding-001"),
+		EdgeToken:         os.Getenv("EDGE_TOKEN"),
+		SMTPHost:          os.Getenv("SMTP_HOST"),
+		SMTPPort:          getInt("SMTP_PORT", 587),
+		SMTPUser:          os.Getenv("SMTP_USER"),
+		SMTPPassword:      os.Getenv("SMTP_PASSWORD"),
+		MailFrom:          get("MAIL_FROM", "Solo Tube <no-reply@watchsolotube.com>"),
+		PublicCacheMaxAge: getDuration("PUBLIC_CACHE_MAX_AGE", 10*time.Minute),
+		CORSOrigins:       getList("CORS_ORIGINS", nil),
+	}
+	for _, cidr := range getList("TRUSTED_PROXY_CIDRS", nil) {
+		_, n, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return c, fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", err)
+		}
+		c.TrustedProxies = append(c.TrustedProxies, n)
+	}
+	if c.Env != "dev" && c.AuthDevBypass {
+		return c, fmt.Errorf("AUTH_DEV_BYPASS is only allowed when APP_ENV=dev")
+	}
+	if c.DatabaseURL == "" || c.RedisURL == "" {
+		return c, fmt.Errorf("DATABASE_URL and REDIS_URL are required")
+	}
+	return c, nil
+}
+
+func get(k, def string) string {
+	if v, ok := os.LookupEnv(k); ok && v != "" {
+		return v
+	}
+	return def
+}
+
+func getBool(k string, def bool) bool {
+	if v, err := strconv.ParseBool(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}
+
+func getInt(k string, def int) int {
+	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}
+
+func getDuration(k string, def time.Duration) time.Duration {
+	if v, err := time.ParseDuration(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}
+
+func getList(k string, def []string) []string {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

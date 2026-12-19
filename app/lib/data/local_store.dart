@@ -1,0 +1,82 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/models.dart';
+
+/// Small on-device state: onboarding answers, player settings, saved words and,
+/// in static (no backend) mode, progress and follows.
+class LocalStore {
+  LocalStore(this._p);
+  final SharedPreferences _p;
+
+  static Future<LocalStore> open() async => LocalStore(await SharedPreferences.getInstance());
+
+  // Onboarding / profile -----------------------------------------------------
+  bool get onboarded => _p.getBool('onboarded') ?? false;
+  Future<void> setOnboarded(bool v) => _p.setBool('onboarded', v);
+  String get nativeLang => _p.getString('native_lang') ?? 'vi';
+  Future<void> setNativeLang(String v) => _p.setString('native_lang', v);
+  double get level => _p.getDouble('level') ?? 5;
+  Future<void> setLevel(double v) => _p.setDouble('level', v);
+  List<int> get topics => [for (final s in _p.getStringList('topics') ?? const <String>[]) int.parse(s)];
+  Future<void> setTopics(List<int> v) => _p.setStringList('topics', [for (final t in v) '$t']);
+  String? get guestId => _p.getString('guest_id');
+  Future<void> setGuestId(String v) => _p.setString('guest_id', v);
+
+  // Player settings ----------------------------------------------------------
+  Map<String, Object?> get settings {
+    final raw = _p.getString('settings');
+    return raw == null ? {} : (jsonDecode(raw) as Map).cast<String, Object?>();
+  }
+
+  Future<void> mergeSettings(Map<String, Object?> patch) =>
+      _p.setString('settings', jsonEncode({...settings, ...patch}));
+
+  // Saved words --------------------------------------------------------------
+  List<SavedWord> get savedWords {
+    final raw = _p.getString('saved_words');
+    if (raw == null) return [];
+    return [for (final j in jsonDecode(raw) as List) SavedWord.fromJson((j as Map).cast<String, dynamic>())];
+  }
+
+  Future<void> setSavedWords(List<SavedWord> v) =>
+      _p.setString('saved_words', jsonEncode([for (final w in v) w.toJson()]));
+
+  // Static-mode progress & follows -------------------------------------------
+  Map<String, List<num>> get progress {
+    final raw = _p.getString('progress');
+    if (raw == null) return {};
+    return (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, (v as List).cast<num>()));
+  }
+
+  /// position, duration, updatedAt(ms) per video.
+  Future<void> saveProgress(String id, double pos, int dur) {
+    final p = progress..[id] = [pos, dur, DateTime.now().millisecondsSinceEpoch];
+    return _p.setString('progress', jsonEncode(p));
+  }
+
+  Set<String> get follows => (_p.getStringList('follows') ?? const <String>[]).toSet();
+  Future<void> setFollows(Set<String> v) => _p.setStringList('follows', v.toList());
+
+  // A guest -> account merge that could not reach the server yet. The guest's Firebase
+  // token is only valid for about an hour, so it is retried on the next launches
+  // within that window.
+  (String token, DateTime at)? get pendingMerge {
+    final t = _p.getString('pending_merge_token');
+    final at = _p.getInt('pending_merge_at');
+    return t == null || at == null ? null : (t, DateTime.fromMillisecondsSinceEpoch(at));
+  }
+
+  Future<void> setPendingMerge(String? token) async {
+    if (token == null) {
+      await _p.remove('pending_merge_token');
+      await _p.remove('pending_merge_at');
+    } else {
+      await _p.setString('pending_merge_token', token);
+      await _p.setInt('pending_merge_at', DateTime.now().millisecondsSinceEpoch);
+    }
+  }
+
+  Future<void> clearAll() => _p.clear();
+}

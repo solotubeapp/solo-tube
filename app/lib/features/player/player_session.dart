@@ -1,0 +1,728 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+import '../../core/events.dart';
+import '../../core/platform/browser_fullscreen.dart';
+import '../../core/platform/web_layout.dart';
+import '../../core/platform/yt_direct.dart';
+import '../../data/repository.dart';
+import '../../models/models.dart';
+import 'ad_detector.dart';
+import 'cropped_player.dart';
+
+/// Index of the cue playing at [t] (binary search), or -1 before the first cue.
+/// Between two cues the previous one stays current so the subtitle band does not
+/// flicker during short pauses.
+int cueIndexAt(List<Cue> cues, double t) {
+  if (cues.isEmpty || t < cues.first.start) return -1;
+  var lo = 0, hi = cues.length - 1;
+  while (lo < hi) {
+    final mid = (lo + hi + 1) >> 1;
+    if (cues[mid].start <= t) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
+/// Learning-mode playback rules on top of the YouTube player: loop one sentence,
+/// pause after each sentence, previous/next sentence, resume after a word lookup.
+/// Pure logic, unit-tested without a player.
+///
+/// With both on, Loop wins: the sentence jumps back with a seek and never pauses,
+/// because a paused YouTube player shows its own UI, which the player then has to
+/// mask for the whole pause.
+class SentenceRules {
+  bool loop = false;
+  bool autoPause = false;
+  int _lastIndex = -1;
+  int? _pausedAt; // cue index we auto-paused after; playing again continues
+
+  /// Returns the action to take for a new position.
+  RuleAction onPosition(List<Cue> cues, double t, {required bool playing}) {
+    final i = cueIndexAt(cues, t);
+    if (!playing || i < 0) {
+      _lastIndex = i;
+      return const RuleAction.none();
+    }
+    final cue = cues[i];
+    // Loop: when the current sentence ends (or the next one starts), jump back.
+    if (loop && _lastIndex >= 0 && _lastIndex < cues.length) {
+      final looping = cues[_lastIndex];
+      if (t >= looping.end - 0.05 || i > _lastIndex) {
+        return RuleAction.seek(looping.start);
+      }
+    }
+    // Auto-pause: once per sentence, at its end (Loop, when on, has jumped back).
+    if (autoPause && !loop && t >= cue.end - 0.08 && _pausedAt != i) {
+      _pausedAt = i;
+      _lastIndex = i;
+      return const RuleAction.pause();
+    }
+    if (autoPause && !loop && i > _lastIndex && _lastIndex >= 0 && _pausedAt != _lastIndex) {
+      // Skipped past the end between two ticks (long cue gap): pause at the boundary.
+      _pausedAt = _lastIndex;
+      final prev = _lastIndex;
+      _lastIndex = i;
+      return RuleAction.pauseAndSeek(cues[prev].end - 0.05);
+    }
+    _lastIndex = i;
+    return const RuleAction.none();
+  }
+
+  void resetAfterSeek() {
+    _lastIndex = -1;
+    _pausedAt = null;
+  }
+
+  /// Marks the loop anchor explicitly (when the user enables loop or jumps).
+  void anchor(int i) => _lastIndex = i;
+}
+
+class RuleAction {
+  const RuleAction.none() : kind = 0, to = 0;
+  const RuleAction.pause() : kind = 1, to = 0;
+  const RuleAction.seek(this.to) : kind = 2;
+  const RuleAction.pauseAndSeek(this.to) : kind = 3;
+  final int kind;
+  final double to;
+
+  bool get isNone => kind == 0;
+  bool get pauses => kind == 1 || kind == 3;
+  bool get seeks => kind == 2 || kind == 3;
+}
+
+/// State of one watch session, shared by the portrait and fullscreen layouts.
+class PlayerSession extends ChangeNotifier {
+  PlayerSession({
+    required this.videoId,
+    required this.repo,
+    required this.events,
+    required this.nativeLang,
+    double startAt = 0,
+    double rate = 1.0,
+  })
+    // ignore: prefer_initializing_formals
+    : _rate = rate {
+    controller = CroppedYoutubePlayerController(
+      params: const YoutubePlayerParams(
+        showControls: false,
+        showFullscreenButton: false,
+        enableCaption: false,
+        showVideoAnnotations: false,
+        strictRelatedVideos: true,
+        playsInline: true,
+        enableKeyboard: false,
+        pointerEvents: PointerEvents.none, // our own gesture layer sits on top
+        interfaceLanguage: 'en',
+      ),
+      key: videoId,
+    );
+    _resumeAt = startAt;
+    _sub = controller.videoStateStream.listen(_onVideoState);
+    _valueSub = controller.stream.listen(_onValue);
+    // The video is cued once, in _load, when the resume point is known: a second
+    // cue issued before the player is ready can be lost and restart at 0:00.
+    // Progress is saved every 30 s while playing, on pause and on close: at scale a
+    // timer that also fires while paused would be pure database write load.
+    _saveTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (playing && !ads.suspect) saveProgress();
+    });
+    // Reads the player a few times a second for the ad detector. On the web the
+    // read is a direct, synchronous call into the player's frame; natively it is one
+    // script in the webview.
+    _clock.start();
+    _adTimer = Timer.periodic(Duration(milliseconds: kIsWeb ? 250 : 500), (_) => _probeAd());
+    _load();
+  }
+
+  final String videoId;
+  final SoloRepository repo;
+  final EventLogger events;
+  final String nativeLang;
+  late final YoutubePlayerController controller;
+
+  final rules = SentenceRules();
+
+  /// Tells when YouTube plays an ad in place of [videoId] (see [adShowing]).
+  late final AdDetector ads = AdDetector(videoId: videoId);
+  final _clock = Stopwatch();
+  Timer? _adTimer;
+  bool _probing = false;
+  StreamSubscription<YoutubeVideoState>? _sub;
+  StreamSubscription<YoutubePlayerValue>? _valueSub;
+  Timer? _saveTimer;
+
+  VideoDetail? detail;
+  List<Cue> cues = const [];
+  Object? loadError;
+  bool subtitlesMissing = false;
+
+  /// Playback position, updated several times a second. Widgets that show it listen
+  /// to [positionListenable]; the session itself only notifies on coarser changes
+  /// (cue, play state, errors), so the screen doesn't rebuild on every tick.
+  final positionListenable = ValueNotifier<double>(0);
+  double get position => positionListenable.value;
+  set position(double v) => positionListenable.value = v;
+  double duration = 0;
+  bool _durationAsked = false;
+  bool _disposed = false;
+  double _watched = 0; // seconds actually watched, for watched_delta_sec
+  double _watchedSent = 0;
+  double _lastTick = -1;
+  double _savedAt = -1;
+  int index = -1;
+  bool playing = false;
+  bool ended = false;
+  bool _startLogged = false;
+  bool _endLogged = false;
+  double _rate;
+  double _resumeAt = 0;
+  YoutubeError? playerError;
+
+  double get rate => _rate;
+  Cue? get cue => index >= 0 && index < cues.length ? cues[index] : null;
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([
+        repo.video(videoId),
+        repo.subtitles(videoId, nativeLang).catchError((Object e) {
+          if (e is NotFoundException) {
+            subtitlesMissing = true;
+            return <Cue>[];
+          }
+          throw e;
+        }),
+      ]);
+      if (_disposed) return;
+      detail = results[0] as VideoDetail;
+      cues = results[1] as List<Cue>;
+      // The catalog's duration is our video's; one read from the player may have
+      // been an ad's.
+      final catalogDuration = detail!.card.durationSec.toDouble();
+      if (catalogDuration > 0) duration = catalogDuration;
+      ads.expectedDuration = catalogDuration;
+      // Resume where the user left off (a couple of seconds early, for context).
+      if (_resumeAt == 0 && detail!.card.positionSec > 5 && !detail!.card.completed) {
+        _resumeAt = (detail!.card.positionSec - 2).clamp(0, double.infinity).toDouble();
+      }
+    } catch (e) {
+      if (_disposed) return;
+      loadError = e;
+    }
+    if (!_cued) {
+      _cued = true;
+      if (_resumeAt > 0 && position == 0) position = _resumeAt; // show where it resumes, not 0:00
+      unawaited(_cue());
+    }
+    notifyListeners();
+  }
+
+  bool _cued = false;
+
+  /// The player's page never became ready (slow or failed network, a webview
+  /// that hung): the screen offers to load it again ([reloadPlayer]).
+  bool playerStuck = false;
+
+  // The plugin gives up on a player that is not ready within 30 s. The first
+  // time, the player's page is loaded again; after that the screen says so.
+  Future<void> _cue({bool reloaded = false}) async {
+    try {
+      await controller.cueVideoById(videoId: videoId, startSeconds: _resumeAt > 0 ? _resumeAt : null);
+    } on TimeoutException {
+      if (_disposed) return;
+      if (!reloaded && !kIsWeb) {
+        await controller.webViewController.reload().catchError((Object _) {});
+        return _cue(reloaded: true);
+      }
+      playerStuck = true;
+      notifyListeners();
+    } catch (_) {
+      // A closed controller (the screen left while loading): nothing to show.
+    }
+  }
+
+  Future<void> reloadPlayer() async {
+    playerStuck = false;
+    notifyListeners();
+    if (!kIsWeb) await controller.webViewController.reload().catchError((Object _) {});
+    await _cue(reloaded: true);
+  }
+
+  Future<void> retry() async {
+    loadError = null;
+    notifyListeners();
+    await _load();
+  }
+
+  /// YouTube's own player state (cued, buffering, playing, paused, ended...).
+  PlayerState playerState = PlayerState.unknown;
+
+  /// Whether playback has started at least once in this session.
+  bool started = false;
+
+  void _onValue(YoutubePlayerValue v) {
+    // Fullscreen left another way (system back, the plugin): undo the turn. Only
+    // after fullscreen was seen on, since values queued before it still say off.
+    if (!kIsWeb && _forcedLandscape) {
+      if (v.fullScreenOption.enabled) {
+        _sawFullscreen = true;
+      } else if (_sawFullscreen) {
+        _restoreOrientation();
+      }
+    }
+    final nowPlaying = v.playerState == PlayerState.playing;
+    if (v.playerState != playerState) {
+      _probeAd(); // an ad starts and ends with a state change: read the player now
+      // An ad's start is not ours: that is marked when the ad ends (_onAdChanged).
+      if (nowPlaying && !ads.suspect) {
+        started = true;
+        _markYoutubeCentre();
+      }
+      playerState = v.playerState;
+      if (kIsWeb && !adShowing) ytLockInput(videoId);
+      notifyListeners();
+    }
+    if (v.error != YoutubeError.none && v.error != playerError) {
+      playerError = v.error;
+      notifyListeners();
+    }
+    if (ads.suspect) {
+      // An ad's play/pause/end is not our video's: no progress, speed or events.
+      if (nowPlaying != playing) {
+        playing = nowPlaying;
+        notifyListeners();
+      }
+      return;
+    }
+    if (v.playerState == PlayerState.ended && !ended) {
+      ended = true;
+      _logEnd();
+      saveProgress();
+    }
+    if (nowPlaying != playing) {
+      playing = nowPlaying;
+      if (!playing) unawaited(saveProgress());
+      if (playing) _ourPlaybackStarted();
+      notifyListeners();
+    }
+  }
+
+  /// Our video (not an ad) starts or resumes playing.
+  void _ourPlaybackStarted() {
+    ended = false;
+    _hideYoutubeCaptions();
+    if (_rate != 1.0) controller.setPlaybackRate(_rate);
+    if (!_startLogged) {
+      _startLogged = true;
+      events.log('video_start', videoId: videoId, positionSec: position);
+    }
+  }
+
+  /// Our own bilingual subtitles replace YouTube's: some videos turn the creator's
+  /// captions on by default despite cc_load_policy=0, so the captions module is
+  /// unloaded whenever playback starts.
+  /// YouTube loads the module shortly after playback starts, so this runs at start,
+  /// again a moment later, and then at most every 10 s on sentence changes.
+  void _hideYoutubeCaptions() {
+    _lastCcHide = DateTime.now();
+    void run() {
+      if (_disposed) return;
+      if (kIsWeb) {
+        ytDirectCall(videoId, 'unloadModule', ['captions']);
+        ytDirectCall(videoId, 'unloadModule', ['cc']);
+      } else {
+        controller.webViewController
+            .runJavaScript('try{player.unloadModule("captions");player.unloadModule("cc");}catch(e){}')
+            .catchError((Object _) {});
+      }
+    }
+
+    run();
+    Timer(const Duration(milliseconds: 1500), run);
+    Timer(const Duration(seconds: 4), run);
+  }
+
+  DateTime _lastCcHide = DateTime(2000);
+
+  void _onVideoState(YoutubeVideoState s) {
+    final t = s.position.inMilliseconds / 1000;
+    if (ads.suspect) {
+      // The clock may be the ad's: subtitles, progress and the sentence rules wait.
+      _lastTick = -1;
+      return;
+    }
+    if (playing && _lastTick >= 0) {
+      final dt = t - _lastTick;
+      if (dt > 0 && dt < 2) _watched += dt; // ignore seeks
+    }
+    _lastTick = t;
+    position = t;
+    if (duration == 0 && !_durationAsked && !ads.suspect) {
+      _durationAsked = true;
+      controller.duration.then((d) {
+        if (d > 0 && !ads.suspect) {
+          duration = d;
+        } else {
+          _durationAsked = false; // not known yet; ask again on a later tick
+        }
+      }).ignore();
+    }
+    final action = rules.onPosition(cues, t, playing: playing);
+    if (!action.isNone) {
+      if (action.pauses) controller.pauseVideo();
+      if (action.seeks) _seek(action.to);
+    }
+    final i = cueIndexAt(cues, t);
+    if (duration > 0 && t >= duration * 0.9) _logEnd();
+    if (i != index) {
+      index = i;
+      if (playing && DateTime.now().difference(_lastCcHide) > const Duration(seconds: 10)) _hideYoutubeCaptions();
+      notifyListeners();
+    }
+  }
+
+  void _logEnd() {
+    if (_endLogged) return;
+    _endLogged = true;
+    events.log('video_end', videoId: videoId, positionSec: position);
+  }
+
+  // Controls -----------------------------------------------------------------
+
+  Future<void> togglePlay() async {
+    if (playing) {
+      await controller.pauseVideo();
+    } else {
+      if (ended) await _seek(0);
+      await controller.playVideo();
+    }
+  }
+
+  Future<void> seekTo(double t) async {
+    if (adShowing) return; // the player's timeline is the ad's
+    final to = t.clamp(0, duration > 0 ? duration - 0.5 : t).toDouble();
+    rules.resetAfterSeek();
+    position = to;
+    index = cueIndexAt(cues, to);
+    rules.anchor(index);
+    notifyListeners();
+    await _seek(to);
+  }
+
+  Future<void> seekBy(double delta) => seekTo(position + delta);
+
+  /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
+  /// (see ytDirectCall), so the player is called directly there.
+  Future<void> _seek(double t) async {
+    _markYoutubeCentre();
+    ads.noteSeek(_clock.elapsed);
+    if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
+    await controller.seekTo(seconds: t, allowSeekAhead: true);
+  }
+
+  /// Web only: whether YouTube's own centre control (a 56 px play/pause disc, or its
+  /// buffering ring) may be showing. It sits in the middle of the video, where the
+  /// crop (see CroppedYoutubePlayerController) cannot take it away: YouTube shows it
+  /// for a few seconds after every start, resume or seek, and while buffering. The
+  /// player then shows its own, larger and opaque, play/pause button in the same
+  /// place. In the app YouTube's UI is turned off, so this is always false there.
+  bool get youtubeCentreUp =>
+      kIsWeb && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
+  Timer? _centreTimer;
+
+  void _markYoutubeCentre() {
+    if (!kIsWeb) return;
+    _centreTimer?.cancel();
+    // Measured: up for 3-5 s after a start, resume or seek; a margin on top.
+    _centreTimer = Timer(const Duration(milliseconds: 5500), () {
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  // Ads ---------------------------------------------------------------------
+
+  /// Whether YouTube is playing an ad in place of our video. While it is, the
+  /// player's input lock is lifted so the ad's Skip button can be tapped, the
+  /// screen hides the mask, subtitles and controls (a back button and a small "Ad"
+  /// label stay), and the session neither logs progress nor applies speed,
+  /// auto-pause or loop. Everything comes back when the ad is over.
+  bool get adShowing => ads.showing;
+
+  /// Reads the player for the ad detector. Never throws.
+  Future<void> _probeAd() async {
+    if (_disposed || _probing) return;
+    final at = _clock.elapsed;
+    AdSample? sample;
+    if (kIsWeb) {
+      final r = ytDirectRead(videoId);
+      if (r != null) {
+        sample = AdSample(
+          at: at,
+          state: PlayerState.fromCode(r.state),
+          time: r.time,
+          duration: r.duration,
+          videoId: r.videoId,
+        );
+      }
+    } else {
+      _probing = true;
+      try {
+        final result = await controller.webViewController
+            .runJavaScriptReturningResult(_nativeProbe)
+            .timeout(const Duration(seconds: 2));
+        sample = parseNativeAdProbe(at, result);
+      } catch (_) {
+        // The page or the player isn't ready yet.
+      } finally {
+        _probing = false;
+      }
+    }
+    if (sample == null || _disposed) return;
+    if (ads.add(sample)) _onAdChanged();
+  }
+
+  /// One script for the native webview: the same four readings as ytDirectRead.
+  static const _nativeProbe =
+      '(function(){try{var d=player.getVideoData()||{};return JSON.stringify({s:player.getPlayerState(),'
+      "t:player.getCurrentTime(),d:player.getDuration(),v:d.video_id||''});}catch(e){return '';}})()";
+
+  void _onAdChanged() {
+    final ad = adShowing;
+    _setInputLocked(!ad);
+    if (!ad) {
+      // Our video is back: our clock restarts, and the user's speed applies again.
+      _lastTick = -1;
+      rules.resetAfterSeek();
+      _markYoutubeCentre();
+      if (playing) {
+        started = true;
+        _ourPlaybackStarted();
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Lets taps reach the YouTube player and shows its UI (ads only), or keeps taps
+  /// out and YouTube's UI hidden (see CroppedYoutubePlayerController).
+  void _setInputLocked(bool locked) {
+    if (kIsWeb) {
+      ytSetInputLocked(videoId, locked);
+      ytSetAd(videoId, !locked);
+    } else {
+      // The player page sets pointer-events on <html> from PlayerParams; the
+      // player's iframe inherits it.
+      controller.webViewController
+          .runJavaScript(
+            "document.documentElement.style.pointerEvents='${locked ? 'none' : 'auto'}';${adScript(!locked)}",
+          )
+          .catchError((Object _) {});
+    }
+  }
+
+  /// Web only: the iframe player has no fullscreen of its own there, so the player
+  /// screen lays the video out full-screen itself and asks the browser for real
+  /// fullscreen where the Fullscreen API exists (not on iPhone).
+  bool pseudoFullscreen = false;
+
+  /// Web only: a phone held sideways (set by the screen from its size). Its page is
+  /// too short for the regular layout, so it gets the fullscreen layout as well.
+  bool webLandscape = false;
+
+  /// Web: whether the fullscreen layout is in use (asked for, or a phone sideways).
+  bool get webFullscreen => pseudoFullscreen || webLandscape;
+
+  void enterFullscreen() {
+    if (kIsWeb) {
+      if (pseudoFullscreen || _disposed) return;
+      pseudoFullscreen = true;
+      webFullWidth.value = true;
+      requestBrowserFullscreen();
+      notifyListeners();
+    } else {
+      controller.enterFullScreen();
+      // The plugin's fullscreen does not turn the screen; on a phone the button
+      // turns it sideways (like rotating the phone), on a tablet it stays as held.
+      if (_isPhone) {
+        _forcedLandscape = true;
+        unawaited(
+          SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]),
+        );
+      }
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+    }
+  }
+
+  bool _forcedLandscape = false;
+  bool _sawFullscreen = false;
+  Timer? _orientationTimer;
+
+  static bool get _isPhone {
+    final v = WidgetsBinding.instance.platformDispatcher.views.first;
+    return (v.physicalSize / v.devicePixelRatio).shortestSide < 600;
+  }
+
+  // Back to portrait after a fullscreen the button turned sideways; a moment
+  // later every orientation is allowed again, so rotating still works.
+  void _restoreOrientation({bool now = false}) {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    if (!_forcedLandscape) return;
+    _forcedLandscape = false;
+    _sawFullscreen = false;
+    _orientationTimer?.cancel();
+    if (now) {
+      unawaited(SystemChrome.setPreferredOrientations(const []));
+      return;
+    }
+    unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
+    _orientationTimer = Timer(const Duration(seconds: 2), () => SystemChrome.setPreferredOrientations(const []));
+  }
+
+  void exitFullscreen() {
+    if (kIsWeb) {
+      if (!pseudoFullscreen || _disposed) return;
+      pseudoFullscreen = false;
+      webFullWidth.value = false;
+      exitBrowserFullscreen();
+      notifyListeners();
+    } else {
+      controller.exitFullScreen();
+      _restoreOrientation();
+    }
+  }
+
+  Future<void> previousSentence() async {
+    if (adShowing) return;
+    if (cues.isEmpty) return seekBy(-5);
+    // Restart the current sentence if we are more than 1.5 s into it.
+    final i = index < 0 ? 0 : index;
+    final target = (position - cues[i].start > 1.5 || i == 0) ? i : i - 1;
+    await seekTo(cues[target].start);
+    if (!playing) await controller.playVideo();
+  }
+
+  Future<void> nextSentence() async {
+    if (adShowing) return;
+    if (cues.isEmpty) return seekBy(5);
+    final i = index + 1;
+    if (i >= cues.length) return;
+    await seekTo(cues[i].start);
+    if (!playing) await controller.playVideo();
+  }
+
+  Future<void> replaySentence(int i) async {
+    if (adShowing) return;
+    if (i < 0 || i >= cues.length) return;
+    await seekTo(cues[i].start);
+    await controller.playVideo();
+  }
+
+  Future<void> setRate(double r) async {
+    _rate = r;
+    notifyListeners();
+    if (adShowing) return; // applied when the ad is over
+    await controller.setPlaybackRate(r);
+  }
+
+  void setLoop(bool v) {
+    rules.loop = v;
+    rules.anchor(index);
+    notifyListeners();
+  }
+
+  void setAutoPause(bool v) {
+    rules.autoPause = v;
+    notifyListeners();
+  }
+
+  bool _wasPlaying = false;
+
+  /// Pause for a word lookup; [endLookup] resumes only if the video was playing.
+  Future<void> beginLookup() async {
+    _wasPlaying = playing;
+    if (playing) await controller.pauseVideo();
+  }
+
+  Future<void> endLookup() async {
+    if (!_wasPlaying) return;
+    _wasPlaying = false;
+    await _seek((position - 1).clamp(0, double.infinity).toDouble());
+    await controller.playVideo();
+    // A play issued right after a seek is sometimes dropped by the web player
+    // (seen in Chrome: the video stayed paused after the word sheet closed).
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (_disposed || playing || playerState == PlayerState.buffering) return;
+    await controller.playVideo();
+  }
+
+  Future<void> saveProgress() async {
+    if (ads.suspect) return; // the position may be the ad's
+    if (position < 3 || (position - _savedAt).abs() < 1) return;
+    final dur = duration > 0 ? duration.round() : (detail?.card.durationSec ?? 0);
+    final delta = (_watched - _watchedSent).clamp(0.0, 600.0).toDouble();
+    final at = position;
+    try {
+      await repo.saveProgress(videoId, at, dur, watchedDelta: delta);
+      _savedAt = at;
+      _watchedSent += delta;
+    } catch (_) {}
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _centreTimer?.cancel();
+    _disposed = true;
+    _adTimer?.cancel();
+    if (pseudoFullscreen) {
+      webFullWidth.value = false;
+      exitBrowserFullscreen();
+    }
+    if (!kIsWeb && (_forcedLandscape || (_orientationTimer?.isActive ?? false))) {
+      _forcedLandscape = true;
+      _restoreOrientation(now: true);
+    } else if (!kIsWeb && controller.value.fullScreenOption.enabled) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
+    _orientationTimer?.cancel();
+    _saveTimer?.cancel();
+    unawaited(saveProgress());
+    _sub?.cancel();
+    _valueSub?.cancel();
+    unawaited(controller.close());
+    positionListenable.dispose();
+    super.dispose();
+  }
+}
+
+/// Parses the native probe's result (see PlayerSession._nativeProbe): a JSON
+/// string, which Android's webview returns quoted once more. Null if unreadable.
+AdSample? parseNativeAdProbe(Duration at, Object? result) {
+  try {
+    Object? v = result;
+    if (v is String && v.startsWith('"')) v = jsonDecode(v);
+    if (v is! String || v.isEmpty) return null;
+    final m = jsonDecode(v) as Map<String, dynamic>;
+    return AdSample(
+      at: at,
+      state: PlayerState.fromCode((m['s'] as num?)?.toInt() ?? -2),
+      time: (m['t'] as num?)?.toDouble() ?? 0,
+      duration: (m['d'] as num?)?.toDouble() ?? 0,
+      videoId: m['v'] as String? ?? '',
+    );
+  } catch (_) {
+    return null;
+  }
+}

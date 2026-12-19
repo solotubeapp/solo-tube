@@ -1,0 +1,17 @@
+{
+  "name": "solotube-web-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Deploy gate for the web preview: a tap starts the video and YouTube's own UI is never visible over the player (Mobile Safari, iOS Simulator).",
+  "scripts": {
+    "test": "node sim-gate.mjs"
+  },
+  "dependencies": {
+    "bplist-creator": "0.7.0",
+    "bplist-parser": "0.9.0",
+    "pngjs": "7.0.0"
+  },
+  "optionalDependencies": {
+    "playwright": "1.66.1"
+  }
+}

@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>e2e setup</title>
+<!-- Gate only (copied into the test site, never deployed): sets the app's storage
+     the way a returning user has it, then opens the watch page for #<videoId>. -->
+<script>
+  const v = location.hash.slice(1);
+  localStorage.clear();
+  localStorage.setItem('flutter.onboarded', 'true');
+  localStorage.setItem('flutter.native_lang', '"vi"');
+  localStorage.setItem('flutter.topics', '["1","2","3"]');
+  location.replace('/?v=' + encodeURIComponent(v) + '#/watch/' + encodeURIComponent(v));
+</script>
