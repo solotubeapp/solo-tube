@@ -1,4 +1,4 @@
-import { chromeBands, chromeMaskFor, clock, cueIndexAt, SentenceRules, speedLabel, stamp, stepSpeed } from './rules';
+import { chromeMaskFor, cropFrame, clock, cueIndexAt, SentenceRules, speedLabel, stamp, stepSpeed } from './rules';
 
 const cues = [
   { s: 1, e: 3 },
@@ -69,25 +69,31 @@ describe('SentenceRules', () => {
 });
 
 describe('chromeMaskFor', () => {
-  const base = { state: 'playing' as const, started: true, recentlySeeked: false, firstStartTop: false };
-  it('covers YouTube UI by state', () => {
-    expect(chromeMaskFor({ ...base, ad: true })).toEqual({ thumbnail: false, top: false, bottom: false, dim: false });
+  const base = { state: 'playing' as const, started: true };
+  it('never covers the video while it plays: a thumbnail before and after, a dim while paused', () => {
+    expect(chromeMaskFor({ ...base, ad: true })).toEqual({ thumbnail: false, dim: false });
     expect(chromeMaskFor({ ...base, started: false }).thumbnail).toBe(true);
     expect(chromeMaskFor({ ...base, state: 'ended' }).thumbnail).toBe(true);
-    expect(chromeMaskFor({ ...base, recentlySeeked: true })).toMatchObject({ top: true, bottom: true, dim: false });
-    expect(chromeMaskFor({ ...base, firstStartTop: true })).toMatchObject({ top: true, bottom: false });
-    expect(chromeMaskFor(base)).toMatchObject({ top: false, bottom: false });
-    expect(chromeMaskFor({ ...base, state: 'paused' })).toMatchObject({ top: true, bottom: true, dim: true });
-    expect(chromeMaskFor({ ...base, state: 'buffering' })).toMatchObject({ top: true, bottom: true, dim: false });
+    expect(chromeMaskFor(base)).toEqual({ thumbnail: false, dim: false });
+    expect(chromeMaskFor({ ...base, state: 'buffering' })).toEqual({ thumbnail: false, dim: false });
+    expect(chromeMaskFor({ ...base, state: 'paused' })).toEqual({ thumbnail: false, dim: true });
   });
 });
 
-describe('chromeBands', () => {
-  it('measured sizes plus margin, capped at half the box', () => {
-    expect(chromeBands(0)).toEqual({ top: 0, bottom: 0 });
-    expect(chromeBands(242)).toEqual({ top: 55, bottom: 63 });
-    expect(chromeBands(484).top).toBeCloseTo(107);
-    expect(chromeBands(60)).toEqual({ top: 30, bottom: 30 });
+describe('cropFrame', () => {
+  it('puts the whole 16:9 video on the box and YouTube UI outside it', () => {
+    // 16:9 box: the iframe is as wide, taller by a quarter of the video each side.
+    expect(cropFrame(1600, 900)).toEqual({ left: 0, top: -225, width: 1600, height: 1350 });
+    // Phones: at least 64 px each side.
+    expect(cropFrame(320, 180)).toEqual({ left: 0, top: -64, width: 320, height: 308 });
+    // Wider than 16:9 (fullscreen on an ultrawide screen): only as wide as the video.
+    expect(cropFrame(2560, 1080)).toEqual({ left: 320, top: -270, width: 1920, height: 1620 });
+    // Taller than 16:9 (fullscreen on a 16:10 screen): the video sits in the middle.
+    expect(cropFrame(1440, 900)).toEqual({ left: 0, top: 45 - 203, width: 1440, height: 810 + 406 });
+  });
+  it('fills the box during an ad or before it is measured', () => {
+    expect(cropFrame(800, 450, true)).toEqual({ left: 0, top: 0, width: 800, height: 450 });
+    expect(cropFrame(0, 0)).toEqual({ left: 0, top: 0, width: 0, height: 0 });
   });
 });
 

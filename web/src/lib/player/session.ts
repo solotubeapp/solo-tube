@@ -73,8 +73,6 @@ export interface SessionOptions {
 }
 
 const TICK_MS = 100;
-const SEEK_MASK_MS = 3500;
-const FIRST_START_TOP_MS = 11_000;
 const PROGRESS_EVERY_S = 10;
 
 type Listener = () => void;
@@ -96,9 +94,6 @@ export class PlayerSession {
   private listeners = new Set<Listener>();
   private snap: PlayerSnapshot;
   private tick: ReturnType<typeof setInterval> | null = null;
-  private seekMaskUntil = 0;
-  private firstTopUntil = 0;
-  private maskTimer: ReturnType<typeof setTimeout> | null = null;
   private reported = { t: 0, at: 0 };
   private lastTickPos = -1;
   private watchedPending = 0;
@@ -138,7 +133,7 @@ export class PlayerSession {
       range: this.range,
       loopClip: false,
       unavailable: false,
-      mask: chromeMaskFor({ state: 'unstarted', started: false, recentlySeeked: false, firstStartTop: false }),
+      mask: chromeMaskFor({ state: 'unstarted', started: false }),
     };
   }
 
@@ -156,8 +151,6 @@ export class PlayerSession {
     next.mask = chromeMaskFor({
       state: next.yt,
       started: next.started,
-      recentlySeeked: this.now() < this.seekMaskUntil,
-      firstStartTop: this.now() < this.firstTopUntil,
       ad: next.ad,
     });
     const changed = (Object.keys(next) as (keyof PlayerSnapshot)[]).some((k) =>
@@ -185,7 +178,6 @@ export class PlayerSession {
     if (playing && !this.snap.playing) {
       // Extrapolation restarts from YouTube's own clock.
       if (this.player) this.reported = { t: this.player.getCurrentTime(), at: this.now() };
-      this.markSeek(!this.snap.started);
       this.hideYoutubeCaptions();
       if (this.snap.rate !== 1) this.player?.setPlaybackRate(this.snap.rate);
       this.startTicking();
@@ -287,28 +279,6 @@ export class PlayerSession {
     this.hooks.onProgress?.(this.snap.position, this.snap.duration);
   }
 
-  // Masks --------------------------------------------------------------------------
-
-  /** After every start, resume and seek YouTube flashes its title bar and "More videos". */
-  private markSeek(firstStart = false) {
-    const now = this.now();
-    this.seekMaskUntil = now + SEEK_MASK_MS;
-    if (firstStart) this.firstTopUntil = now + FIRST_START_TOP_MS;
-    if (this.maskTimer) clearTimeout(this.maskTimer);
-    const until = Math.max(this.seekMaskUntil, this.firstTopUntil);
-    const refresh = (at: number) => {
-      this.maskTimer = setTimeout(
-        () => {
-          this.set({});
-          if (this.now() < until) refresh(until);
-        },
-        Math.max(0, at - this.now()) + 20,
-      );
-    };
-    refresh(this.seekMaskUntil);
-    this.set({});
-  }
-
   /** Our bilingual captions replace YouTube's; some videos turn the creator's captions on anyway. */
   private hideYoutubeCaptions() {
     const run = () => {
@@ -345,7 +315,6 @@ export class PlayerSession {
   }
 
   private seekPlayer(t: number) {
-    this.markSeek();
     this.reported = { t, at: this.now() };
     this.lastTickPos = -1;
     this.player?.seekTo(t, true);
@@ -446,7 +415,6 @@ export class PlayerSession {
     this.flushProgress();
     this.disposed = true;
     this.stopTicking();
-    if (this.maskTimer) clearTimeout(this.maskTimer);
     this.listeners.clear();
     try {
       this.player?.destroy();

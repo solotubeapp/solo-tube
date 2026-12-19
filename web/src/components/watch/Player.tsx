@@ -14,7 +14,7 @@ import {
 import { useT } from '@/i18n';
 import type { Cue, VideoCard } from '@/lib/catalog/types';
 import { youtubeThumb } from '@/lib/catalog/thumbs';
-import { chromeBands, clock } from '@/lib/player/rules';
+import { clock, cropFrame } from '@/lib/player/rules';
 import type { PlayerSession, PlayerSnapshot } from '@/lib/player/session';
 import { lemmaOf, type Dict } from '@/lib/words/dict';
 import { curly, tokenize } from '@/lib/words/tokenize';
@@ -305,7 +305,7 @@ export function Player({
 }: PlayerProps) {
   const t = useT();
   const [active, setActive] = useState(true);
-  const [height, setHeight] = useState(0);
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const [isFull, setIsFull] = useState(false);
   const canFull = useSyncExternalStore(noSub, fullscreenOk, () => false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -315,7 +315,7 @@ export function Player({
     const onFs = () => setIsFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', onFs);
     const el = box.current!;
-    const ro = new ResizeObserver(() => setHeight(el.clientHeight));
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => {
       document.removeEventListener('fullscreenchange', onFs);
@@ -340,7 +340,8 @@ export function Player({
   useEffect(() => () => clearTimeout(idleTimer.current ?? undefined), []);
 
   const idle = snap.playing && !active && !lookupOpen;
-  const bands = chromeBands(height);
+  // Until the box is measured the iframe fills it (no crop yet, nothing playing yet either).
+  const frame = size.w > 0 ? cropFrame(size.w, size.h, snap.ad) : null;
   const index = visibleCue(cues, snap, hit?.cue ?? null);
   const cue = cues[index];
   const current = cues[snap.index];
@@ -364,14 +365,12 @@ export function Player({
       onMouseLeave={() => snap.playing && setActive(false)}
       data-state={snap.yt}
     >
-      <div ref={host} className={w.yt} />
+      <div ref={host} className={w.yt} style={frame ?? undefined} />
       {snap.mask.thumbnail && !snap.unavailable && (
         <div className={w.cover}>
           {!coverFailed && <img ref={coverMount} onError={coverError} src={youtubeThumb(video.id)} alt="" referrerPolicy="no-referrer" />}
         </div>
       )}
-      {snap.mask.top && <div className={w.band} style={{ top: 0, height: bands.top }} />}
-      {snap.mask.bottom && <div className={w.band} style={{ bottom: 0, height: bands.bottom }} />}
       {snap.mask.dim && <div className={w.dim} />}
       <div className={w.tap} onPointerUp={onTap} onDoubleClick={() => canFull && toggleFull()} aria-hidden="true" />
       {!ready && <Spinner />}

@@ -74,45 +74,51 @@ export class SentenceRules {
 }
 
 /**
- * What the player draws over the YouTube iframe so YouTube's own UI (title bar, avatar,
- * "More videos", logo, link button) is never visible, while covering as little as it
- * can. Port of chromeMaskFor (app/lib/features/player/chrome_mask.dart):
+ * What the player draws over the YouTube iframe. YouTube's own UI at the top and bottom
+ * edges never shows because the iframe is taller than the box and cropped (cropFrame), so
+ * no part of the video itself is ever covered:
  * - before the first play and at the end: the thumbnail covers the whole box;
- * - for a few seconds after a start, resume or seek, and while buffering: both bands;
- * - while paused: both bands and a dimmed frame under our own play button;
- * - the first seconds of the first play: the top band (YouTube's "paid promotion" label);
- * - during an ad: nothing (the learner must reach YouTube's Skip button).
+ * - while paused: a dimmed frame under our own play button;
+ * - otherwise, and during an ad: nothing.
  */
 export interface ChromeMask {
   thumbnail: boolean;
-  top: boolean;
-  bottom: boolean;
   dim: boolean;
 }
 
 export type YtState = 'unstarted' | 'ended' | 'playing' | 'paused' | 'buffering' | 'cued' | 'unknown';
 
-const mask = (m: Partial<ChromeMask>): ChromeMask => ({ thumbnail: false, top: false, bottom: false, dim: false, ...m });
+const mask = (m: Partial<ChromeMask>): ChromeMask => ({ thumbnail: false, dim: false, ...m });
 
-export function chromeMaskFor(o: { state: YtState; started: boolean; recentlySeeked: boolean; firstStartTop: boolean; ad?: boolean }): ChromeMask {
+export function chromeMaskFor(o: { state: YtState; started: boolean; ad?: boolean }): ChromeMask {
   if (o.ad) return mask({});
   if (!o.started || o.state === 'ended') return mask({ thumbnail: true });
-  if (o.state === 'playing') {
-    if (o.recentlySeeked) return mask({ top: true, bottom: true });
-    return o.firstStartTop ? mask({ top: true }) : mask({});
-  }
-  if (o.state === 'paused') return mask({ top: true, bottom: true, dim: true });
-  return mask({ top: true, bottom: true });
+  return mask({ dim: o.state === 'paused' });
+}
+
+/** Where the iframe goes in a w × h box (px, relative to the box). */
+export interface Frame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 /**
- * Band heights for a player box `h` CSS px tall. YouTube's top bar is 52 px and its
- * bottom row 60 px (measured in the iPhone player at a 242 px box); taller boxes keep
- * at least the measured share in case YouTube scales its UI, plus a 3 px margin.
+ * The YouTube iframe, cropped: exactly as wide as the 16:9 video fits in the box and taller
+ * than it by `extra` above and below. YouTube fits its video by width, so the whole picture
+ * lands on the box's video area, and its own UI pinned to the iframe's edges (title bar,
+ * "Includes paid promotion", its captions and buttons) falls in the part outside the box,
+ * which the box clips. `extra` covers that UI on phones (about 60 px) and grows with the
+ * player, as YouTube's UI does. During an ad the iframe is the box (the Skip button stays
+ * in reach).
  */
-export function chromeBands(h: number): { top: number; bottom: number } {
-  const band = (ui: number) => (h <= 0 ? 0 : Math.min(h / 2, Math.max(ui, (ui / 242) * h) + 3));
-  return { top: band(52), bottom: band(60) };
+export function cropFrame(w: number, h: number, ad = false): Frame {
+  if (ad || w <= 0 || h <= 0) return { left: 0, top: 0, width: w, height: h };
+  const vw = Math.min(w, (h * 16) / 9);
+  const vh = (vw * 9) / 16;
+  const extra = Math.round(Math.max(64, vh * 0.25));
+  return { left: (w - vw) / 2, top: (h - vh) / 2 - extra, width: vw, height: vh + 2 * extra };
 }
 
 /** Speeds offered by the Speed button, slowest first. */

@@ -55,7 +55,7 @@ describe('PlayerSession', () => {
     expect(s.startSeconds).toBe(3);
   });
 
-  it('attaches, plays, masks YouTube UI after start, ticks and reports progress', () => {
+  it('attaches, plays, ticks and reports progress, never covering the playing video', () => {
     const { s, yt, hooks } = make({ rate: 1.25 });
     const seen = vi.fn();
     const off = s.subscribe(seen);
@@ -63,7 +63,7 @@ describe('PlayerSession', () => {
     expect(yt.setPlaybackRate).toHaveBeenCalledWith(1.25);
     expect(s.get()).toMatchObject({ ready: true, duration: 100 });
     s.onState(1);
-    expect(s.get()).toMatchObject({ playing: true, started: true, yt: 'playing', mask: { top: true, bottom: true } });
+    expect(s.get()).toMatchObject({ playing: true, started: true, yt: 'playing', mask: { thumbnail: false, dim: false } });
     expect(yt.unloadModule).toHaveBeenCalledWith('captions');
     // Position extrapolated between YouTube's reports.
     yt.t = 1.2;
@@ -71,16 +71,13 @@ describe('PlayerSession', () => {
     expect(s.get().index).toBe(0);
     advance(500);
     expect(s.get().position).toBeCloseTo(1.2 + 0.5 * 1.25, 1);
-    // Seek mask ends after 3.5 s, the first-start top band after 11 s.
     yt.t = 4;
-    advance(4000);
-    expect(s.get().mask).toMatchObject({ top: true, bottom: false });
-    advance(8000);
-    expect(s.get().mask).toEqual({ thumbnail: false, top: false, bottom: false, dim: false });
+    advance(12000);
+    expect(s.get().mask).toEqual({ thumbnail: false, dim: false });
     expect(hooks.onProgress).toHaveBeenCalled();
     expect(hooks.onWatched).toHaveBeenCalled();
     s.onState(2);
-    expect(s.get()).toMatchObject({ playing: false, mask: { top: true, bottom: true, dim: true } });
+    expect(s.get()).toMatchObject({ playing: false, mask: { thumbnail: false, dim: true } });
     s.onState(0);
     expect(hooks.onEnded).toHaveBeenCalledTimes(1);
     s.onState(0);
@@ -166,7 +163,7 @@ describe('PlayerSession', () => {
     yt.t = 2.97;
     advance(100);
     expect(s.get().ad).toBe(true);
-    expect(s.get().mask).toEqual({ thumbnail: false, top: false, bottom: false, dim: false });
+    expect(s.get().mask).toEqual({ thumbnail: false, dim: false });
     expect(s.get().duration).toBe(100);
     expect(yt.pauseVideo).not.toHaveBeenCalled();
     hooks.onProgress.mockClear();
