@@ -118,6 +118,7 @@ jobs:
           path: |
             app/build/screens/*.png
             app/build/screens/*.mp4
+            app/build/screens/*.tar
             app/drive.log
       - name: Publish as a pre-release (easy to download)
         if: always()
@@ -134,8 +135,8 @@ jobs:
           # JPEGs into the log (E2E_SHOT lines), which can always be read.
           # No --target: a tag on a commit that changes workflow files needs a
           # permission the job token can't have (HTTP 403); the default branch is fine.
-          if gh release create "$tag" build/screens/*.png build/screens/*.mp4 drive.log --prerelease --title "$title" --notes "$notes" \
-            || { sleep 20; gh release create "$tag" build/screens/*.png build/screens/*.mp4 drive.log --prerelease --title "$title" --notes "$notes"; }; then
+          if gh release create "$tag" build/screens/*.png $(ls build/screens/*.mp4 build/screens/*.tar 2>/dev/null) drive.log --prerelease --title "$title" --notes "$notes" \
+            || { sleep 20; gh release create "$tag" build/screens/*.png $(ls build/screens/*.mp4 build/screens/*.tar 2>/dev/null) drive.log --prerelease --title "$title" --notes "$notes"; }; then
             exit 0
           fi
           for f in build/screens/*.png; do

@@ -3,7 +3,7 @@
 #   sim-record.sh start <udid>      start recording in the background
 #   sim-record.sh stop  <out.mp4>   stop and write a phone-sized mp4 (if anything was recorded)
 # simctl recordVideo is tried first; if it exits at once, a screenshot every 2 s
-# is taken instead and turned into a video. Never fails the calling step.
+# is taken instead (kept as a tar of JPEGs). Never fails the calling step.
 set -u
 dir=/tmp/sim-record
 case "${1:-}" in
@@ -37,16 +37,12 @@ case "${1:-}" in
     echo "recorder log:"; cat "$dir/rec.log" 2>/dev/null | tail -5
     ls -la "$dir/raw.mp4" 2>/dev/null
     mkdir -p "$(dirname "$out")"
-    command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
-      perl -e 'alarm shift; exec @ARGV' 400 brew install ffmpeg >/dev/null 2>&1 || true
-    vf="scale=-2:'min(960,ih)':force_divisible_by=2,format=yuv420p"
+    # No conversion here (macOS runners have no ffmpeg, and a brew install takes
+    # many minutes): the raw recording as is, or the screenshots as a tar.
     if [ -s "$dir/raw.mp4" ]; then
-      perl -e 'alarm shift; exec @ARGV' 600 ffmpeg -loglevel error -y -i "$dir/raw.mp4" -vf "$vf" -r 15 \
-        -c:v libx264 -crf 30 -preset veryfast -an "$out" || cp "$dir/raw.mp4" "$out"
+      cp "$dir/raw.mp4" "$out"
     elif ls "$dir"/frames/*.jpg >/dev/null 2>&1; then
-      # 2 s between frames, shown at 2x speed.
-      perl -e 'alarm shift; exec @ARGV' 600 ffmpeg -loglevel error -y -framerate 1 -pattern_type glob -i "$dir/frames/*.jpg" \
-        -vf "$vf" -r 10 -c:v libx264 -crf 28 -preset veryfast "$out" || true
+      tar -cf "${out%.mp4}-frames.tar" -C "$dir/frames" . && out="${out%.mp4}-frames.tar"
     fi
     ls -la "$out" 2>/dev/null || echo "no recording"
     ;;

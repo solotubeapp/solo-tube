@@ -61,11 +61,11 @@ jobs:
       - name: Publish the recordings
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          ls gate/*.mp4 >/dev/null 2>&1 || { echo "no recordings"; exit 0; }
+          ls gate/flow-* >/dev/null 2>&1 || { echo "no recordings"; exit 0; }
           tag="sim-video-${{ github.run_id }}"
-          gh release create "$tag" gate/*.mp4 --repo "${{ github.repository }}" --prerelease \
+          gh release create "$tag" gate/flow-* --repo "${{ github.repository }}" --prerelease \
             --title "Safari gate recordings ${{ github.run_id }}" --notes "iOS Simulator screen recordings of the Safari gate lanes." \
-            || { sleep 20; gh release create "$tag" gate/*.mp4 --repo "${{ github.repository }}" --prerelease --title "Safari gate recordings ${{ github.run_id }}" --notes "Recordings"; }
+            || { sleep 20; gh release create "$tag" gate/flow-* --repo "${{ github.repository }}" --prerelease --title "Safari gate recordings ${{ github.run_id }}" --notes "Recordings"; }
 
   deploy:
     needs: gate
