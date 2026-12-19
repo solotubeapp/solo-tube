@@ -183,16 +183,15 @@ func (s *Service) cached(ctx context.Context, key store.ExplainKey, sentence str
 	}
 	var a Answer
 	if err := json.Unmarshal(row.Answer, &a); err != nil {
-		return Answer{}, false, nil // unreadable: regenerate
+		// Unreadable: drop it so the regenerated answer can take its place (put never
+		// replaces a row made for the same sentence).
+		return Answer{}, false, s.Store.DeleteExplainCache(ctx, key)
 	}
 	return a, true, nil
 }
 
 func (s *Service) put(ctx context.Context, key store.ExplainKey, sentence string, a Answer, meta Meta) (store.ExplainCached, error) {
-	ab, err := json.Marshal(a)
-	if err != nil {
-		return store.ExplainCached{}, err
-	}
+	ab, _ := json.Marshal(a) // strings and slices of them: cannot fail
 	ub, _ := json.Marshal(meta.Usage)
 	return s.Store.PutExplainCache(ctx, store.ExplainCached{ExplainKey: key, Sentence: sentence, Answer: ab, Model: meta.Model, Usage: ub})
 }
