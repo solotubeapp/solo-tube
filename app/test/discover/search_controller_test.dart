@@ -234,5 +234,43 @@ void main() {
       await ctrl.clearTopic();
       expect(sub.read().idle, isTrue);
     });
+
+    test('clearing the topic of a search with words searches the words alone', () async {
+      final local = await memoryStore();
+      final repo = FakeRepo();
+      final topics = <int?>[];
+      repo.onSearch = (q, f, t, cur) {
+        topics.add(t);
+        return SearchResult(videos: [card('aaaaaaaaaaa')]);
+      };
+      final c = discoverContainer(local, repo);
+      addTearDown(c.dispose);
+      final sub = c.listen(searchControllerProvider, (_, _) {});
+      final ctrl = c.read(searchControllerProvider.notifier);
+      await ctrl.submit('city');
+      await ctrl.browseTopic(4);
+      expect(sub.read().query, 'city');
+      await ctrl.clearTopic();
+      expect(topics, [null, 4, null]);
+      expect(sub.read().result, isNotNull);
+    });
+
+    test('a next page that fails keeps the results and the way to more', () async {
+      final local = await memoryStore();
+      final repo = FakeRepo();
+      repo.onSearch = (q, f, t, cursor) {
+        if (cursor != null) throw Exception('offline');
+        return SearchResult(videos: [card('aaaaaaaaaaa')], nextCursor: 'p2');
+      };
+      final c = discoverContainer(local, repo);
+      addTearDown(c.dispose);
+      final sub = c.listen(searchControllerProvider, (_, _) {});
+      final ctrl = c.read(searchControllerProvider.notifier);
+      await ctrl.submit('city');
+      await ctrl.loadMore();
+      expect(sub.read().loadingMore, isFalse);
+      expect(sub.read().result!.videos, hasLength(1));
+      expect(sub.read().hasMore, isTrue);
+    });
   });
 }
