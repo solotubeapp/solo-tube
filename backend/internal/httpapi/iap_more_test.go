@@ -177,3 +177,26 @@ func TestRTDNKind(t *testing.T) {
 }
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+// Play reports a product other than the one the app named, and not one this server
+// sells: not accepted.
+func TestGooglePurchaseProductMismatch(t *testing.T) {
+	e := setupIAP(t)
+	const tok = "dev:mismatch"
+	id := e.userID(tok)
+	e.play.set("tok-x", playSub("SUBSCRIPTION_STATE_ACTIVE", "other.product", time.Now().AddDate(0, 1, 0), id.String()))
+	var out struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	if code := e.do("POST", "/v1/iap/google", tok, map[string]string{"product_id": product12, "purchase_token": "tok-x"}, &out); code != 422 {
+		t.Fatalf("mismatch: %d %+v", code, out)
+	}
+}
+
+func TestGoogleNotificationTooLarge(t *testing.T) {
+	e := setupIAP(t)
+	code, _, b := e.raw("POST", "/webhooks/google?token="+rtdnToken, "", `{"message":{"data":"`+strings.Repeat("a", 65<<10)+`"}}`, nil)
+	if code != 400 || errCode(b) != "bad_request" {
+		t.Fatalf("large body: %d %s", code, b)
+	}
+}

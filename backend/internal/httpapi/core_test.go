@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -58,17 +59,37 @@ func (e *env) exec(sql string, args ...any) {
 
 // failQuery makes only the statements whose text matches the SQL LIKE pattern fail
 // when they read table, so a test can break one of several queries on the same table.
-// The table is swapped for an updatable view over it (the check is a one-time filter,
-// so it also fails reads that find no rows); the returned func restores it.
 func (e *env) failQuery(table, like string) (restore func()) {
 	e.t.Helper()
-	e.exec(`CREATE OR REPLACE FUNCTION test_fail_query(pat text) RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+	return e.failQueryAfter(table, like, 0)
+}
+
+// failQueryAfter is failQuery letting the first skip matching statements through (two
+// runs of one statement differ only in their parameters). The table is swapped for an
+// updatable view over it whose check is a one-time filter: evaluated once per use of
+// the table in a statement, also when the read finds no rows. Statements are counted
+// once each (by their start time), however often they use the table. The returned
+// func restores the table.
+func (e *env) failQueryAfter(table, like string, skip int) (restore func()) {
+	e.t.Helper()
+	e.exec(`CREATE TABLE IF NOT EXISTS test_fail_state (stmt timestamptz, n int)`)
+	e.exec(`DELETE FROM test_fail_state`)
+	e.exec(`INSERT INTO test_fail_state VALUES (NULL, 0)`)
+	// Counting writes, which a STABLE function may not do itself.
+	e.exec(`CREATE OR REPLACE FUNCTION test_fail_count() RETURNS int LANGUAGE plpgsql VOLATILE AS $$
+		DECLARE cnt int;
 		BEGIN
-			IF current_query() ILIKE pat THEN RAISE EXCEPTION 'injected failure'; END IF;
+			UPDATE test_fail_state s SET n = s.n + 1, stmt = statement_timestamp() WHERE s.stmt IS DISTINCT FROM statement_timestamp();
+			SELECT s.n INTO cnt FROM test_fail_state s;
+			RETURN cnt;
+		END $$`)
+	e.exec(`CREATE OR REPLACE FUNCTION test_fail_query(pat text, skip int) RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+		BEGIN
+			IF current_query() ILIKE pat AND test_fail_count() > skip THEN RAISE EXCEPTION 'injected failure'; END IF;
 			RETURN true;
 		END $$`)
 	e.exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_real`)
-	e.exec(`CREATE VIEW ` + table + ` AS SELECT * FROM ` + table + `_real WHERE test_fail_query(` + quoteLiteral(like) + `)`)
+	e.exec(fmt.Sprintf(`CREATE VIEW %s AS SELECT * FROM %s_real WHERE test_fail_query(%s, %d)`, table, table, quoteLiteral(like), skip))
 	return func() {
 		e.exec(`DROP VIEW ` + table)
 		e.exec(`ALTER TABLE ` + table + `_real RENAME TO ` + table)
@@ -88,6 +109,16 @@ func (e *env) failRows(table, cond string) (restore func()) {
 		e.exec(`DROP VIEW ` + table)
 		e.exec(`ALTER TABLE ` + table + `_real RENAME TO ` + table)
 	}
+}
+
+// failWrites makes every write of the given kinds ("INSERT OR UPDATE", "DELETE", ...)
+// to table fail; reads still work. The returned func removes the trigger.
+func (e *env) failWrites(table, kinds string) (restore func()) {
+	e.t.Helper()
+	e.exec(`CREATE OR REPLACE FUNCTION test_fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'injected failure'; END $$`)
+	e.exec(`CREATE TRIGGER test_fail_write BEFORE ` + kinds + ` ON ` + table + ` FOR EACH ROW EXECUTE FUNCTION test_fail_write()`)
+	return func() { e.exec(`DROP TRIGGER test_fail_write ON ` + table) }
 }
 
 func quoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
@@ -222,10 +253,10 @@ func TestProgressFeedbackAndFollow(t *testing.T) {
 	e := setup(t)
 	const tok = "dev:progress"
 	for body, want := range map[string]int{
-		`{"position_sec": -1}`:                           400,
-		`{"position_sec": 30000}`:                        400,
-		`{"position_sec": 10, "watched_delta_sec": 700}`: 400,
-		`{"position_sec": 10, "watched_delta_sec": 5, "tz_offset": 99999}`:       400,
+		`{"position_sec": -1}`:                                             400,
+		`{"position_sec": 30000}`:                                          400,
+		`{"position_sec": 10, "watched_delta_sec": 700}`:                   400,
+		`{"position_sec": 10, "watched_delta_sec": 5, "tz_offset": 99999}`: 400,
 	} {
 		if code, _, b := e.raw("PUT", "/v1/videos/vid00000001/progress", tok, body, nil); code != want {
 			t.Errorf("%s: %d %s", body, code, b)

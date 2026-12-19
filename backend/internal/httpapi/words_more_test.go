@@ -72,11 +72,20 @@ func TestWordStoreFailures(t *testing.T) {
 		{"limit on save", "user_devices", "%SELECT u.premium_until, d.premium_at%", "PUT", "/v1/words/zebra", `{"word":"zebra"}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			restore := e.failQuery(c.table, c.like)
-			defer restore()
+			defer e.failQuery(c.table, c.like)()
 			if code, _, b := e.raw(c.method, c.path, tok, c.body, nil); code != 500 || errCode(b) != "internal" {
 				t.Fatalf("%d %s", code, b)
 			}
 		})
+	}
+}
+
+func TestSaveWordStoreFailure(t *testing.T) {
+	e := setup(t)
+	const tok = "dev:savefail"
+	e.userID(tok)
+	defer e.failWrites("user_words", "INSERT OR UPDATE")()
+	if code, _, b := e.raw("PUT", "/v1/words/zebra", tok, `{"word":"zebra"}`, nil); code != 500 || errCode(b) != "internal" {
+		t.Fatalf("save: %d %s", code, b)
 	}
 }

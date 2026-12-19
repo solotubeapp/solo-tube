@@ -76,6 +76,11 @@ func TestInboxPages(t *testing.T) {
 		t.Fatalf("page 2: %d %+v", code, p2)
 	}
 
+	restore := e.failQuery("notifications", "%SELECT count(*) FROM notifications n%")
+	if code, _, b := e.raw("GET", "/v1/notifications", tok, "", nil); code != 500 || errCode(b) != "internal" {
+		t.Fatalf("unread count down: %d %s", code, b)
+	}
+	restore()
 	e.exec(`ALTER TABLE notifications RENAME TO notifications_gone`)
 	if code, _, b := e.raw("GET", "/v1/notifications", tok, "", nil); code != 500 || errCode(b) != "internal" {
 		t.Fatalf("inbox down: %d %s", code, b)

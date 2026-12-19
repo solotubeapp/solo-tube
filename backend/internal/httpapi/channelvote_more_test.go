@@ -29,7 +29,7 @@ func (h *hookVetter) VetChannel(ctx context.Context, ref string) (youtube.Channe
 func vetterID(name string) string { return "UC" + strings.Repeat("x", 22-len(name)) + name }
 
 func TestParseChannelRefRejects(t *testing.T) {
-	for _, in := range []string{"youtube.com/@bad!handle", "https://www.youtube.com/feed/trending", "%zz", "youtube.com/"} {
+	for _, in := range []string{"youtube.com/@bad!handle", "https://www.youtube.com/feed/trending", "%zz", "youtube.com/", "youtube.com/%zz"} {
 		if _, _, err := parseChannelRef(in); err == nil || err == errVideoLink {
 			t.Errorf("%q: %v", in, err)
 		}
