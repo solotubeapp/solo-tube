@@ -192,6 +192,7 @@ abstract class ClipPlayback extends ChangeNotifier {
   }
 
   bool _looping = false;
+  bool _retried = false;
 
   Future<void> _loop() async {
     if (_looping || _disposed) return;
@@ -284,7 +285,16 @@ class YoutubeClipPlayback extends ClipPlayback {
     // empty embed reports "invalid parameter" a moment after it is ready, while the
     // cued clip goes on to play. Our video ids come from the catalogue, so only the
     // errors about the video itself (removed, private, not embeddable...) fail it.
-    if (v.error != YoutubeError.none && v.error != YoutubeError.invalidParam) onError();
+    if (v.error != YoutubeError.none && v.error != YoutubeError.invalidParam) {
+      // A streaming error (5) in a clip that was already playing is usually
+      // transient: cue it again where it was, once, before showing it as failed.
+      if (v.error == YoutubeError.html5Error && started && !_retried && !failed) {
+        _retried = true;
+        unawaited(Future<void>(_recover)); // not from inside the player's event
+      } else {
+        onError();
+      }
+    }
     if (v.playerState == _state) return;
     _state = v.playerState;
     // Our bilingual lines replace YouTube's captions.

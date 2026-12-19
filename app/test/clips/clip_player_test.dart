@@ -160,6 +160,28 @@ void main() {
     });
   });
 
+  test('a streaming error (5) mid-clip is retried once where it was, the second one fails the clip', () {
+    fakeAsync((async) {
+      final pb = make();
+      pb.play();
+      async.flushMicrotasks();
+      embed.tick(30);
+      async.flushMicrotasks();
+      embed.log.clear();
+      embed.setState(PlayerState.unknown, error: YoutubeError.html5Error);
+      async.flushMicrotasks();
+      async.elapse(Duration.zero);
+      expect(pb.failed, isFalse);
+      expect(embed.log.where((c) => c.startsWith("cue")), isNotEmpty, reason: 'cued again');
+      embed.setState(PlayerState.playing);
+      async.flushMicrotasks();
+      embed.setState(PlayerState.unknown, error: YoutubeError.html5Error);
+      async.flushMicrotasks();
+      expect(pb.failed, isTrue);
+      pb.dispose();
+    });
+  });
+
   test('a player error shows the clip as failed', () {
     fakeAsync((async) {
       final pb = make();
