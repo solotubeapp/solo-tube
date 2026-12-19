@@ -444,7 +444,8 @@ class PlayerSession extends ChangeNotifier {
 
   void _markSeek({bool firstStart = false}) {
     _seekMaskTimer?.cancel();
-    _seekMaskTimer = Timer(const Duration(milliseconds: 3500), () => notifyListeners());
+    // YouTube's chrome stays up ~4-4.5 s after playback (re)starts; keep a margin.
+    _seekMaskTimer = Timer(const Duration(seconds: 6), () => notifyListeners());
     if (firstStart) {
       _firstStartTimer?.cancel();
       _firstStartTimer = Timer(const Duration(seconds: 11), () => notifyListeners());

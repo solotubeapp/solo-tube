@@ -576,7 +576,8 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
         return ListenableBuilder(
           listenable: s,
           builder: (context, _) {
-            final showControls = _controls || !s.playing;
+            // Buffering (a loop or sentence seek) is not a pause: it never brings the controls up.
+            final showControls = _controls || (!s.playing && s.playerState != PlayerState.buffering);
             // Web fullscreen uses the landscape layout only when the screen is landscape;
             // in portrait the screen draws subtitles below the video (see _portrait).
             final size = MediaQuery.sizeOf(context);
@@ -674,85 +675,88 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
 
   Widget _fullscreenControls(PlayerPrefs prefs) {
     final title = s.detail?.card.title ?? '';
-    return DecoratedBox(
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.25)),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 44,
-            right: 44,
-            top: 14,
-            child: Row(
-              children: [
-                // A phone that is simply held sideways has no fullscreen to leave: Back.
-                if (s.webLandscape && !s.pseudoFullscreen)
-                  _RoundIcon(icon: Icons.arrow_back_ios_new_rounded, label: 'Back', onTap: _leave)
-                else
-                  _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
-                  ),
+    // Safe area: a notched iPhone held sideways keeps the buttons clear of the notch.
+    final inset = MediaQuery.paddingOf(context);
+    return Stack(
+      children: [
+        // The scrim only dims; taps go through it to the subtitle words below.
+        const Positioned.fill(
+          child: IgnorePointer(child: ColoredBox(color: Color(0x40000000))),
+        ),
+        Positioned(
+          left: 44 + inset.left,
+          right: 44 + inset.right,
+          top: 14 + inset.top,
+          child: Row(
+            children: [
+              // A phone that is simply held sideways has no fullscreen to leave: Back.
+              if (s.webLandscape && !s.pseudoFullscreen)
+                _RoundIcon(icon: Icons.arrow_back_ios_new_rounded, label: 'Back', onTap: _leave)
+              else
+                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
                 ),
-                _SubToggle(
-                  label: 'EN',
-                  on: prefs.showEn,
-                  onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showEn: !prefs.showEn)),
-                ),
-                const SizedBox(width: 8),
-                _SubToggle(
-                  label: 'VI',
-                  on: prefs.showNative,
-                  onTap: () =>
-                      ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
-                ),
-              ],
-            ),
+              ),
+              _SubToggle(
+                label: 'EN',
+                on: prefs.showEn,
+                onTap: () => ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showEn: !prefs.showEn)),
+              ),
+              const SizedBox(width: 8),
+              _SubToggle(
+                label: 'VI',
+                on: prefs.showNative,
+                onTap: () =>
+                    ref.read(playerPrefsProvider.notifier).update(prefs.copyWith(showNative: !prefs.showNative)),
+              ),
+            ],
           ),
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _RoundIcon(
-                  icon: Icons.skip_previous_rounded,
-                  label: 'Previous sentence',
-                  onTap: s.previousSentence,
-                  size: 52,
-                ),
-                const SizedBox(width: 64),
-                _PlayPause(session: s, size: s.playing ? 64 : _pausedPlaySize),
-                const SizedBox(width: 64),
-                _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: 52),
-              ],
-            ),
+        ),
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _RoundIcon(
+                icon: Icons.skip_previous_rounded,
+                label: 'Previous sentence',
+                onTap: s.previousSentence,
+                size: 52,
+              ),
+              const SizedBox(width: 64),
+              _PlayPause(session: s, size: s.playing ? 64 : _pausedPlaySize),
+              const SizedBox(width: 64),
+              _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: 52),
+            ],
           ),
-          Positioned(
-            left: 56,
-            right: 56,
-            bottom: 12,
-            child: Row(
-              children: [
-                ValueListenableBuilder<double>(
-                  valueListenable: s.positionListenable,
-                  builder: (context, pos, _) => Text(
-                    formatDuration(pos),
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Expanded(child: _ProgressBar(session: s, dark: true)),
-                Text(
-                  formatDuration(s.duration),
+        ),
+        Positioned(
+          left: 56 + inset.left,
+          right: 56 + inset.right,
+          bottom: 4 + inset.bottom,
+          child: Row(
+            children: [
+              ValueListenableBuilder<double>(
+                valueListenable: s.positionListenable,
+                builder: (context, pos, _) => Text(
+                  formatDuration(pos),
                   style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
-              ],
-            ),
+              ),
+              Expanded(child: _ProgressBar(session: s, dark: true)),
+              Text(
+                formatDuration(s.duration),
+                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -830,22 +834,27 @@ class _SubToggle extends StatelessWidget {
     label: '$label subtitles',
     child: GestureDetector(
       onTap: onTap,
-      child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: on ? const Color(0xD90E2416) : Colors.black.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: on ? StColors.green : StColors.border),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: on ? StColors.green : StColors.muted,
-            decoration: on ? null : TextDecoration.lineThrough,
+      behavior: HitTestBehavior.opaque,
+      // 34 pt chip inside a 44 pt tap area.
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? const Color(0xD90E2416) : Colors.black.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: on ? StColors.green : StColors.border),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: on ? StColors.green : StColors.muted,
+              decoration: on ? null : TextDecoration.lineThrough,
+            ),
           ),
         ),
       ),
@@ -877,8 +886,9 @@ class _ProgressBarState extends State<_ProgressBar> {
     final s = widget.session;
     final dur = s.duration > 0 ? s.duration : 1.0;
     final v = (_drag ?? pos / dur).clamp(0.0, 1.0);
+    // Taller than it looks: the whole box takes drags (a thin bar is hard to hit).
     return SizedBox(
-      height: 16,
+      height: widget.dark ? 32 : 24,
       child: SliderTheme(
         data: SliderThemeData(
           trackHeight: 3,
