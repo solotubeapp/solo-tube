@@ -253,6 +253,30 @@ void main() {
         });
       }
 
+      testWidgets('turning the phone with the keyboard up keeps the field focused (QA round 7 Android L1)', (tester) async {
+        await pumpScreen(tester, videoId: 'vid00000001', size: const Size(412, 915));
+        final input = find.byKey(const ValueKey('dictation-input'));
+        await tester.tap(input);
+        await tester.enterText(input, 'history first');
+        await tester.pump();
+        bool focused() => tester.widget<EditableText>(find.descendant(of: input, matching: find.byType(EditableText))).focusNode.hasFocus;
+        expect(focused(), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        for (final size in const [Size(915, 412), Size(412, 915)]) {
+          tester.view.physicalSize = size * 3;
+          await tester.pumpAndSettle();
+          expect(find.text('history first'), findsOneWidget, reason: '$size: the text is kept');
+          expect(focused(), isTrue, reason: '$size: the field keeps focus');
+          expect(tester.testTextInput.isVisible, isTrue, reason: '$size: the keyboard stays up');
+        }
+        // Not focused before the turn: not focused after it.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        tester.view.physicalSize = const Size(915, 412) * 3;
+        await tester.pumpAndSettle();
+        expect(focused(), isFalse);
+      });
+
       testWidgets('turning the phone moves the card (and its hidden player), it is not built again', (tester) async {
         await pumpScreen(tester, videoId: 'vid00000001');
         final player = tester.element(find.byKey(const ValueKey('dictation-video')));

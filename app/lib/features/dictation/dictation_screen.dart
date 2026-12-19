@@ -116,6 +116,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _cardKey = GlobalKey(debugLabel: 'dictation-card');
+
+  /// The answer field moves between the layouts too: built again, it lost focus and
+  /// the keyboard closed on each turn of the phone (QA round 7 Android L1).
+  final _fieldKey = GlobalKey(debugLabel: 'dictation-field');
   int _index = 0;
   String? _preparedKey;
   DictationResult? _result;
@@ -494,6 +498,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   Widget _answerField(DictationItem item, {bool short = false}) {
     final p = context.pal;
     return Container(
+      key: _fieldKey,
       constraints: BoxConstraints(minHeight: short ? 64 : 92),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
