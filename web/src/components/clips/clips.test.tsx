@@ -144,7 +144,7 @@ describe('Clips (desktop)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tech & AI' }));
     await flush();
     expect(window.location.search).toBe('?chip=topic%3Atech');
-    fireEvent.click(screen.getByRole('button', { name: 'For you' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
     await flush();
     expect(window.location.pathname + window.location.search).toBe('/clips/k1');
   });
@@ -167,7 +167,7 @@ describe('Clips (desktop)', () => {
     act(() => learnerStore().update((s) => ({ ...s, settings: { ...s.settings, level: 'C2' } })));
     fireEvent.click(screen.getByRole('button', { name: 'Following' }));
     fireEvent.click(screen.getByRole('button', { name: 'At your level' }));
-    expect(screen.getByText('Try another chip, or see every clip in For you.')).toBeInTheDocument();
+    expect(screen.getByText('Try another chip, or see every clip in All.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'See all clips' }));
     await flush();
     expect(screen.getByRole('heading', { level: 1, name: 'Tiny country' })).toBeInTheDocument();

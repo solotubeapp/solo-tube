@@ -12,7 +12,7 @@ import { toExplains, type Explain } from '@/lib/words/explain';
 import { normalizeWord, tokenize } from '@/lib/words/tokenize';
 import { useToast } from '@/components/ui/Toast';
 import type { WordHit } from './Player';
-import { alsoAt, placeWordCard, type Placement } from './watch-logic';
+import { alsoAt, cardUnderVideo, placeWordCard, type Placement } from './watch-logic';
 import { WordCard, type WordCardProps } from './WordCard';
 import w from './Watch.module.css';
 
@@ -55,6 +55,8 @@ export interface WordLookup {
   save(): void;
   /** The card: a popover by the word, or a bottom sheet on phones. */
   card: ReactNode;
+  /** Room to leave under the player (px) while the card sits under the video (tablet portrait); 0 otherwise. */
+  push: number;
 }
 
 /**
@@ -83,6 +85,8 @@ export function useWordLookup({
   const [look, setLook] = useState<Lookup | null>(null);
   const [place, setPlace] = useState<Placement | null>(null);
   const [sheetTop, setSheetTop] = useState(0);
+  // Card under the video (tablets in portrait): the page makes room for it instead of being covered.
+  const [push, setPush] = useState(0);
   const card = useRef<HTMLDivElement>(null);
   const lookEl = useRef<HTMLElement | null>(null);
   const lookOpen = useRef(false);
@@ -97,6 +101,7 @@ export function useWordLookup({
     lookEl.current?.focus?.({ preventScroll: true });
     setLook(null);
     setPlace(null);
+    setPush(0);
   }, [session]);
 
   const onWord = useCallback(
@@ -137,6 +142,7 @@ export function useWordLookup({
       const a = anchor.getBoundingClientRect();
       const caps = box.current!.querySelector(`.${w.caps}`)?.getBoundingClientRect();
       const c = card.current!;
+      setPush(cardUnderVideo(pl.width, document.documentElement.clientWidth) ? c.offsetHeight + 20 : 0);
       setPlace(
         placeWordCard({
           player: { left: pl.left, top: pl.top, width: pl.width, height: pl.height },
@@ -208,6 +214,8 @@ export function useWordLookup({
     active: look?.hit ?? null,
     open: !!look,
     canSave: !!look && !look.limited,
+    /** Room to leave under the video for the card (0 when it isn't there). */
+    push,
     onWord,
     close,
     save,
@@ -239,7 +247,7 @@ function CardHost({
     return (
       <>
         <div className={w.sheetScrim} style={{ top: sheetTop }} />
-        <div ref={cardRef} className={w.wsheet} role="dialog" aria-label={label} tabIndex={-1}>
+        <div ref={cardRef} className={w.wsheet} role="dialog" aria-label={label} tabIndex={-1} data-sheet="">
           <div className="grab" aria-hidden="true" />
           <WordCard variant="sheet" {...props} />
         </div>

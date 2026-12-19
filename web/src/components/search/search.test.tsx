@@ -103,7 +103,7 @@ describe('Search page', () => {
     await flush();
     expect(word).toHaveTextContent('Không có tài nguyên.');
     expect(word).toHaveTextContent('Mẹo.');
-    expect(word).toHaveTextContent(`${FREE.aiExplains - 1} of ${FREE.aiExplains} free AI explains left`);
+    expect(word).toHaveTextContent(`${FREE.aiExplains - 1} of ${FREE.aiExplains} AI explain tries left · one-time, not daily`);
     expect(within(word).getByRole('button', { name: 'AI explain' })).toBeDisabled();
   });
 
@@ -124,7 +124,7 @@ describe('Search page', () => {
     act(() => learnerStore().update((s) => ({ ...s, aiUsed: FREE.aiExplains })));
     await mount('resources');
     fireEvent.click(screen.getByRole('button', { name: 'AI explain' }));
-    expect(screen.getByText(/You’ve used your free AI explains/)).toBeInTheDocument();
+    expect(screen.getByText(/You’ve used your AI explain tries/)).toBeInTheDocument();
   });
 
   it('says when the word list is full, and when a word is not in the dictionary', async () => {
@@ -191,6 +191,7 @@ describe('Search page', () => {
     fireEvent.click(within(bar).getByRole('button', { name: /Level: any/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'A challenge' }));
     expect(within(bar).getByRole('button', { name: /A challenge/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('level')).toBe('challenge');
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([V1.title]);
     fireEvent.click(within(bar).getByRole('button', { name: /Length/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: '10–20 min' }));
@@ -201,7 +202,24 @@ describe('Search page', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Any level' }));
     fireEvent.click(within(bar).getByRole('button', { name: 'Sort: Relevance' }));
     expect(within(bar).getByRole('button', { name: 'Sort: Newest' })).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('sort')).toBe('newest');
     fireEvent.click(within(bar).getByRole('button', { name: 'Sort: Newest' }));
+    // Back to the defaults: nothing left in the address.
+    const left = new URLSearchParams(window.location.search);
+    expect([left.get('level'), left.get('len'), left.get('sort')]).toEqual([null, null, null]);
+  });
+
+  it('reads the filters from the address, and ignores ones it does not know', async () => {
+    setQuery('tiny');
+    (globalThis as { __search?: string }).__search += '&type=videos&level=challenge&len=bogus&sort=newest';
+    renderPage(<SearchView library={LIB} />);
+    await flush();
+    await flush();
+    const bar = screen.getByRole('toolbar', { name: 'Search filters' });
+    expect(within(bar).getByRole('button', { name: /A challenge/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(bar).getByRole('button', { name: /Length/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(bar).getByRole('button', { name: 'Sort: Newest' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([V1.title]);
   });
 
   it('notes a partial match', async () => {

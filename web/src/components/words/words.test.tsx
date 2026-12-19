@@ -235,8 +235,22 @@ describe('Words (phone)', () => {
     expect(container.querySelectorAll('.mrow')).toHaveLength(2);
     expect(container.querySelector('.mrow')).toHaveTextContent(`${V1.title.split(' | ')[0]} · 1:05`);
     expect(screen.getByText('Added by you')).toBeInTheDocument();
+    // A row opens the moment the word was saved from.
+    expect(container.querySelector('.mrow a')).toHaveAttribute('href', `/watch/${V1.id}?t=65`);
     fireEvent.click(screen.getByRole('button', { name: 'Add a word' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    m.restore();
+  });
+
+  it('says Tap, not Click, on touch screens', async () => {
+    const m = mockMedia((q) => q.includes('hover: none'));
+    seed([w('tiny')]);
+    const first = await mount();
+    expect(screen.getByText('Tap to flip')).toBeInTheDocument();
+    first.unmount();
+    seed([]);
+    await mount();
+    expect(screen.getByText(/tap any word in the captions/)).toBeInTheDocument();
     m.restore();
   });
 });

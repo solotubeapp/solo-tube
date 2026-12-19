@@ -38,6 +38,26 @@
   background: var(--s1);
   margin-top: 12px;
 }
+/* Each item keeps its words on one line; only the level hint may wrap when space is short. */
+@media (min-width: 700px) {
+  .learnbar > * {
+    flex: none;
+  }
+  .learnbar :global(.grow) {
+    flex: 1 1 0;
+  }
+  .learnbar .kpi .n,
+  .learnbar .kpi .l {
+    white-space: nowrap;
+  }
+  .learnbar .lbLevel {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .learnbar .lbLevel .l {
+    white-space: normal;
+  }
+}
 .kpi .n {
   font-size: 18px;
   font-weight: 700;
@@ -148,6 +168,10 @@
     padding: 16px;
     gap: 12px;
     flex-wrap: wrap;
+  }
+  /* Logo and text on the first line, the button full width under them. */
+  .welcome > :global(.grow) {
+    flex-basis: calc(100% - 64px);
   }
   .welcome .btn {
     flex: 1;

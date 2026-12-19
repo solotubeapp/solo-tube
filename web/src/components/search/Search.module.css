@@ -61,9 +61,13 @@
   letter-spacing: -0.3px;
 }
 .wordVi {
-  gap: 12px;
+  gap: 4px 12px;
   margin-top: 6px;
   flex-wrap: wrap;
+  align-items: baseline;
+}
+.tip {
+  flex-basis: 100%;
 }
 .wordActs {
   display: flex;

@@ -418,7 +418,7 @@ export function Player({
           )}
           <button
             type="button"
-            className={`ibtn ${w.hideNarrow}`}
+            className={`ibtn pt-mouse ${w.hideNarrow}`}
             aria-label={snap.muted ? t.watch.unmute : t.watch.mute}
             title={snap.muted ? t.watch.unmute : t.watch.mute}
             onClick={() => session?.toggleMute()}

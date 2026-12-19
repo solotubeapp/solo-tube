@@ -204,7 +204,31 @@ export function searchLibrary(lib: Library, index: SearchIndex, q: string, o: Se
     if (count > 0) word = { lemma: k, videoId: first, count, videos: inVideos, clips: clips.length };
   }
 
+  // Nothing in English: a Vietnamese query ("tài nguyên") finds the lines whose
+  // Vietnamese subtitle says it.
+  if (found.length === 0) return searchVietnamese(lib, lines, q, o, terms);
   return { terms, match, videos, channels, clips, word };
+}
+
+const fold = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function searchVietnamese(lib: Library, lines: Prepared['lines'], q: string, o: SearchOptions, terms: string[]): SearchResult {
+  const phrase = fold(q);
+  const said = (l: { cue: { vi: string } }) => fold(l.cue.vi).includes(phrase);
+  const videos: VideoHit[] = [];
+  for (const video of lib.videos) {
+    if (!keep(video, o)) continue;
+    const hits = (lines.get(video.id) ?? []).filter(said);
+    if (hits.length === 0) continue;
+    const c = hits[0]!.cue;
+    videos.push({ video, score: hits.length, count: hits.length, line: { i: c.i, s: c.s, en: c.en, vi: c.vi } });
+  }
+  videos.sort((a, b) => (o.sort === 'newest' ? b.video.publishedAt.localeCompare(a.video.publishedAt) : b.score - a.score));
+  const order = new Map(videos.map((h, i) => [h.video.id, i]));
+  const clips = lib.clips
+    .filter((c) => order.has(c.videoId) && lines.get(c.videoId)!.some((l) => l.cue.i >= c.firstCue && l.cue.i <= c.lastCue && said(l)))
+    .sort((a, b) => order.get(a.videoId)! - order.get(b.videoId)! || a.start - b.start);
+  return { terms, match: 'all', videos, channels: [], clips, word: null };
 }
 
 // Every listed channel has a matching video (its title is part of the score).

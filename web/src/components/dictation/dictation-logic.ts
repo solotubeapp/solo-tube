@@ -16,10 +16,13 @@ export function missedWord(dict: Dict | null, r: DictationResult): { word: strin
   const words = [...new Set(r.missedWords.map((w) => w.toLowerCase()))].filter((w) => w.length > 2 && !SKIP.has(w) && !/[\d'’]/.test(w)); // contractions look up the wrong word
   for (const word of words.slice(0, 3)) {
     const entry = lookup(dict, word);
-    if (entry?.meaning) return { word, entry };
+    // Names teach nothing ("singapore" means Singapore, "Bayes (tên riêng)").
+    if (entry?.meaning && !isName(word, entry.meaning)) return { word, entry };
   }
   return null;
 }
+
+const isName = (word: string, meaning: string) => /tên riêng/i.test(meaning) || shortMeaning(meaning).toLowerCase() === word;
 
 /** The meaning's first sense ("gốc; nguồn" -> "gốc"). */
 export const shortMeaning = (m: string) => m.split(/[;,]/)[0]!.trim();

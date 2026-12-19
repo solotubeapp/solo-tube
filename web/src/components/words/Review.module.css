@@ -151,4 +151,13 @@
   .answers kbd {
     display: none;
   }
+  /* The answer buttons stay in reach above the bottom bar on short phones (iPhone SE). */
+  .answers {
+    position: sticky;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    z-index: 5;
+    margin: 0 -16px;
+    padding: 12px 16px;
+    background: var(--bg);
+  }
 }

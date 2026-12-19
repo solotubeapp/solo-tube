@@ -659,6 +659,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
         <div className={`${w.watch} ${theater ? w.theater : ''}`}>
           <div className={w.wl}>
             {playerEl}
+            <div aria-hidden="true" style={{ height: word.push }} />
             {learn}
             {noSubsBanner}
             <h1 className={w.vtitle}>{video.title}</h1>

@@ -102,6 +102,7 @@ describe('Flashcard review', () => {
         .words.find((x) => x.lemma === 'tiny')!.card,
     ).toMatchObject({ state: 1, due: NOW + 600_000 });
     expect(screen.getByText('drive')).toBeInTheDocument();
+    expect(screen.getByText('Card 2 of 4')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show meaning' }));
     // No sentence saved: no "You heard it here".
     expect(screen.queryByText('You heard it here')).not.toBeInTheDocument();
@@ -111,7 +112,7 @@ describe('Flashcard review', () => {
         .get()
         .words.find((x) => x.lemma === 'drive')!.card!.state,
     ).toBe(2);
-    expect(screen.getByText('Card 2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Card 3 of 4')).toBeInTheDocument();
     // An entry without a definition, a sentence without a translation, an unknown part of speech.
     press('Enter');
     expect(screen.getByText('phrase')).toBeInTheDocument();

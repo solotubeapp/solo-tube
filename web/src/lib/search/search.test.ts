@@ -124,6 +124,21 @@ describe('searchLibrary', () => {
     expect(ids({ length: 'long' })).toEqual([C.id]);
   });
 
+  it('finds a Vietnamese query in the Vietnamese subtitles when English finds nothing', () => {
+    const port = searchLibrary(LIB, INDEX, 'Cảng  NHỎ', O);
+    expect(port.videos.map((h) => [h.video.id, h.count, h.line?.i])).toEqual([[B.id, 1, 1]]);
+    expect(port.clips.map((c) => c.id)).toEqual(['k3']);
+    expect(port.word).toBeNull();
+    expect(searchLibrary(LIB, INDEX, 'sự thật', O).clips.map((c) => c.id)).toEqual(['k1']);
+    const both = (o: Partial<SearchOptions>) => searchLibrary(LIB, INDEX, 'n', { ...O, ...o }).videos.map((h) => h.video.id);
+    expect(both({})).toEqual([A.id, B.id]);
+    expect(both({ sort: 'newest' })).toEqual([A.id, B.id]);
+    expect(both({ levelFilter: 'easy' })).toEqual([]);
+    expect(searchLibrary(LIB, INDEX, 'không có', O).videos).toEqual([]);
+    const two: Library = { ...LIB, clips: [...clips, clip('k5', B.id, { firstCue: 1, lastCue: 1, start: 0 })] };
+    expect(searchLibrary(two, INDEX, 'cảng', O).clips.map((c) => c.id)).toEqual(['k5', 'k3']);
+  });
+
   it('copes with a video missing from the index', () => {
     const lone: Library = { videos: [C], clips: [clip('k9', C.id)], channels: channelsOf([C], []) };
     expect(searchLibrary(lone, INDEX, 'phones', O).clips).toEqual([]);

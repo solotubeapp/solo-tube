@@ -199,7 +199,7 @@ export function ClipsView({ library, initial }: { library: Library; initial: { c
                 >
                   <Icon name="arrowDown" size={22} />
                 </button>
-                <span className="cap">↑ ↓</span>
+                <span className="cap pt-mouse">↑ ↓</span>
               </div>
             )}
             {!phone && queueList}
@@ -545,6 +545,7 @@ function ClipPane({
   return (
     <div className={k.pane}>
       {playerEl}
+      <div aria-hidden="true" style={{ height: word.push }} />
       {learn}
       {failed}
       {phone ? (

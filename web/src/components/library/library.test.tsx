@@ -41,9 +41,12 @@ describe('library logic', () => {
     expect(g[0]!.items[0]).toMatchObject({ video: V1, progress: 0.1 });
     expect(g[1]!.items[0]!.progress).toBe(1);
     expect(g[2]!.items.map((i) => [i.video.id, i.progress])).toEqual([
-      [V3.id, 0],
+      // YouTube never reported a length: the catalog's stands in.
+      [V3.id, 10 / V3.durationSec],
       [V4.id, 10 / 300],
     ]);
+    const unknown = { ...V3, durationSec: 0 };
+    expect(historyGroups({ [V3.id]: { t: 10, dur: 0, at: NOW } }, [unknown], NOW)[0]!.items[0]!.progress).toBe(0);
     const s = { ...emptyState(), progress };
     expect(Object.keys(forget(s, V1.id).progress)).not.toContain(V1.id);
     expect(clearHistory(s).progress).toEqual({});
@@ -194,6 +197,20 @@ describe('Settings', () => {
     expect(within(lang).getByRole('link', { name: 'English' })).toHaveAttribute('aria-current', 'true');
     expect(within(lang).getByRole('link', { name: 'Tiếng Việt' })).toHaveAttribute('href', '/vi/settings');
     expect(screen.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute('href', expect.stringMatching(/\/terms$/));
+  });
+
+  it('remembers the language picked, even when storage is off', () => {
+    renderPage(<SettingsView library={LIB} />);
+    const lang = screen.getByRole('group', { name: 'Language of the site' });
+    fireEvent.click(within(lang).getByRole('link', { name: 'Tiếng Việt' }));
+    expect(localStorage.getItem('st.lang')).toBe('vi');
+    fireEvent.click(within(lang).getByRole('link', { name: 'English' }));
+    expect(localStorage.getItem('st.lang')).toBe('en');
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('off');
+    });
+    expect(() => fireEvent.click(within(lang).getByRole('link', { name: 'Tiếng Việt' }))).not.toThrow();
+    set.mockRestore();
   });
 
   it('clears everything on this browser after asking', () => {

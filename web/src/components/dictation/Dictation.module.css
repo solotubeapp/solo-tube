@@ -246,15 +246,21 @@
     padding: 12px 16px 96px;
   }
   /* Check / Next stay in reach above the keyboard and the tab bar. */
+  /* Flush with the tab bar and full width, so nothing shows through around it. */
   .actions {
     position: sticky;
-    bottom: calc(64px + env(safe-area-inset-bottom));
-    padding: 8px 0;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    margin: 0 -16px;
+    padding: 12px 16px;
     background: var(--bg);
+    z-index: 5;
   }
 }
 
 /* Messages and dialogs */
+.result {
+  scroll-margin-top: 72px;
+}
 .msg {
   margin-top: 24px;
   padding: 40px 24px;

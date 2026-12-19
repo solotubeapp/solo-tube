@@ -1,3 +1,4 @@
+import { NotFoundView } from '@/components/NotFoundView';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -49,8 +50,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 describe('app routes', () => {
   it('renders Home in both languages', async () => {
-    const { unmount } = render(<>{await resolve(Home())}</>);
+    const { unmount, container } = render(<>{await resolve(Home())}</>);
     expect(screen.getAllByRole('link', { name: /5 Essential Tips/ }).length).toBeGreaterThan(0);
+    // The English home sends someone who picked Vietnamese back to /vi before it paints.
+    expect(container.querySelector('script')?.textContent).toContain("'st.lang'");
     unmount();
     render(await resolve(HomeVi()));
     expect(homeViMeta.title).toEqual({ absolute: expect.stringContaining('Học tiếng Anh') });
@@ -206,5 +209,19 @@ describe('app routes', () => {
     expect(html).toContain('This page isn’t on Solo Tube');
     expect(html).toContain('href="/vi"');
     expect(notFoundMeta.robots).toEqual({ index: false });
+  });
+
+  it('shows the 404 page in Vietnamese under /vi', () => {
+    window.history.replaceState(null, '', '/vi/khong-co');
+    const vi = render(<NotFoundView />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Trang này không có trên Solo Tube');
+    expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', '/vi');
+    expect(document.documentElement.lang).toBe('vi');
+    vi.unmount();
+    window.history.replaceState(null, '', '/nope');
+    render(<NotFoundView />);
+    expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', '/');
+    expect(document.documentElement.lang).toBe('en');
+    window.history.replaceState(null, '', '/');
   });
 });

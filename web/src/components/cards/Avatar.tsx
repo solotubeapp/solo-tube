@@ -57,9 +57,13 @@ export function Avatar({ name, src, size = 36 }: { name: string; src?: string; s
         fontSize: Math.round(size * (ini.length > 1 ? 0.36 : 0.44)),
         background: `linear-gradient(135deg,${a},${b})`,
         overflow: 'hidden',
+        position: 'relative',
       }}
     >
-      {src && !failed ? (
+      {/* The initials sit under the picture, so a picture that fails unnoticed (an error
+          before hydration in WebKit) still leaves them visible. */}
+      {ini}
+      {src && !failed && (
         <img
           ref={onMount}
           src={src}
@@ -69,10 +73,8 @@ export function Avatar({ name, src, size = 36 }: { name: string; src?: string; s
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={onError}
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
         />
-      ) : (
-        ini
       )}
     </span>
   );

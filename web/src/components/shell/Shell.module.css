@@ -374,3 +374,10 @@
     box-shadow: none;
   }
 }
+
+/* Small phones (iPhone SE): the logo alone, so the streak chip and Sign in fit. */
+@media (max-width: 374px) {
+  .mTop :global(.wordmark) > span:last-child {
+    display: none;
+  }
+}

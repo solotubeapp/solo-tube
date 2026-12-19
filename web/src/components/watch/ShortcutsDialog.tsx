@@ -18,9 +18,12 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     [['[', ']'], k.speed],
     [['E'], k.en],
     [['V'], k.vi],
+    [['C'], k.subs],
     [['S'], k.save],
     [['Esc'], k.close],
     [['F'], k.full],
+    [['T'], k.theater],
+    [['M'], k.mute],
     [['?'], k.help],
   ];
   return (

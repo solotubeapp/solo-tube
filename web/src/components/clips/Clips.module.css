@@ -6,10 +6,22 @@
 }
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 880px) 48px minmax(300px, 1fr);
+  /* The player gives way first, so Next clips keeps a readable width. */
+  grid-template-columns: minmax(0, 880px) 48px minmax(320px, 400px);
   gap: 24px;
   align-items: start;
   margin-top: 8px;
+}
+/* Wide screens: Next clips scrolls on its own next to the player. */
+@media (min-width: 1200px) {
+  .queue {
+    position: sticky;
+    top: 64px;
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
 }
 @media (max-width: 1199px) {
   .layout {

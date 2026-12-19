@@ -159,13 +159,11 @@ function WordResult({ hit, line }: { hit: WordHit; line: VideoHit['line'] & { vi
             <span className="vi" style={{ fontSize: 17, fontWeight: 600 }}>
               {e.meaning}
             </span>
+            {/* Its own line when it wraps: no separator left hanging at a line end. */}
             {e.tip && (
-              <>
-                <span className="cap">·</span>
-                <span className="vi" style={{ fontSize: 14 }}>
-                  {e.tip}
-                </span>
-              </>
+              <span className={`vi ${s.tip}`} style={{ fontSize: 14 }}>
+                {e.tip}
+              </span>
             )}
           </div>
         ) : (
@@ -299,6 +297,12 @@ function VideoResult({ hit, terms, forms, topics }: { hit: VideoHit; terms: read
   );
 }
 
+const LEVELS = ['any', 'easy', 'fit', 'challenge'] as const;
+const LENGTHS = ['any', 'short', 'medium', 'long'] as const;
+const SORTS = ['relevance', 'newest'] as const;
+/** A value from the address if it is one we know, else the default (the first). */
+const pick = <T extends string>(v: string | null, all: readonly T[]): T => all.find((x) => x === v) ?? all[0]!;
+
 export function SearchView({ library }: { library: Library }) {
   const t = useT();
   const href = useHref();
@@ -306,10 +310,25 @@ export function SearchView({ library }: { library: Library }) {
   const q = (params.get('q') ?? '').trim();
   const level = useLearner((x) => x.settings.level);
   const progress = useLearner((x) => x.progress);
-  const [type, setType] = useState<SearchType>('all');
-  const [levelFilter, setLevelFilter] = useState<LevelFilter>('any');
-  const [length, setLength] = useState<LengthFilter>('any');
-  const [sort, setSort] = useState<SortBy>('relevance');
+  // Filters live in the address too (?type=videos&level=fit&len=short&sort=newest), so a
+  // reload, Back or a shared link keeps them.
+  const [type, setTypeState] = useState<SearchType>(() => pick(params.get('type'), TYPES));
+  const [levelFilter, setLevelState] = useState<LevelFilter>(() => pick(params.get('level'), LEVELS));
+  const [length, setLengthState] = useState<LengthFilter>(() => pick(params.get('len'), LENGTHS));
+  const [sort, setSortState] = useState<SortBy>(() => pick(params.get('sort'), SORTS));
+  const keep =
+    <T extends string>(set: (v: T) => void, key: string, all: readonly T[]) =>
+    (v: T) => {
+      set(v);
+      const u = new URL(window.location.href);
+      if (v === all[0]) u.searchParams.delete(key);
+      else u.searchParams.set(key, v);
+      window.history.replaceState(window.history.state, '', u.pathname + u.search);
+    };
+  const setType = keep(setTypeState, 'type', TYPES);
+  const setLevelFilter = keep(setLevelState, 'level', LEVELS);
+  const setLength = keep(setLengthState, 'len', LENGTHS);
+  const setSort = keep(setSortState, 'sort', SORTS);
   const [load, retry] = useSearchIndex();
 
   const index = load.state === 'ready' ? load.index : null;
@@ -344,13 +363,13 @@ export function SearchView({ library }: { library: Library }) {
         label={t.search.level[levelFilter]}
         value={levelFilter}
         onChange={setLevelFilter}
-        options={(['any', 'easy', 'fit', 'challenge'] as const).map((v) => ({ value: v, label: v === 'any' ? t.search.levelAny : t.search.level[v] }))}
+        options={LEVELS.map((v) => ({ value: v, label: v === 'any' ? t.search.levelAny : t.search.level[v] }))}
       />
       <MenuChip
         label={t.search.length[length]}
         value={length}
         onChange={setLength}
-        options={(['any', 'short', 'medium', 'long'] as const).map((v) => ({ value: v, label: v === 'any' ? t.search.lengthAny : t.search.length[v] }))}
+        options={LENGTHS.map((v) => ({ value: v, label: v === 'any' ? t.search.lengthAny : t.search.length[v] }))}
       />
       <button type="button" className="chip" aria-pressed={sort === 'newest'} onClick={() => setSort(sort === 'relevance' ? 'newest' : 'relevance')}>
         <Icon name="filter" size={16} />

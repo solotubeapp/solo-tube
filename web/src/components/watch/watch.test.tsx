@@ -182,7 +182,7 @@ describe('Watch page (desktop)', () => {
     expect(card).toHaveTextContent('Nghĩa của câu.');
     expect(card).toHaveTextContent('So tiny!');
     expect(card).toHaveTextContent('Mẹo câu.');
-    expect(card).toHaveTextContent(`${FREE.aiExplains - 1} of ${FREE.aiExplains} free AI explains left`);
+    expect(card).toHaveTextContent(`${FREE.aiExplains - 1} of ${FREE.aiExplains} AI explain tries left · one-time, not daily`);
     fireEvent.click(within(card).getByRole('button', { name: 'Back to the word' }));
     // "Also at" plays the other sentence.
     fireEvent.click(within(card).getByRole('button', { name: 'Also at 0:00' }));
@@ -244,7 +244,7 @@ describe('Watch page (desktop)', () => {
     // AI explain spent: open via a saved word with room.
     act(() => learnerStore().update((s) => ({ ...s, words: s.words.slice(1) })));
     fireEvent.click(within(card).getByRole('button', { name: 'AI explain' }));
-    expect(card).toHaveTextContent('You’ve used your free AI explains');
+    expect(card).toHaveTextContent('You’ve used your AI explain tries');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -502,6 +502,7 @@ describe('Watch page (desktop)', () => {
     await mount();
     expect(yt().vars.start).toBe(118);
     act(() => yt().ready());
+    expect(document.querySelector('iframe')!.tabIndex).toBe(-1);
     expect(yt().calls).toContain('rate:1.25');
     act(() => yt().emit(1));
     yt().t = 130;

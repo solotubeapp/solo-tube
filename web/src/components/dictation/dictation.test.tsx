@@ -154,16 +154,16 @@ describe('Dictation', () => {
     expect(current()).not.toBe(sentence);
   });
 
-  it('a perfect answer shows just the sentence; slips get a key; missed words get a card to save', async () => {
+  it('a perfect answer keeps what was typed next to the sentence; slips get a key; missed words get a card to save', async () => {
     const { container } = await mount();
     act(() => yt().ready());
     // Walk to each sentence and answer it.
     for (let n = 0; n < 3; n++) {
       const s = current();
       if (s === SENTENCES[0]) {
-        type(s);
+        type(`  ${s.toLowerCase()} `);
         enter();
-        expect(container.querySelector('[data-testid=wrote]')).not.toBeInTheDocument();
+        expect(container.querySelector('[data-testid=wrote]')!.textContent).toBe(s.toLowerCase());
         expect(screen.getByText('Perfect, every word right.')).toBeInTheDocument();
       } else if (s === SENTENCES[1]) {
         type('The wheather is');
@@ -376,10 +376,32 @@ describe('dictation logic', () => {
           tip: '',
           audio: { us: '', uk: '', usSlow: '', ukSlow: '' },
         },
+        singapore: {
+          lemma: 'singapore',
+          pos: 'noun',
+          ipaUs: '',
+          ipaUk: '',
+          meaning: 'Singapore',
+          definition: '',
+          tip: '',
+          audio: { us: '', uk: '', usSlow: '', ukSlow: '' },
+        },
+        bayes: {
+          lemma: 'bayes',
+          pos: 'noun',
+          ipaUs: '',
+          ipaUk: '',
+          meaning: 'Bayes (tên riêng)',
+          definition: '',
+          tip: '',
+          audio: { us: '', uk: '', usSlow: '', ukSlow: '' },
+        },
       },
       forms: {},
       vocab: [],
     };
+    // Names are skipped for the next word the sentence missed.
+    expect(missedWord(dict, checkDictation('Singapore and Bayes lack food.', ''))).toMatchObject({ word: 'lack' });
     expect(missedWord(dict, checkDictation("The 5 cats don't lack food.", ''))).toMatchObject({ word: 'lack' });
     expect(missedWord(dict, checkDictation('Food.', ''))).toBeNull();
     expect(missedWord(null, checkDictation('Lack.', ''))).toBeNull();

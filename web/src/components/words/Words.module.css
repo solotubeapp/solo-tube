@@ -366,6 +366,20 @@
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
+.mtext {
+  min-width: 0;
+  color: inherit;
+}
+.mhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+/* A word and its IPA never break inside; the IPA moves to the next line instead. */
+.mhead > * {
+  white-space: nowrap;
+}
 .mrow .str i {
   width: 4px;
   height: 14px;

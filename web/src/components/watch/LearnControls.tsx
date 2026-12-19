@@ -3,8 +3,11 @@
 import { Icon } from '@solotube/ui';
 import type { ReactNode } from 'react';
 import { useT } from '@/i18n';
+import { useMedia } from '@/lib/hooks/use-media';
 import { speedLabel } from '@/lib/player/rules';
 import w from './Watch.module.css';
+
+const TOUCH = '(hover: none), (pointer: coarse)';
 
 function Btn({
   label,
@@ -23,8 +26,17 @@ function Btn({
   className?: string;
   onClick: () => void;
 }) {
+  // Touch screens have no keyboard to speak of: no key in the name.
+  const touch = useMedia(TOUCH);
   return (
-    <button type="button" className={`lb ${className}`} aria-label={`${label} (${keys})`} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      className={`lb ${className}`}
+      aria-label={touch ? label : `${label} (${keys})`}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {children}
       <span className="tooltip" aria-hidden="true">
         {label}
@@ -106,7 +118,7 @@ export function LearnControls({ s, on, extra }: { s: LearnState; on: LearnAction
       </Btn>
       <span className={`grow ${w.lspacer}`} />
       {!subsOff && s.total > 0 && <span className={w.cnt}>{t.watch.sentence(Math.max(1, s.index + 1), s.total)}</span>}
-      <Btn label={t.watch.shortcuts} keys="?" className={`sq ${w.kb}`} onClick={on.shortcuts}>
+      <Btn label={t.watch.shortcuts} keys="?" className={`sq pt-mouse ${w.kb}`} onClick={on.shortcuts}>
         <Icon name="keyboard" size={18} />
       </Btn>
       {extra}

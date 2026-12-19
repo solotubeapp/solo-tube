@@ -188,6 +188,9 @@ export function placeWordCard(o: {
   return top === p.top ? p : { ...p, top, arrow: null };
 }
 
+/** Narrow players on narrow screens (tablets in portrait) get the card under the video. */
+export const cardUnderVideo = (playerWidth: number, viewport: number) => playerWidth < 880 && viewport < 1000;
+
 function placeInPlayer(o: { player: Box; word: Box; captionsTop: number; viewport: number; card: { width: number; height: number } }): Placement {
   const { player, word, card } = o;
   const wx = word.left + word.width / 2;
@@ -198,7 +201,7 @@ function placeInPlayer(o: { player: Box; word: Box; captionsTop: number; viewpor
     const arrow = ax > 28 && ax < card.width - 28 && top + card.height < o.captionsTop ? 'down' : null;
     return { left, top, arrow, arrowX: ax };
   }
-  if (o.viewport >= 1000)
+  if (!cardUnderVideo(player.width, o.viewport))
     return {
       left: player.left + player.width + 12,
       top: player.top,

@@ -73,6 +73,7 @@ export function WordsView({ library }: { library: Library }) {
   const href = useHref();
   const toast = useToast();
   const phone = useMedia('(max-width: 699px)');
+  const touch = useMedia('(hover: none), (pointer: coarse)');
   const words = useLearner(selectWords);
   const minutes = useLearner((s) => s.minutes);
   const practiced = useLearner((s) => s.practiced);
@@ -199,7 +200,7 @@ export function WordsView({ library }: { library: Library }) {
             <div className="state">
               <Logo size={72} />
               <div className="t">{t.words.emptyTitle}</div>
-              <div className="d">{t.words.emptyBody}</div>
+              <div className="d">{touch ? t.words.emptyBodyTouch : t.words.emptyBody}</div>
               <div className={x.demo} aria-hidden="true">
                 <div>
                   <span className={x.demoEn}>
@@ -239,7 +240,7 @@ export function WordsView({ library }: { library: Library }) {
             <div className="cap">{d?.entries[preview!.lemma]?.ipaUs}</div>
             <div className={x.flipHint}>
               <Icon name="speaker" size={13} />
-              {t.words.flip}
+              {touch ? t.words.flipTouch : t.words.flip}
             </div>
           </div>
         </div>
@@ -390,23 +391,33 @@ export function WordsView({ library }: { library: Library }) {
         const e = entry(w);
         const level = memoryLevel(w.card);
         const v = videos.get(w.videoId);
+        const text = (
+          <>
+            <div className={x.mhead}>
+              <span className={x.word} lang="en">
+                {w.lemma}
+              </span>
+              <span className="cap">{e?.ipaUs}</span>
+              {tag(w)}
+            </div>
+            <div className="vi" lang="vi" style={{ fontSize: 14, marginTop: 2 }}>
+              {e?.meaning}
+            </div>
+            <div className="cap clamp1" style={{ marginTop: 2 }}>
+              {v ? `${v.title.split(' | ')[0]} · ${clock(w.t)}` : t.words.addedByHand}
+            </div>
+          </>
+        );
         return (
           <div key={w.lemma} className={x.mrow}>
-            <div className="grow" style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <span className={x.word} lang="en">
-                  {w.lemma}
-                </span>
-                <span className="cap">{e?.ipaUs}</span>
-                {tag(w)}
-              </div>
-              <div className="vi" lang="vi" style={{ fontSize: 14, marginTop: 2 }}>
-                {e?.meaning}
-              </div>
-              <div className="cap clamp1" style={{ marginTop: 2 }}>
-                {v ? `${v.title.split(' | ')[0]} · ${clock(w.t)}` : t.words.addedByHand}
-              </div>
-            </div>
+            {/* Tapping a word opens the moment it was saved from. */}
+            {v ? (
+              <Link href={`${href(`/watch/${v.id}`)}?t=${Math.floor(w.t)}`} className={`grow ${x.mtext}`}>
+                {text}
+              </Link>
+            ) : (
+              <div className={`grow ${x.mtext}`}>{text}</div>
+            )}
             <Bars level={level} label={t.words.memory(level)} />
             {speaker(w)}
             {moreMenu(w)}

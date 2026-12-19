@@ -126,17 +126,19 @@ function Session({ library, dict }: { library: Library; dict: Dict | null }) {
   }
 
   const n = session.total;
-  const i = Math.min(n, session.gotIt + 1);
+  // Every answer moves the counter on; a card studied again comes back as one more card.
+  const i = session.gotIt + session.again + 1;
+  const shown = n + session.again;
   return (
     <div className={r.page}>
       <div className={r.top}>
         <Link href={href('/words')} className="ibtn" aria-label={t.review.close} title={t.review.close}>
           <Icon name="x" size={22} />
         </Link>
-        <div className={r.bar} role="progressbar" aria-label={t.review.progress(i, n)} aria-valuemin={0} aria-valuemax={n} aria-valuenow={session.gotIt}>
+        <div className={r.bar} role="progressbar" aria-label={t.review.progress(i, shown)} aria-valuemin={0} aria-valuemax={n} aria-valuenow={session.gotIt}>
           <i style={{ width: `${(session.gotIt / n) * 100}%` }} />
         </div>
-        <span className="cap">{t.review.progress(i, n)}</span>
+        <span className="cap">{t.review.progress(i, shown)}</span>
       </div>
 
       <div className={`card ${r.card}`} aria-live="polite">
@@ -203,16 +205,16 @@ function Session({ library, dict }: { library: Library; dict: Dict | null }) {
           <button type="button" className={`btn tonal lg ${r.again}`} onClick={() => rate(false)}>
             <Icon name="refresh" size={18} />
             {t.review.again}
-            <kbd>1</kbd>
+            <kbd className="pt-mouse">1</kbd>
           </button>
           <button type="button" className={`btn primary lg ${r.got}`} onClick={() => rate(true)}>
             <Icon name="check" size={18} />
             {t.review.gotIt}
-            <kbd>2</kbd>
+            <kbd className="pt-mouse">2</kbd>
           </button>
         </div>
       )}
-      <div className={`cap ${r.keys}`}>{t.review.keys}</div>
+      <div className={`cap pt-mouse ${r.keys}`}>{t.review.keys}</div>
     </div>
   );
 }

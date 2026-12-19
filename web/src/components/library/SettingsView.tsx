@@ -3,7 +3,7 @@
 import { Icon, applyTheme, useTheme, type Theme } from '@solotube/ui';
 import Link from 'next/link';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useLocale, useT } from '@/i18n';
+import { LANG_KEY, useLocale, useT, type Locale } from '@/i18n';
 import type { Library } from '@/lib/data/library';
 import { PICKABLE } from '@/lib/level';
 import { SPEEDS } from '@/lib/player/rules';
@@ -66,6 +66,15 @@ function Segmented<T extends string>({
       </div>
     </div>
   );
+}
+
+/** Remembers the picked language, so opening the site again starts in it (see langRedirectScript). */
+function pickLang(l: Locale) {
+  try {
+    localStorage.setItem(LANG_KEY, l);
+  } catch {
+    // Storage off (private mode): the pick lasts for this visit only.
+  }
 }
 
 /** Settings: level, subtitles and playback, theme, language, this browser's data, links. */
@@ -138,10 +147,10 @@ function Body() {
         <div className={x.row}>
           <span className={`grow ${x.label}`}>{t.settings.language}</span>
           <div className={x.seg} role="group" aria-label={t.settings.language}>
-            <Link href="/settings" className="hit" hrefLang="en" aria-current={locale === 'en' ? 'true' : undefined}>
+            <Link href="/settings" className="hit" hrefLang="en" onClick={() => pickLang('en')} aria-current={locale === 'en' ? 'true' : undefined}>
               English
             </Link>
-            <Link href="/vi/settings" className="hit" hrefLang="vi" aria-current={locale === 'vi' ? 'true' : undefined}>
+            <Link href="/vi/settings" className="hit" hrefLang="vi" onClick={() => pickLang('vi')} aria-current={locale === 'vi' ? 'true' : undefined}>
               Tiếng Việt
             </Link>
           </div>

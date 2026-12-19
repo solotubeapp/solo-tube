@@ -5,10 +5,12 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useHref, useT } from '@/i18n';
 import type { Library } from '@/lib/data/library';
+import { fitOf, type Level } from '@/lib/level';
 import { continueWatching, dueCount, FREE, minutesToday, streak, type LearnerState } from '@/lib/store/learner';
 import { useLearner } from '@/lib/store/store';
 import { useClock } from '@/lib/hooks/use-clock';
 import { ClipCard, VideoCard } from '@/components/cards/Cards';
+import { watchedShare } from '@/components/library/library-logic';
 import { AppShell } from '@/components/shell/AppShell';
 import { LevelDialog } from './LevelDialog';
 import { chipKey, clipShelf, filterVideos, homeChips, recommended, type HomeChip } from './home-logic';
@@ -16,6 +18,7 @@ import h from './Home.module.css';
 
 /** Progress ring for today's goal (minutes watched of 15). */
 export function GoalRing({ minutes, goal, size = 48 }: { minutes: number; goal: number; size?: number }) {
+  const t = useT();
   const r = 20;
   const c = 2 * Math.PI * r;
   const pct = Math.min(1, minutes / goal);
@@ -33,14 +36,18 @@ export function GoalRing({ minutes, goal, size = 48 }: { minutes: number; goal: 
         strokeDasharray={`${c * pct} ${c}`}
         transform="rotate(-90 24 24)"
       />
-      <text x="24" y="28.5" textAnchor="middle" fontSize="12" fontWeight="700" fill="currentColor">
-        {minutes}m
+      <text x="24" y="25" textAnchor="middle" fontSize="13" fontWeight="700" fill="currentColor">
+        {minutes}
+      </text>
+      <text x="24" y="33.5" textAnchor="middle" fontSize="8" fontWeight="600" fill="currentColor" opacity="0.7">
+        {t.home.ringUnit}
       </text>
     </svg>
   );
 }
 
 const selectState = (s: LearnerState) => s;
+const suits = (cefr: string, level: Level) => ['easy', 'fit'].includes(fitOf(cefr, level));
 
 function LearnBar({ onPickLevel }: { onPickLevel: () => void }) {
   const t = useT();
@@ -181,13 +188,14 @@ export function Home({ library }: { library: Library }) {
                 </div>
                 <div className={`${h.grid} ${h.shelf}`}>
                   {cont.map(({ id, p }) => (
-                    <VideoCard key={id} video={byId.get(id)!} progress={p.dur > 0 ? p.t / p.dur : 0} />
+                    <VideoCard key={id} video={byId.get(id)!} progress={watchedShare(p, byId.get(id)!)} />
                   ))}
                 </div>
               </>
             )}
             <div className={h.sect}>
-              <h2 className="h2">{t.home.recommended(level)}</h2>
+              {/* "Recommended for B1" only when something suits B1; else the honest title. */}
+              <h2 className="h2">{recs.some((v) => suits(v.cefr, level)) ? t.home.recommended(level) : t.home.popular}</h2>
             </div>
             <div className={h.grid}>
               {recs.map((v) => (

@@ -80,6 +80,15 @@
   Player.prototype.unMute = function () {
     calls.push('unmute');
   };
+  // Dictation reuses one player for sentences of other videos.
+  Player.prototype.cueVideoById = function (o) {
+    var id = typeof o === 'string' ? o : o.videoId;
+    calls.push('cue:' + id);
+    clearInterval(this.timer);
+    this.id = id;
+    this.t = (o && o.startSeconds) || 0;
+    this.set(5);
+  };
   Player.prototype.unloadModule = function () {};
   Player.prototype.getVideoData = function () {
     return { video_id: this.id };

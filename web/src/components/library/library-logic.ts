@@ -13,7 +13,11 @@ export interface HistoryItem {
 /** "today", "yesterday", or the local day ("2026-12-17") a group of history belongs to. */
 export type HistoryDay = 'today' | 'yesterday' | string;
 
-const share = (p: Progress) => (isFinished(p) ? 1 : p.dur > 0 ? Math.min(1, p.t / p.dur) : 0);
+/** How much was watched; the catalog length stands in when YouTube never reported one. */
+export const watchedShare = (p: Progress, v: VideoCard) => {
+  const dur = p.dur > 0 ? p.dur : v.durationSec;
+  return isFinished({ ...p, dur }) ? 1 : dur > 0 ? Math.min(1, p.t / dur) : 0;
+};
 
 /** Watched videos, most recent first, grouped by local day. Videos no longer in the library are left out. */
 export function historyGroups(progress: LearnerState['progress'], videos: readonly VideoCard[], now: number): { day: HistoryDay; items: HistoryItem[] }[] {
@@ -24,7 +28,7 @@ export function historyGroups(progress: LearnerState['progress'], videos: readon
   const items = Object.entries(progress)
     .filter(([id]) => byId.has(id))
     .sort((a, b) => b[1].at - a[1].at)
-    .map(([id, p]) => ({ video: byId.get(id)!, progress: share(p), at: p.at }));
+    .map(([id, p]) => ({ video: byId.get(id)!, progress: watchedShare(p, byId.get(id)!), at: p.at }));
   for (const it of items) {
     const d = dayOf(it.at);
     const day = d === today ? 'today' : d === yesterday ? 'yesterday' : d;

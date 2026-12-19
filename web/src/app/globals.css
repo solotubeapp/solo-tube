@@ -237,6 +237,11 @@
       bottom: 88px;
     }
   }
+  /* A word sheet is open at the bottom: the toast shows at the top instead of over it. */
+  body:has([data-sheet]) .toast {
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+  }
 
   /* ---------- dialogs and sheets ---------- */
   .scrim {

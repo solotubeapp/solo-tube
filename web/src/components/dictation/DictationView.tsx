@@ -292,7 +292,7 @@ function Session({ items }: { items: DictationItem[] }) {
 
       <div className={d.audio}>
         {/* The video plays hidden behind the card: its sound is the sentence. */}
-        <div className={d.yt} ref={host} aria-hidden="true" />
+        <div className={d.yt} ref={host} aria-hidden="true" inert />
         <div className={`card ${d.face}`}>
           <button
             type="button"
@@ -338,7 +338,7 @@ function Session({ items }: { items: DictationItem[] }) {
         {t.dictation.answer}
       </label>
       {result ? (
-        <ResultView result={result} />
+        <ResultView result={result} typed={text} />
       ) : (
         <>
           <textarea
@@ -456,24 +456,25 @@ const sentenceWord = (tk: DictationToken): [string, string | undefined] => [
  * underlined). A perfect answer is just the sentence. A small spelling slip counts as
  * right and gets a wavy gold underline, explained by a key.
  */
-function ResultView({ result }: { result: DictationResult }) {
+function ResultView({ result, typed }: { result: DictationResult; typed: string }) {
   const t = useT();
   const locale = useLocale();
   const hasSlip = result.tokens.some((tk) => tk.mark === 'typo');
   const hasMiss = result.tokens.some((tk) => tk.mark === 'wrong' || tk.mark === 'missing');
+  const box = useRef<HTMLDivElement>(null);
+  // After Check the result comes into view (on small phones it starts below the fold).
+  useEffect(() => box.current!.scrollIntoView({ block: 'start', behavior: 'smooth' }), []);
   return (
-    <div className={d.result} lang="en" aria-live="polite">
-      {!result.perfect && (
-        <>
-          <div className="over">{t.dictation.wrote}</div>
-          <div className={d.line} data-testid="wrote">
-            <Line words={result.tokens.map(wroteWord)} />
-          </div>
-          <div className="over" style={{ marginTop: 12 }}>
-            {t.dictation.sentence}
-          </div>
-        </>
-      )}
+    <div ref={box} className={d.result} lang="en" aria-live="polite">
+      {/* What they typed stays on screen, a perfect answer too, next to the sentence. */}
+      <div className="over">{t.dictation.wrote}</div>
+      <div className={d.line} data-testid="wrote">
+        {/* Perfect: their own words exactly as typed (capitals, punctuation); else word by word with marks. */}
+        {result.perfect ? typed.trim() : <Line words={result.tokens.map(wroteWord)} />}
+      </div>
+      <div className="over" style={{ marginTop: 12 }}>
+        {t.dictation.sentence}
+      </div>
       <div className={d.line} data-testid="sentence">
         <Line words={result.tokens.filter((tk) => tk.mark !== 'extra').map(sentenceWord)} />
       </div>

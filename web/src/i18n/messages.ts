@@ -13,3 +13,13 @@ export function localePath(l: Locale, path: string): string {
   if (l === 'en') return p;
   return p === '/' ? '/vi' : `/vi${p}`;
 }
+
+/** localStorage key for the site language the learner picked in Settings. */
+export const LANG_KEY = 'st.lang';
+
+/**
+ * Blocking script for the English home page: someone who picked Tiếng Việt in Settings
+ * lands on /vi when they open the site again. Runs only on a full page load, so links
+ * inside the app (and a later pick of English) are never overridden.
+ */
+export const langRedirectScript = `try{if(localStorage.getItem('${LANG_KEY}')==='vi')location.replace('/vi'+location.search+location.hash)}catch(e){}`;

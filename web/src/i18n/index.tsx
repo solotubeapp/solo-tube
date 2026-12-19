@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, type ReactNode } from 'react';
 import { localePath, messages, type Locale } from './messages';
 
-export { LOCALES, localePath, messages, type Locale } from './messages';
+export { LANG_KEY, LOCALES, langRedirectScript, localePath, messages, type Locale } from './messages';
 
 /** The same page in the other language ("/vi/watch/x" <-> "/watch/x"). */
 export function switchLocalePath(path: string, to: Locale): string {

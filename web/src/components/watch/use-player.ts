@@ -78,7 +78,13 @@ export function usePlayer(o: PlayerOptions) {
           height: '100%',
           playerVars: playerVars(s.startSeconds, window.location.origin),
           events: {
-            onReady: (e) => (cancelled ? e.target.destroy() : s.attach(e.target)),
+            onReady: (e) => {
+              if (cancelled) return e.target.destroy();
+              // The page's own controls and shortcuts drive the video: YouTube's iframe is
+              // not a Tab stop (it would take focus with no visible ring).
+              box.querySelectorAll('iframe').forEach((f) => (f.tabIndex = -1));
+              s.attach(e.target);
+            },
             onStateChange: (e) => s.onState(e.data),
             onError: (e) => s.onError(e.data),
           },

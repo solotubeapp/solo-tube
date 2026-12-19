@@ -69,6 +69,13 @@ describe('Home', () => {
     expect(screen.getByRole('link', { name: /Review now/ })).toHaveAttribute('href', '/words');
   });
 
+  it('calls the shelf Popular when no video suits the level', () => {
+    learnerStore().update((s) => setSettings(s, { levelPicked: true, level: 'A2' }));
+    renderPage(<Home library={{ ...LIB, videos: [V4], clips: [] }} />);
+    expect(screen.queryByText(/Recommended/)).not.toBeInTheDocument();
+    expect(screen.getByText('Popular on Solo Tube')).toBeInTheDocument();
+  });
+
   it('shows a learner with no progress but saved words, and a zero-length video', () => {
     learnerStore().update((s) => saveProgress(s, V2.id, 60, 0, Date.now()));
     learnerStore().update((s) => setSettings(s, { levelPicked: true }));

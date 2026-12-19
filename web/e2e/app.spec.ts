@@ -300,6 +300,16 @@ test('settings: theme switch is kept after a reload; language goes to /vi', asyn
     .click();
   await expect(page).toHaveURL(/\/vi\/settings$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+  // The pick is remembered: opening the site again starts in Vietnamese, until English is picked.
+  // The redirect replaces the page mid-load, so wait only for the first response.
+  await page.goto('/', { waitUntil: 'commit' }).catch(() => {});
+  await expect(page).toHaveURL(/\/vi$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+  await page.goto('/vi/settings');
+  await page.getByRole('link', { name: 'English' }).first().click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
 test('navigation: menu or sidebar reaches the main pages', async ({ page }) => {

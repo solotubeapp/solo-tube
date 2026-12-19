@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { TOPICS } from '@/lib/catalog/topics';
 import { en } from './en';
-import { I18nProvider, localePath, messages, switchLocalePath, useHref, useLocale, useT } from './index';
+import { I18nProvider, LANG_KEY, langRedirectScript, localePath, messages, switchLocalePath, useHref, useLocale, useT } from './index';
 import { vi as viMessages } from './vi';
 
 /** Every leaf of a message tree: strings as-is, functions called with sample arguments. */
@@ -70,5 +70,36 @@ describe('messages', () => {
     expect(screen.getByText('vi Đóng /vi/words')).toBeInTheDocument();
     render(<Probe />);
     expect(screen.getByText('en Close /words')).toBeInTheDocument();
+  });
+});
+
+describe('language memory', () => {
+  const run = (stored: string | null, getItem?: () => string | null) => {
+    const replace = vi.fn();
+    const storage = { getItem: getItem ?? (() => stored) };
+    new Function('localStorage', 'location', langRedirectScript)(storage, { replace, search: '?a=1', hash: '#x' });
+    return replace;
+  };
+  it('sends someone who picked Vietnamese back to /vi, keeping the query', () => {
+    expect(LANG_KEY).toBe('st.lang');
+    expect(run('vi')).toHaveBeenCalledWith('/vi?a=1#x');
+  });
+  it('stays on English otherwise, and when storage is off', () => {
+    expect(run('en')).not.toHaveBeenCalled();
+    expect(run(null)).not.toHaveBeenCalled();
+    expect(
+      run(null, () => {
+        throw new Error('off');
+      }),
+    ).not.toHaveBeenCalled();
+  });
+});
+
+describe('search counts', () => {
+  it('leaves out clips when there are none', () => {
+    expect(en.search.heard(2, 0)).toBe('Heard in 2 videos on Solo Tube');
+    expect(en.search.heard(1, 1)).toBe('Heard in 1 video and 1 clip on Solo Tube');
+    expect(viMessages.search.heard(2, 0)).toBe('Xuất hiện trong 2 video trên Solo Tube');
+    expect(viMessages.search.heard(2, 3)).toBe('Xuất hiện trong 2 video và 3 clip trên Solo Tube');
   });
 });
