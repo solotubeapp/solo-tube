@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -334,9 +335,8 @@ class _Chip extends StatelessWidget {
     final p = context.pal;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: Semantics(
+      child: ChoiceSemantics(
         selected: selected,
-        button: true,
         child: Material(
           color: selected ? p.primaryFill : p.surface,
           borderRadius: BorderRadius.circular(10),
@@ -430,79 +430,86 @@ class _WordRow extends ConsumerWidget {
         child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
       ),
       onDismissed: (_) => _delete(context, ref),
-      child: InkWell(
-        onTap: () => showWordDetailSheet(context, word),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: p.raised)),
-          ),
-          child: Row(
-            children: [
-              Material(
-                color: p.raised,
-                shape: const CircleBorder(),
-                child: IconButton(
-                  onPressed: () => ref.read(pronouncerProvider).speak(lemma, Voice.us),
-                  icon: Icon(Icons.volume_up_outlined, size: 20, color: p.text),
-                  tooltip: 'Play pronunciation of $lemma',
-                  constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                  padding: EdgeInsets.zero,
+      // Review #12: a button for screen readers (opens the word), with Delete as an
+      // action since swiping isn't available to them.
+      child: Semantics(
+        container: true,
+        button: true,
+        customSemanticsActions: {CustomSemanticsAction(label: 'Delete $lemma'): () => _delete(context, ref)},
+        child: InkWell(
+          onTap: () => showWordDetailSheet(context, word),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: p.raised)),
+            ),
+            child: Row(
+              children: [
+                Material(
+                  color: p.raised,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    onPressed: () => ref.read(pronouncerProvider).speak(lemma, Voice.us),
+                    icon: Icon(Icons.volume_up_outlined, size: 20, color: p.text),
+                    tooltip: 'Play pronunciation of $lemma',
+                    constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                    padding: EdgeInsets.zero,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: lemma,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                          ),
-                          if (pos.isNotEmpty)
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
                             TextSpan(
-                              text: ' $pos',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.muted),
+                              text: lemma,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                             ),
-                        ],
+                            if (pos.isNotEmpty)
+                              TextSpan(
+                                text: ' $pos',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.muted),
+                              ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      word.entry.meaning,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, color: meaningColor(context)),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        word.entry.meaning,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, color: meaningColor(context)),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              if (deviceOnly) ...[
-                Tooltip(
-                  message: 'Only on this device',
-                  child: Icon(Icons.cloud_off_outlined, size: 16, color: p.muted),
+                const SizedBox(width: 8),
+                if (deviceOnly) ...[
+                  Tooltip(
+                    message: 'Only on this device',
+                    child: Icon(Icons.cloud_off_outlined, size: 16, color: p.muted),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: switch (label) {
+                      'Mastered' => p.accent,
+                      'Due today' => p.text,
+                      _ => p.muted,
+                    },
+                  ),
                 ),
-                const SizedBox(width: 6),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: switch (label) {
-                    'Mastered' => p.accent,
-                    'Due today' => p.text,
-                    _ => p.muted,
-                  },
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

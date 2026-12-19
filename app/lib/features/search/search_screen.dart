@@ -278,8 +278,8 @@ class _Body extends ConsumerWidget {
             child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
           ),
       ],
-      // Short result lists are followed by other recent searches and topics (design: Search).
-      if (!s.loading && (r == null || r.videos.length < 6)) ...[if (recent.isNotEmpty) _Recent(recent: recent, onSearch: onSearch), _Topics(selected: s.topic)],
+      // Before a search: recent searches and topics. Results stand alone (review #19).
+      if (!s.loading && r == null) ...[if (recent.isNotEmpty) _Recent(recent: recent, onSearch: onSearch), _Topics(selected: s.topic)],
       const SizedBox(height: 32),
     ];
     return NotificationListener<ScrollNotification>(
@@ -327,9 +327,8 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Semantics(
+    return ChoiceSemantics(
       selected: selected,
-      button: true,
       child: Material(
         color: selected ? p.text : p.surface,
         borderRadius: BorderRadius.circular(10),

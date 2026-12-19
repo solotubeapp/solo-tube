@@ -13,12 +13,14 @@ class WelcomeScreen extends StatelessWidget {
     final p = context.pal;
     return Scaffold(
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, c) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: c.maxHeight - 48),
-              child: IntrinsicHeight(
+        // The two buttons stay on screen on every phone (review #15: "I already have
+        // an account" fell below the fold); the story above them scrolls if needed.
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -35,20 +37,26 @@ class WelcomeScreen extends StatelessWidget {
                       'Bilingual subtitles on every video, picked for your level. Tap any word to see what it means.',
                       style: TextStyle(fontSize: 16, height: 1.5, color: p.muted),
                     ),
-                    const Spacer(),
-                    const SizedBox(height: 20),
-                    PrimaryButton(label: 'Get started', onPressed: () => context.push('/onboarding/language')),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: () => context.push('/signin?from=welcome'),
-                      style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
-                      child: const Text('I already have an account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                    ),
                   ],
                 ),
               ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PrimaryButton(label: 'Get started', onPressed: () => context.push('/onboarding/language')),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => context.push('/signin?from=welcome'),
+                    style: TextButton.styleFrom(foregroundColor: p.text, minimumSize: const Size.fromHeight(48)),
+                    child: const Text('I already have an account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

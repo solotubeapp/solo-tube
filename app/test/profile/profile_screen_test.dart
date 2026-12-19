@@ -173,9 +173,11 @@ void main() {
     final h = await pumpApp(tester, location: '/profile', now: now, prefs: {'onboarded': true});
     Color bar() => (tester.widget<AnimatedContainer>(find.byKey(ValueKey('watch-bar-${now.weekday}'))).decoration! as BoxDecoration).color!;
     expect(bar(), isNot(StColors.green), reason: 'nothing watched today');
+    expect(find.byKey(const ValueKey('watch-empty')), findsOneWidget, reason: 'review #21: an empty week says so');
     await h.container.read(streakProvider.notifier).recordActivity(ActivityKind.watch, seconds: 600);
     await tester.pumpAndSettle();
     expect(bar(), StColors.green);
+    expect(find.byKey(const ValueKey('watch-empty')), findsNothing);
   });
 
   testWidgets('Minutes watched: the larger of this device and the account per day', (tester) async {

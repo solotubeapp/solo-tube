@@ -316,13 +316,16 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
       child: Padding(
         padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
         child: Container(
-          height: mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5,
+          // Sized to its content (a one-line answer is a short sheet, review #16),
+          // up to 84% of the screen; longer answers scroll.
+          constraints: BoxConstraints(maxHeight: mq.size.height * 0.84 - mq.viewInsets.bottom * 0.5),
           decoration: BoxDecoration(
             color: p.sheet,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border(top: BorderSide(color: p.border)),
           ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
@@ -334,9 +337,10 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
                 ),
               ),
               _header(quota),
-              Expanded(
+              Flexible(
                 child: ListView(
                   controller: _scroll,
+                  shrinkWrap: true,
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                   children: [
                     Container(

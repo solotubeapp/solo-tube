@@ -205,8 +205,8 @@ class _Tile extends StatelessWidget {
   }
 }
 
-/// This month's days in rows of seven, up to the row with today; active days in
-/// gold, today outlined.
+/// This month's days in rows of seven; active days in gold, today outlined, with a
+/// legend.
 class MonthCalendar extends StatelessWidget {
   const MonthCalendar({super.key, required this.now, required this.active});
   final DateTime now;
@@ -256,8 +256,8 @@ class MonthCalendar extends StatelessWidget {
             padding: const EdgeInsets.only(left: 3, bottom: 12),
             child: Text(_months[now.month - 1], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           ),
-          // Rows of seven up to the one with today (later rows are all future days).
-          for (var row = 0; row * 7 < daysInMonth && row * 7 < now.day; row++)
+          // The whole month (review #20: it used to stop at today's week).
+          for (var row = 0; row * 7 < daysInMonth; row++)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(
@@ -267,10 +267,48 @@ class MonthCalendar extends StatelessWidget {
                 ],
               ),
             ),
+          // What the colors mean.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(3, 6, 3, 0),
+            child: ExcludeSemantics(
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 6,
+                children: [
+                  _LegendItem(
+                    key: const ValueKey('legend-active'),
+                    swatch: BoxDecoration(color: activeBg, borderRadius: BorderRadius.circular(4)),
+                    label: 'Learned that day',
+                  ),
+                  _LegendItem(
+                    key: const ValueKey('legend-today'),
+                    swatch: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(4), border: Border.all(color: dark ? StColors.gold : activeFg, width: 2)),
+                    label: 'Today',
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({super.key, required this.swatch, required this.label});
+  final BoxDecoration swatch;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(width: 14, height: 14, decoration: swatch),
+      const SizedBox(width: 6),
+      Text(label, style: TextStyle(fontSize: 12, color: context.pal.muted)),
+    ],
+  );
 }
 
 /// Streak + saved words tiles at the top of Profile.

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/config.dart';
 import '../../core/entitlements.dart';
 import '../../core/providers.dart';
+import '../../core/site_links.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
@@ -275,8 +276,8 @@ class _Paywall extends ConsumerWidget {
                       billing.supported ? 'Restore purchase' : 'Restore in the app',
                       onTap: busy ? null : () => billing.supported ? ctrl.restore() : showGetInAppSheet(context, restore: true),
                     ),
-                    _Link('Terms', onTap: () => openSite('/terms')),
-                    _Link('Privacy', onTap: () => openSite('/privacy')),
+                    _Link('Terms', onTap: () => openSite(SitePages.terms)),
+                    _Link('Privacy', onTap: () => openSite(SitePages.privacy)),
                   ],
                 ),
               ],
@@ -436,13 +437,6 @@ class _Link extends StatelessWidget {
     ),
     child: Text(label),
   );
-}
-
-/// Opens a page of the public site (Terms, Privacy).
-Future<void> openSite(String path) async {
-  try {
-    await launchUrl(Uri.parse('${AppConfig.siteBase}$path'), mode: LaunchMode.externalApplication);
-  } catch (_) {}
 }
 
 /// Where the learner manages (cancels, changes) their store subscription.

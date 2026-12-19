@@ -102,15 +102,17 @@ class SearchQueryController extends Notifier<SearchState> {
     }
   }
 
-  /// Runs a search for [text] (default: the field) and remembers it.
+  /// Runs a search for [text] (default: the field) and remembers it if it found anything.
   Future<void> submit([String? text]) async {
     _debounce?.cancel();
     final q = (text ?? state.input).trim();
     if (searchWords(q).isEmpty && state.topic == null) return;
-    if (q.isNotEmpty) await _remember(q);
-    if (!ref.mounted) return;
     state = state.copyWith(input: q, query: q, suggestions: const []);
     await _run();
+    // Only searches that found something are worth offering again (review #19).
+    if (!ref.mounted) return;
+    final r = state.result;
+    if (q.isNotEmpty && state.query == q && r != null && !r.isEmpty) await _remember(q);
   }
 
   /// "Browse topics": that topic's videos (with the current query, if any).

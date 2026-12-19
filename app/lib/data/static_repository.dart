@@ -16,6 +16,7 @@ import '../models/explain_dictation.dart';
 import '../models/fsrs.dart' show CardState;
 import '../models/growth.dart' show clipIdMatches;
 import '../models/learning.dart';
+import '../models/level.dart' show bandGap;
 import '../models/models.dart';
 import '../models/premium.dart';
 import '../models/profile_models.dart';
@@ -123,8 +124,17 @@ class StaticRepository with _StaticDiscover, _StaticProfile, _StaticPremium, _St
           for (final e in _local.progress.entries)
             if (e.value[1] > 0 && e.value[0] >= e.value[1] * 0.9) e.key,
         };
+        // Nearest level first (by CEFR band, a step up before a step down), then
+        // the score: a small catalog must never lead with its hardest videos (#8).
+        int gap(_Video v) {
+          final d = bandGap(v.card.level, _local.level);
+          return d >= 0 ? 2 * d : -2 * d + 1;
+        }
         list = all.where((v) => !done.contains(v.card.id)).toList()
-          ..sort((a, b) => _score(b, _local.level, _local.topics, follows).compareTo(_score(a, _local.level, _local.topics, follows)));
+          ..sort((a, b) {
+            final g = gap(a).compareTo(gap(b));
+            return g != 0 ? g : _score(b, _local.level, _local.topics, follows).compareTo(_score(a, _local.level, _local.topics, follows));
+          });
       case FeedTab.following:
         list = all.where((v) => follows.contains(v.card.channel.id)).toList()
           ..sort((a, b) => (b.card.publishedAt ?? DateTime(0)).compareTo(a.card.publishedAt ?? DateTime(0)));

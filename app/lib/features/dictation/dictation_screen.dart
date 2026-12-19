@@ -434,8 +434,14 @@ class _AudioCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(22),
       child: Stack(
         children: [
-          // The video plays (hidden) behind the card: its sound is the sentence.
+          // The video plays (hidden) behind the card: its sound is the sentence. Inset
+          // from the rounded edge, so its dark picture can't bleed through the
+          // anti-aliased corners (review #23: hairlines in light mode).
           Positioned.fill(
+            left: 24,
+            top: 24,
+            right: 24,
+            bottom: 24,
             child: IgnorePointer(
               child: ExcludeSemantics(
                 child: Align(

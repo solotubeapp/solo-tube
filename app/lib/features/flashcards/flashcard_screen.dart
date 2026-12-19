@@ -176,7 +176,16 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                                   child: _CardFace(word: upNext, showBack: false, front: front, hint: false, dim: true),
                                 ),
                               ),
-                            _SwipeCard(key: _card, cardKey: ValueKey('${current.key}#$_shown'), word: current, front: front, onSwiped: _answer),
+                            _SwipeCard(
+                              key: _card,
+                              cardKey: ValueKey('${current.key}#$_shown'),
+                              word: current,
+                              front: front,
+                              // The swipe hint teaches the gesture on the first card only
+                              // (review #28); the buttons below stay.
+                              hint: _shown == 0,
+                              onSwiped: _answer,
+                            ),
                           ],
                         ),
                       ),
@@ -184,11 +193,16 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                _EdgeCounters(again: _session.studyAgain, gotIt: _session.gotIt),
+                _EdgeCounters(
+                  again: _session.studyAgain,
+                  gotIt: _session.gotIt,
+                  onAgain: () => _card.currentState?.flyOut(Rating.again),
+                  onGotIt: () => _card.currentState?.flyOut(Rating.good),
+                ),
                 const SizedBox(height: 18),
                 if (current.videoId.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 40),
+                    padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 40),
                     child: _WatchMomentButton(word: current),
                   ),
                 const SizedBox(height: 18),
@@ -224,7 +238,8 @@ String _lemma(SavedWord w) => w.entry.lemma.isNotEmpty ? w.entry.lemma : w.word;
 /// The top card: follows the finger with a tilt, flies off past a threshold (or on a
 /// fling), springs back otherwise; a tap flips it in 3D.
 class _SwipeCard extends StatefulWidget {
-  const _SwipeCard({super.key, required this.cardKey, required this.word, required this.front, required this.onSwiped});
+  const _SwipeCard({super.key, required this.cardKey, required this.word, required this.front, required this.onSwiped, this.hint = true});
+  final bool hint;
   final Key cardKey;
   final SavedWord word;
   final FlashcardFront front;
@@ -333,7 +348,7 @@ class _SwipeCardState extends State<_SwipeCard> with TickerProviderStateMixin {
                       transform: Matrix4.identity()
                         ..setEntry(3, 2, 0.0012)
                         ..rotateY(math.pi * t + (back ? math.pi : 0)),
-                      child: _CardFace(key: widget.cardKey, word: widget.word, showBack: back, front: widget.front, hint: !back, swipe: progress),
+                      child: _CardFace(key: widget.cardKey, word: widget.word, showBack: back, front: widget.front, hint: widget.hint && !back, swipe: progress),
                     );
                   },
                 ),
@@ -548,44 +563,86 @@ class _PosChip extends StatelessWidget {
 
 // ---------------------------------------------------------------- controls
 
+/// The two answers at the screen edges: the running counts, and (review #12) real
+/// buttons for "Study again" and "Got it", for screen readers and for anyone who
+/// doesn't swipe.
 class _EdgeCounters extends StatelessWidget {
-  const _EdgeCounters({required this.again, required this.gotIt});
+  const _EdgeCounters({required this.again, required this.gotIt, required this.onAgain, required this.onGotIt});
   final int again, gotIt;
+  final VoidCallback onAgain, onGotIt;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    Widget count(int n, Color bg, Color fg, BorderRadius r, String label) => Semantics(
-      label: '$label: $n',
-      excludeSemantics: true,
-      child: AnimatedContainer(
-        key: ValueKey('count-$label'),
-        duration: const Duration(milliseconds: 200),
-        width: 46,
-        height: 32,
-        decoration: BoxDecoration(color: bg, borderRadius: r),
-        alignment: Alignment.center,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-          child: Text(
-            '$n',
-            key: ValueKey(n),
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: fg),
-          ),
+    Widget count(int n, Color bg, Color fg, BorderRadius r, String label) => AnimatedContainer(
+      key: ValueKey('count-$label'),
+      duration: const Duration(milliseconds: 200),
+      width: 46,
+      height: 32,
+      decoration: BoxDecoration(color: bg, borderRadius: r),
+      alignment: Alignment.center,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+        child: Text(
+          '$n',
+          key: ValueKey(n),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: fg),
         ),
       ),
     );
-    final label = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.muted);
+    Widget answer({required String label, required int n, required IconData icon, required VoidCallback onTap, required bool left, required Widget counter}) {
+      final text = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!left) ...[Icon(icon, size: 16, color: p.text2), const SizedBox(width: 4)],
+          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.text2)),
+          if (left) ...[const SizedBox(width: 4), Icon(icon, size: 16, color: p.text2)],
+        ],
+      );
+      return Semantics(
+        container: true,
+        button: true,
+        label: label,
+        value: '$n so far',
+        child: InkWell(
+          key: ValueKey('answer-$label'),
+          onTap: onTap,
+          borderRadius: BorderRadius.horizontal(right: left ? const Radius.circular(22) : Radius.zero, left: left ? Radius.zero : const Radius.circular(22)),
+          child: ExcludeSemantics(
+            child: SizedBox(
+              height: 44,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: left
+                    ? [counter, const SizedBox(width: 8), text, const SizedBox(width: 12)]
+                    : [const SizedBox(width: 12), text, const SizedBox(width: 8), counter],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Row(
       children: [
-        count(again, StColors.muted, StColors.bg, const BorderRadius.horizontal(right: Radius.circular(16)), 'Study again'),
-        const SizedBox(width: 8),
-        Text('Study again', style: label),
+        answer(
+          label: 'Study again',
+          n: again,
+          icon: Icons.replay_rounded,
+          onTap: onAgain,
+          left: true,
+          counter: count(again, StColors.muted, StColors.bg, const BorderRadius.horizontal(right: Radius.circular(16)), 'Study again'),
+        ),
         const Spacer(),
-        Text('Got it', style: label),
-        const SizedBox(width: 8),
-        count(gotIt, StColors.green, StColors.greenInk, const BorderRadius.horizontal(left: Radius.circular(16)), 'Got it'),
+        answer(
+          label: 'Got it',
+          n: gotIt,
+          icon: Icons.check_rounded,
+          onTap: onGotIt,
+          left: false,
+          counter: count(gotIt, StColors.green, StColors.greenInk, const BorderRadius.horizontal(left: Radius.circular(16)), 'Got it'),
+        ),
       ],
     );
   }
@@ -621,14 +678,13 @@ class _WatchMomentButton extends ConsumerWidget {
               const SizedBox(width: 8),
               const Flexible(
                 child: Text(
-                  'Watch this moment in the video',
+                  'Watch this moment',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
               ),
-              // The design's short feature badge (wave-2 Flashcard); the plan itself is
-              // always called Premium, which is what screen readers hear.
+              // The plan is called Premium everywhere (review #17).
               if (!premium) const SizedBox(width: 8),
               if (!premium)
                 Semantics(
@@ -639,7 +695,7 @@ class _WatchMomentButton extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(color: p.primaryFill, borderRadius: BorderRadius.circular(6)),
                     child: Text(
-                      'PRO',
+                      'PREMIUM',
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: p.primaryInk),
                     ),
                   ),

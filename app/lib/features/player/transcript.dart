@@ -61,8 +61,26 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     if (!mounted || s.index == _shown || _userScrolling) return;
     _shown = s.index;
     setState(() {});
-    final line = _keys[s.index]?.currentContext?.findRenderObject();
-    if (line != null) _reveal(line, jump: jump);
+    _bringIntoView(s.index, jump: jump);
+  }
+
+  /// Keeps line [i] in view. The list only builds the lines near the viewport, so a
+  /// line far away has no render object yet: jump to where it should be (from the
+  /// average line height so far), then place it exactly once it has been laid out.
+  void _bringIntoView(int i, {required bool jump, int tries = 4}) {
+    if (!mounted || i < 0 || i != s.index || !_scroll.hasClients) return;
+    final line = _keys[i]?.currentContext?.findRenderObject();
+    if (line != null && line.attached) {
+      _reveal(line, jump: jump);
+      return;
+    }
+    if (tries == 0) return;
+    final pos = _scroll.position;
+    final count = s.cues.length;
+    if (count == 0) return;
+    final perLine = (pos.maxScrollExtent + pos.viewportDimension) / count;
+    _scroll.jumpTo((perLine * i - pos.viewportDimension * 0.3).clamp(pos.minScrollExtent, pos.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bringIntoView(i, jump: jump, tries: tries - 1));
   }
 
   /// Scrolls the transcript (only the transcript: not the player page around it,
@@ -127,10 +145,13 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 }
                 return false;
               },
-              child: SingleChildScrollView(
+              // Lazy: a one-hour video has ~2,000 lines; only those near the viewport
+              // are built and laid out (review #5).
+              child: ListView.builder(
                 controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
-                child: Column(children: [for (var i = 0; i < cues.length; i++) _line(i, p)]),
+                itemCount: cues.length,
+                itemBuilder: (context, i) => _line(i, p),
               ),
             ),
           ),
@@ -142,7 +163,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   Widget _line(int i, StPalette p) {
     final c = s.cues[i];
     final on = i == s.index;
-    final key = _keys.putIfAbsent(i, GlobalKey.new);
+    final key = _keys.putIfAbsent(i, GlobalKey.new); // to find the line when following
     return InkWell(
       key: key,
       borderRadius: BorderRadius.circular(12),

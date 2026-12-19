@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/data/api_repository.dart';
@@ -120,14 +121,18 @@ void main() {
   }
 
   group('button', () {
-    testWidgets('crown, no counter, while plenty of Free uses are left', (tester) async {
-      for (final used in [0, 2, 3]) {
+    testWidgets('Free uses left are counted on the button, not a Premium crown (review #16)', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final (used, label) in [(0, '5 FREE'), (2, '3 FREE'), (3, '2 FREE')]) {
         await tester.pumpWidget(const SizedBox()); // a fresh ProviderScope each time
         await pumpButton(tester, repo: FakeRepo()..freeUsed = used);
-        expect(find.textContaining('FREE'), findsNothing, reason: '$used used: counters show only below 20%');
-        expect(find.byIcon(Icons.workspace_premium_outlined), findsOneWidget);
+        expect(find.text(label), findsOneWidget, reason: '$used used');
+        expect(find.byIcon(Icons.workspace_premium_outlined), findsNothing, reason: 'not labelled a Premium feature while free uses are left');
+        expect(find.bySemanticsLabel('Premium feature'), findsNothing);
         expect(find.text('AI explain'), findsOneWidget);
       }
+      expect(find.bySemanticsLabel(RegExp('2 free uses left')), findsOneWidget);
+      handle.dispose();
     });
 
     testWidgets('"1 FREE" when one use is left, the crown again when none are', (tester) async {
@@ -306,6 +311,9 @@ void main() {
       repo.explainFails = ExplainFailure.fullAppOnly;
       await open(tester);
       expect(find.text('AI explain for this sentence works in the full app.'), findsOneWidget);
+      // Review #16: a one-line message is a short sheet, not 84% of the screen.
+      final sheet = find.ancestor(of: find.text('AI explain for this sentence works in the full app.'), matching: find.byType(PointerInterceptor));
+      expect(tester.getSize(sheet.first).height, lessThan(844 * 0.6));
     });
   });
 

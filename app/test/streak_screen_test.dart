@@ -27,8 +27,10 @@ void main() {
     expect(find.text('4 days'), findsOneWidget); // best: Nov 20-23
     expect(find.text('5 of 18 days'), findsOneWidget);
     expect(find.text('December'), findsOneWidget);
-    expect(find.text('21'), findsOneWidget, reason: 'rows up to the week with today');
-    expect(find.text('22'), findsNothing, reason: 'rows of only future days are left out');
+    await tester.scrollUntilVisible(find.text('31'), 100, scrollable: find.byType(Scrollable).first);
+    expect(find.text('31'), findsOneWidget, reason: 'review #20: the whole month, not up to today’s week');
+    expect(find.text('Learned that day'), findsOneWidget, reason: 'a legend for the colors');
+    expect(find.text('Today'), findsOneWidget);
     expect(cell('December 18, active, today'), findsOneWidget);
     expect(cell('December 17, active'), findsOneWidget);
     expect(cell('December 3'), findsOneWidget);

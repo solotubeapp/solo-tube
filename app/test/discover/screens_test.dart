@@ -139,12 +139,16 @@ void main() {
     expect(find.text('A walk in Hanoi'), findsOneWidget);
     expect(find.text('City Diaries'), findsWidgets);
     expect(local.recentSearches.first, 'walk');
+    // Review #19: results stand alone, without recent searches and topics below.
+    expect(find.text('Recent searches'), findsNothing);
+    expect(find.text('Browse topics'), findsNothing);
 
     await t.enterText(find.byType(TextField), 'zzzz');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
     expect(find.text('No videos found'), findsOneWidget);
     expect(find.text('Suggest a channel'), findsOneWidget);
+    expect(local.recentSearches, isNot(contains('zzzz')), reason: 'a search that found nothing is not kept');
   });
 
   testWidgets('search opened from a link: Back goes Home', (t) async {

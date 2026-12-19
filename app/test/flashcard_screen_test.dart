@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/entitlements.dart';
@@ -104,12 +105,13 @@ void main() {
 
   testWidgets('Watch this moment: Free sees Premium, Premium jumps to the video', (tester) async {
     final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
-    expect(find.byKey(const ValueKey('watch-moment-pro')), findsOneWidget, reason: 'the design’s feature badge');
+    expect(find.byKey(const ValueKey('watch-moment-pro')), findsOneWidget, reason: 'the feature badge');
+    expect(find.descendant(of: find.byKey(const ValueKey('watch-moment-pro')), matching: find.text('PREMIUM')), findsOneWidget, reason: 'review #17: never "PRO"');
     expect(
       tester.widget<Semantics>(find.ancestor(of: find.byKey(const ValueKey('watch-moment-pro')), matching: find.byType(Semantics)).first).properties.label,
       'Premium feature',
     );
-    await tester.tap(find.text('Watch this moment in the video'));
+    await tester.tap(find.text('Watch this moment'));
     await tester.pumpAndSettle();
     expect(find.text('Understand every word you hear'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('premium-highlight')), matching: find.textContaining('clip flashcards')), findsOneWidget);
@@ -119,7 +121,7 @@ void main() {
     await h.container.read(entitlementProvider.notifier).setDevPremium(true);
     await tester.pump();
     expect(find.byKey(const ValueKey('watch-moment-pro')), findsNothing, reason: 'unlocked: no badge');
-    await tester.tap(find.text('Watch this moment in the video'));
+    await tester.tap(find.text('Watch this moment'));
     await tester.pumpAndSettle();
     expect(find.text('route:watch vid00000001 t=12.0'), findsOneWidget);
   });
@@ -156,5 +158,47 @@ void main() {
   testWidgets('no words at all', (tester) async {
     await pumpApp(tester, location: '/flashcards', now: now);
     expect(find.text('No words to review'), findsOneWidget);
+  });
+
+  group('review #12 and #28', () {
+    testWidgets('Got it and Study again are real buttons, so grading works without swiping', (tester) async {
+      final handle = tester.ensureSemantics();
+      final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      expect(tester.getSemantics(find.byKey(const ValueKey('answer-Got it'))), matchesSemantics(isButton: true, hasTapAction: true, hasFocusAction: true, isFocusable: true, label: 'Got it', value: '0 so far'));
+      expect(tester.getSemantics(find.byKey(const ValueKey('answer-Study again'))), matchesSemantics(isButton: true, hasTapAction: true, hasFocusAction: true, isFocusable: true, label: 'Study again', value: '0 so far'));
+      expect(tester.getSize(find.byKey(const ValueKey('answer-Got it'))).height, greaterThanOrEqualTo(44));
+
+      await tester.tap(find.byKey(const ValueKey('answer-Got it')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 3'), findsOneWidget);
+      expect(counter(tester, 'Got it'), '1');
+      expect(h.words.firstWhere((w) => w.key == 'commute').flashcard.lastReview, now.toUtc());
+
+      await tester.tap(find.byKey(const ValueKey('answer-Study again')));
+      await tester.pumpAndSettle();
+      expect(counter(tester, 'Study again'), '1');
+      expect(find.text('3 of 4'), findsOneWidget, reason: 'the card comes back later in the session');
+      handle.dispose();
+    });
+
+    testWidgets('the swipe hint shows on the first card only', (tester) async {
+      await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      const hint = '← Swipe left: study again · Swipe right: got it →';
+      expect(find.text(hint), findsOneWidget);
+      await swipe(tester, 300);
+      expect(find.text('2 of 3'), findsOneWidget);
+      expect(find.text(hint), findsNothing);
+    });
+
+    testWidgets('320 px wide: the answer buttons and Watch this moment fit', (tester) async {
+      await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      tester.view.physicalSize = const Size(320 * 3, 568 * 3);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final label = find.text('Watch this moment');
+      final painted = tester.renderObject<RenderParagraph>(label);
+      expect(painted.didExceedMaxLines, isFalse, reason: 'review #25: not cut off');
+      expect(tester.getRect(find.byKey(const ValueKey('answer-Got it'))).right, lessThanOrEqualTo(320));
+    });
   });
 }

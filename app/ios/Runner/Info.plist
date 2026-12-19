@@ -57,6 +57,9 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
+	<!-- Portrait first: the app starts and stays upright (AppOrientation in
+	     lib/core/orientation.dart locks it at launch). Landscape stays listed only so
+	     the player's fullscreen can turn sideways; iOS refuses orientations not listed here. -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

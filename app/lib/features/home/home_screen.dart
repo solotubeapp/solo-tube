@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/connectivity.dart'; // wave 3: offline
 import '../../theme/colors.dart';
+import '../../core/providers.dart';
 import '../../data/repository.dart';
+import '../../models/level.dart';
+import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import 'feed_controller.dart';
@@ -25,6 +28,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   FeedTab _tab = FeedTab.forYou;
+  final _logoKey = GlobalKey(debugLabel: 'home-logo');
+  final _chipsKey = GlobalKey(debugLabel: 'home-chip-row');
 
   /// Tabs whose list is scrolled: cards then pass under the chip row, which gets a
   /// background and a hairline so a cut-off card never shows between the chips.
@@ -53,14 +58,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          const Positioned.fill(child: SeasonalHomeDecoration()), // wave 3: seasonal art + effect
+          // Wave 3: seasonal art + effect; its particles keep off the logo and the chips (#24).
+          Positioned.fill(child: SeasonalHomeDecoration(keepClear: [_logoKey, _chipsKey])),
           SafeArea(
             bottom: false,
             child: Column(
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Row(children: [LogoWordmark(), Spacer(), NotificationBell()]),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Row(children: [LogoWordmark(key: _logoKey), const Spacer(), const NotificationBell()]),
                 ),
                 const HomeSearchBar(), // wave 2: search
                 AnimatedContainer(
@@ -71,6 +77,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     border: Border(bottom: BorderSide(color: _scrolled.contains(_tab) ? p.border : p.border.withValues(alpha: 0))),
                   ),
                   child: ListView(
+                    key: _chipsKey,
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     children: [
@@ -114,9 +121,8 @@ class _TabPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Semantics(
+    return ChoiceSemantics(
       selected: selected,
-      button: true,
       child: Material(
         color: selected ? p.text : p.surface,
         borderRadius: BorderRadius.circular(999),
@@ -182,7 +188,12 @@ class _FeedList extends ConsumerWidget {
     }
     // Wave 3: the season's playlist heads For You.
     final pack = tab == FeedTab.forYou ? ref.watch(activeSeasonProvider) : null;
-    final banner = pack != null && pack.hasPlaylist;
+    // Review #8: For You says so when nothing in it is at the learner's level.
+    final level = ref.watch(profileProvider.select((p) => p.level));
+    final headers = [
+      if (pack != null && pack.hasPlaylist) const SeasonalPlaylistBanner(), // wave 3: themed playlist
+      if (tab == FeedTab.forYou && nothingAtLevel(s.items.map((v) => v.level), level)) _LevelGapNotice(level: level, items: s.items),
+    ];
     return RefreshIndicator(
       onRefresh: () async {
         await ctrl.refresh();
@@ -196,13 +207,11 @@ class _FeedList extends ConsumerWidget {
         child: ListView.separated(
           // A small gap under the chips, so the first card never touches them.
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          itemCount: s.items.length + (s.hasMore ? 1 : 0) + (banner ? 1 : 0),
-          separatorBuilder: (_, i) => SizedBox(height: banner && i == 0 ? 16 : 20),
+          itemCount: s.items.length + (s.hasMore ? 1 : 0) + headers.length,
+          separatorBuilder: (_, i) => SizedBox(height: i < headers.length ? 16 : 20),
           itemBuilder: (context, i) {
-            if (banner) {
-              if (i == 0) return const SeasonalPlaylistBanner(); // wave 3: themed playlist
-              i--;
-            }
+            if (i < headers.length) return headers[i];
+            i -= headers.length;
             if (i >= s.items.length) {
               return const Padding(
                 padding: EdgeInsets.all(16),
@@ -251,6 +260,60 @@ class _Skeleton extends StatelessWidget {
           const SizedBox(height: 22),
         ],
       ],
+    );
+  }
+}
+
+/// "Not many videos at your level yet" (review #8): the feed has nothing in the
+/// learner's CEFR band, so say what the cards are instead of letting the first
+/// screen after onboarding contradict it.
+class _LevelGapNotice extends StatelessWidget {
+  const _LevelGapNotice({required this.level, required this.items});
+  final double level;
+  final List<VideoCard> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final cefr = cefrOf(level);
+    final harder = items.every((v) => bandGap(v.level, level) > 0);
+    final easier = items.every((v) => bandGap(v.level, level) < 0);
+    final body = harder
+        ? 'These are the closest to $cefr, a step or two harder. Tap any word you don’t know for its meaning, or slow the video down.'
+        : easier
+        ? 'These are the closest to $cefr, a bit easier than your level: good for building speed.'
+        : 'These are the closest to $cefr. Tap any word you don’t know for its meaning.';
+    return Container(
+      key: const ValueKey('level-gap-notice'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.signal_cellular_alt_rounded, size: 20, color: p.accent),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text('Not many $cefr videos yet', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.3)),
+                ),
+                const SizedBox(height: 4),
+                Text(body, style: TextStyle(fontSize: 13, height: 1.45, color: p.text2)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -7,6 +7,7 @@ import '../../core/onboarding_gate.dart';
 import '../../core/providers.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/legal_line.dart';
 
 final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -196,11 +197,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       child: const Text('Continue as guest', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      'By continuing you agree to our Terms and Privacy Policy.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, height: 1.5, color: p.muted),
-                    ),
+                    const LegalConsentLine(),
                   ],
                 ),
               ),

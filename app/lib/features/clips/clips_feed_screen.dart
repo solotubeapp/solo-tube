@@ -96,8 +96,7 @@ class _TabLabel extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
+  Widget build(BuildContext context) => ChoiceSemantics(
     selected: selected,
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,

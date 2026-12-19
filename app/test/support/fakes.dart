@@ -48,8 +48,9 @@ class FakeAuth implements AuthService {
   Future<void> startEmail(String email) async {}
   @override
   Future<void> verifyEmail(String email, String code) async {}
+  int signOuts = 0;
   @override
-  Future<void> signOut() async {}
+  Future<void> signOut() async => signOuts++;
 }
 
 DioException offlineError() => DioException(
@@ -89,6 +90,17 @@ class FakeRepo extends Fake implements SoloRepository {
 
   void _check() {
     if (offline) throw offlineError();
+  }
+
+  /// DELETE /v1/me: how often it was called, and the error it fails with (if any).
+  int deleteAccountCalls = 0;
+  Object? deleteAccountError;
+
+  @override
+  Future<void> deleteAccount() async {
+    deleteAccountCalls++;
+    final e = deleteAccountError;
+    if (e != null) throw e;
   }
 
   void serverPut(SavedWord w) {

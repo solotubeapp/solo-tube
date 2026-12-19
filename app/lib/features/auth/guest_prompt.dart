@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../auth/auth_service.dart';
 import '../../core/providers.dart';
 import '../../theme/colors.dart';
+import '../../widgets/legal_line.dart';
 import '../../widgets/sheets.dart';
 
 /// "Sign in to keep your words": shown the first time a guest saves something.
@@ -140,6 +141,10 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
               style: TextButton.styleFrom(foregroundColor: p.muted, minimumSize: const Size(88, 44)),
               child: const Text('Not now', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
             ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Center(child: LegalConsentLine()),
           ),
         ],
       ),

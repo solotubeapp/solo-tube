@@ -11,6 +11,7 @@ import '../../core/streak.dart';
 import '../../models/premium.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/sheets.dart';
 import '../profile/video_list_screens.dart' show ProfilePageHeader;
 
 /// The account's Premium devices (GET /v1/me/devices). Loaded when a devices screen
@@ -202,33 +203,27 @@ class DevicesScreen extends ConsumerWidget {
       messenger?.showSnackBar(const SnackBar(content: Text('You’ve signed out 3 devices in the last 30 days. Try again later.')));
       return;
     }
-    final ok = await showDialog<bool>(
+    String? limitHit;
+    final ok = await showConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Sign out ${d.displayName}?'),
-        content: Text(
+      title: 'Sign out ${d.displayName}?',
+      body:
           'It stops using Premium right away and keeps working with a Free account. '
           'You can sign out ${removalsLeft - 1} more device${removalsLeft - 1 == 1 ? '' : 's'} in the next 30 days.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(
-            key: const ValueKey('device-remove-confirm'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Sign out', style: TextStyle(color: ctx.pal.danger)),
-          ),
-        ],
-      ),
+      confirmLabel: 'Sign out',
+      destructive: true,
+      confirmKey: const ValueKey('device-remove-confirm'),
+      action: () async {
+        try {
+          await ref.read(devicesProvider.notifier).remove(d.id);
+        } on DeviceRemovalLimitException {
+          limitHit = 'You’ve signed out 3 devices in the last 30 days. Try again later.';
+        }
+      },
+      errorText: (_) => 'Couldn’t sign the device out. Check your connection and try again.',
     );
-    if (ok != true) return;
-    try {
-      await ref.read(devicesProvider.notifier).remove(d.id);
-      messenger?.showSnackBar(SnackBar(content: Text('${d.displayName} was signed out of Premium')));
-    } on DeviceRemovalLimitException {
-      messenger?.showSnackBar(const SnackBar(content: Text('You’ve signed out 3 devices in the last 30 days. Try again later.')));
-    } catch (_) {
-      messenger?.showSnackBar(const SnackBar(content: Text('Couldn’t sign the device out. Check your connection and try again.')));
-    }
+    if (!ok) return;
+    messenger?.showSnackBar(SnackBar(content: Text(limitHit ?? '${d.displayName} was signed out of Premium')));
   }
 }
 

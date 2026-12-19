@@ -3,12 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/entitlements.dart';
 import '../../theme/colors.dart';
-import '../dictation/dictation_controller.dart' show showFreeCounter;
 import 'explain_sheet.dart';
 
-/// "AI explain" button (tap-word sheet, sentence views). Free learners see the
-/// Premium crown, or "1 FREE" once few Free uses are left (the app shows free
-/// counters only below 20%, see [showFreeCounter]); Premium learners see neither.
+/// "AI explain" button (tap-word sheet, sentence views). Free learners see how
+/// many free uses are left ("5 FREE"), then the Premium crown once they are used
+/// up; Premium learners see neither.
 class AiExplainButton extends ConsumerWidget {
   const AiExplainButton({
     super.key,
@@ -33,7 +32,9 @@ class AiExplainButton extends ConsumerWidget {
     final q = ref.watch(explainQuotaProvider).value;
     final premium = q?.premium ?? ref.watch(entitlementProvider).isPremium;
     final left = q == null ? 0 : q.freeLeft;
-    final counter = q != null && left > 0 && showFreeCounter(left, q.freeLimit);
+    // Free learners have a few uses: say how many while any are left (review #16),
+    // the Premium crown only once they are used up.
+    final counter = q != null && left > 0;
     return SizedBox(
       height: 52,
       child: OutlinedButton(
@@ -56,15 +57,20 @@ class AiExplainButton extends ConsumerWidget {
             if (!premium) ...[
               SizedBox(width: compact ? 6 : 8),
               if (counter)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: context.pal.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
-                  child: Text(
-                    '$left FREE',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: context.pal.accent),
+                Semantics(
+                  label: '$left free use${left == 1 ? '' : 's'} left',
+                  excludeSemantics: true,
+                  child: Container(
+                    key: const ValueKey('ai-explain-free'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: context.pal.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
+                    child: Text(
+                      '$left FREE',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: context.pal.accent),
+                    ),
                   ),
                 )
-              else
+              else if (q != null)
                 Semantics(
                   label: 'Premium feature',
                   child: Icon(Icons.workspace_premium_outlined, size: 15, color: p.text),

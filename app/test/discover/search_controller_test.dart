@@ -112,7 +112,7 @@ void main() {
 
     test('submitting remembers recent searches: newest first, no duplicates, at most 8', () async {
       final local = await memoryStore();
-      final repo = FakeRepo();
+      final repo = FakeRepo()..onSearch = (q, f, t, c) => SearchResult(videos: [card('vid00000001')]);
       final c = discoverContainer(local, repo);
       addTearDown(c.dispose);
       final sub = c.listen(searchControllerProvider, (_, _) {});
@@ -134,6 +134,20 @@ void main() {
       await ctrl.clearRecent();
       expect(sub.read().recent, isEmpty);
       expect(local.recentSearches, isEmpty);
+    });
+
+    test('a search that found nothing is not remembered (review #19)', () async {
+      final local = await memoryStore();
+      final repo = FakeRepo()..onSearch = (q, f, t, c) => q == 'zzzzqq' ? const SearchResult() : SearchResult(videos: [card('vid00000001')]);
+      final c = discoverContainer(local, repo);
+      addTearDown(c.dispose);
+      final sub = c.listen(searchControllerProvider, (_, _) {});
+      final ctrl = c.read(searchControllerProvider.notifier);
+      await ctrl.submit('cooking');
+      await ctrl.submit('zzzzqq');
+      expect(sub.read().result!.isEmpty, isTrue);
+      expect(sub.read().recent, ['cooking']);
+      expect(local.recentSearches, ['cooking']);
     });
 
     test('recent searches survive a new search screen', () async {

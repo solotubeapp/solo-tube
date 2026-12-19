@@ -18,10 +18,20 @@ import '../../theme/seasonal_art.dart';
 /// (another route, another tab: [TickerMode]) or the app is in the background. The
 /// caller leaves it out when the learner or the device turned animations off.
 class SeasonalEffectLayer extends StatefulWidget {
-  const SeasonalEffectLayer({super.key, required this.effect, required this.brightness, this.runFor = const Duration(seconds: 24)});
+  const SeasonalEffectLayer({
+    super.key,
+    required this.effect,
+    required this.brightness,
+    this.runFor = const Duration(seconds: 24),
+    this.keepClear = const [],
+  });
   final SeasonalEffect effect;
   final Brightness brightness;
   final Duration runFor;
+
+  /// Widgets the particles stay off (review #24: the logo, the tab chips): a
+  /// particle fades out as it nears one.
+  final List<GlobalKey> keepClear;
 
   /// Fade-out at the end of a run.
   static const fade = Duration(seconds: 2);
@@ -90,15 +100,30 @@ class _SeasonalEffectLayerState extends State<SeasonalEffectLayer> with SingleTi
   @visibleForTesting
   bool get running => _ticker.isActive;
 
+  final _self = GlobalKey();
+
+  /// Where the [SeasonalEffectLayer.keepClear] widgets are, in this layer's space.
+  List<Rect> _clearRects() {
+    final me = _self.currentContext?.findRenderObject();
+    if (me is! RenderBox || !me.attached) return const [];
+    return [
+      for (final k in widget.keepClear)
+        if (k.currentContext?.findRenderObject() case final RenderBox box when box.attached && box.hasSize)
+          box.localToGlobal(Offset.zero, ancestor: me) & box.size,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: RepaintBoundary(
       child: CustomPaint(
+        key: _self,
         painter: SeasonalEffectPainter(
           effect: widget.effect,
           dark: widget.brightness == Brightness.dark,
           time: _time,
           runFor: widget.runFor.inMicroseconds / 1e6,
+          keepClear: widget.keepClear.isEmpty ? null : _clearRects,
         ),
         size: Size.infinite,
       ),
@@ -108,11 +133,31 @@ class _SeasonalEffectLayerState extends State<SeasonalEffectLayer> with SingleTi
 
 /// Paints one frame of an effect at [time] seconds.
 class SeasonalEffectPainter extends CustomPainter {
-  SeasonalEffectPainter({required this.effect, required this.dark, required this.time, required this.runFor}) : super(repaint: time);
+  SeasonalEffectPainter({required this.effect, required this.dark, required this.time, required this.runFor, this.keepClear}) : super(repaint: time);
   final SeasonalEffect effect;
   final bool dark;
   final ValueListenable<double> time;
   final double runFor;
+
+  /// Areas to keep clear (read each frame: they can move as the page lays out).
+  final List<Rect> Function()? keepClear;
+  List<Rect> _clear = const [];
+
+  /// How visible a particle at [p] (of [radius]) may be: 0 on or right next to a
+  /// kept-clear area, rising to 1 over [fadeDistance] away from it.
+  @visibleForTesting
+  double clearance(Offset p, [double radius = 0]) {
+    var v = 1.0;
+    for (final r in _clear) {
+      final dx = math.max(0.0, math.max(r.left - p.dx, p.dx - r.right));
+      final dy = math.max(0.0, math.max(r.top - p.dy, p.dy - r.bottom));
+      final d = math.sqrt(dx * dx + dy * dy) - margin - radius;
+      v = math.min(v, (d / fadeDistance).clamp(0.0, 1.0));
+    }
+    return v;
+  }
+
+  static const margin = 6.0, fadeDistance = 18.0;
 
   static const particles = 14;
 
@@ -130,6 +175,7 @@ class SeasonalEffectPainter extends CustomPainter {
     final fadeOut = (1 - (t - runFor) / (SeasonalEffectLayer.fade.inMilliseconds / 1000)).clamp(0.0, 1.0);
     final master = fadeIn * fadeOut;
     if (master <= 0 || size.isEmpty) return;
+    _clear = keepClear?.call() ?? const [];
     switch (effect) {
       case SeasonalEffect.snow:
         _snow(canvas, size, t, master);
@@ -160,7 +206,7 @@ class SeasonalEffectPainter extends CustomPainter {
       final span = s.height + 20;
       final y = (rnd(i, 3) * span + t * speed) % span - 10;
       final x = rnd(i, 4) * s.width + math.sin(t * (0.6 + rnd(i, 5)) + i) * 10;
-      _paint.color = color.withValues(alpha: a * _edge(y, s) * (dark ? 0.75 : 0.9));
+      _paint.color = color.withValues(alpha: a * _edge(y, s) * clearance(Offset(x, y)) * (dark ? 0.75 : 0.9));
       c.drawCircle(Offset(x, y), r, _paint);
     }
   }
@@ -173,7 +219,7 @@ class SeasonalEffectPainter extends CustomPainter {
       final y = (rnd(i, 3) * span + t * speed) % span - 12;
       final x = rnd(i, 4) * s.width + math.sin(t * (0.5 + rnd(i, 5)) + i * 2) * 16;
       final rot = t * (0.8 + rnd(i, 6)) + i;
-      _paint.color = colors[i % 5 == 0 ? 1 : 0].withValues(alpha: a * _edge(y, s) * 0.9);
+      _paint.color = colors[i % 5 == 0 ? 1 : 0].withValues(alpha: a * _edge(y, s) * clearance(Offset(x, y)) * 0.9);
       c.save();
       c.translate(x, y);
       c.rotate(rot);
@@ -188,8 +234,8 @@ class SeasonalEffectPainter extends CustomPainter {
       final span = s.height + 40;
       final y = s.height + 20 - ((rnd(i, 3) * span + t * speed) % span);
       final x = rnd(i, 4) * s.width + math.sin(t * 0.7 + i) * 8;
-      final alpha = a * _edge(y, s) * (dark ? 0.85 : 0.75);
       final r = 4 + 2.5 * rnd(i, 2);
+      final alpha = a * _edge(y, s) * clearance(Offset(x, y), r * 2.2) * (dark ? 0.85 : 0.75);
       _paint.color = const Color(0xFFFFB86B).withValues(alpha: alpha * 0.25);
       c.drawCircle(Offset(x, y), r * 2.2, _paint);
       _paint.color = const Color(0xFFE5533A).withValues(alpha: alpha);
@@ -212,7 +258,7 @@ class SeasonalEffectPainter extends CustomPainter {
       final p = age / life;
       final at = Offset((0.12 + 0.76 * rnd(k, 1)) * s.width, (0.15 + 0.35 * rnd(k, 2)) * s.height);
       final ease = 1 - math.pow(1 - p, 3).toDouble();
-      SeasonalArtPainter.burst(c, at, 10 + 16 * rnd(k, 3) * ease + 8 * ease, colors[k % colors.length], 10, alpha: a * (1 - p) * 0.9);
+      SeasonalArtPainter.burst(c, at, 10 + 16 * rnd(k, 3) * ease + 8 * ease, colors[k % colors.length], 10, alpha: a * (1 - p) * clearance(at, 34) * 0.9);
     }
   }
 
@@ -224,7 +270,7 @@ class SeasonalEffectPainter extends CustomPainter {
       final x = (rnd(i, 3) * span + t * speed) % span - 30;
       final y = (0.15 + 0.45 * rnd(i, 4)) * s.height + math.sin(t * 2 + i) * 6;
       final flap = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 12 + i * 1.7));
-      SeasonalArtPainter.bat(c, Offset(x, y), 0.55 + 0.25 * rnd(i, 2), color.withValues(alpha: a * _edge(y, s) * 0.85), flap: flap);
+      SeasonalArtPainter.bat(c, Offset(x, y), 0.55 + 0.25 * rnd(i, 2), color.withValues(alpha: a * _edge(y, s) * clearance(Offset(x, y), 14) * 0.85), flap: flap);
     }
   }
 

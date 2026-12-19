@@ -362,3 +362,24 @@ class _ThumbImageState extends State<ThumbImage> {
     );
   }
 }
+
+/// Semantics of a choice control (level, topic, tab, filter chip): exposed as a
+/// radio button ([multiple] false: one of a group) or a checkbox ([multiple] true),
+/// so screen readers announce whether it is chosen (`aria-checked` on the web; a
+/// plain `selected` only becomes `aria-current` there).
+class ChoiceSemantics extends StatelessWidget {
+  const ChoiceSemantics({super.key, required this.selected, required this.child, this.multiple = false, this.label});
+  final bool selected, multiple;
+  final String? label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    checked: selected,
+    selected: selected,
+    inMutuallyExclusiveGroup: !multiple,
+    label: label,
+    child: child,
+  );
+}

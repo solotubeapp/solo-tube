@@ -15,6 +15,7 @@ import 'auth/local_auth.dart';
 import 'core/config.dart';
 import 'core/device_identity.dart';
 import 'core/growth.dart';
+import 'core/orientation.dart';
 import 'core/platform/web_url.dart';
 import 'core/platform/youtube_embed.dart' show precachePlayerHtml;
 import 'core/providers.dart';
@@ -38,6 +39,8 @@ Future<void> main() async {
   redirectLegacyHashUrl();
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
+  // Native apps: portrait everywhere; the player's fullscreen turns sideways (review #6).
+  unawaited(AppOrientation.lockPortrait());
   // Wave 3 (offline): the web loads the player's page on first use; keep it now.
   if (kIsWeb) unawaited(precachePlayerHtml());
   final local = await LocalStore.open();

@@ -29,12 +29,12 @@ void main() {
   late _Session session;
   late List<(String, String, int)> words;
 
-  Future<void> pumpPanel(WidgetTester t, {Widget Function(Widget panel)? wrap}) async {
+  Future<void> pumpPanel(WidgetTester t, {Widget Function(Widget panel)? wrap, int lines = 40}) async {
     t.view.physicalSize = const Size(390 * 3, 844 * 3);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     session = _Session()
-      ..cues = _cues(40)
+      ..cues = _cues(lines)
       ..index = 0;
     words = [];
     final panel = TranscriptPanel(session: session, prefs: const PlayerPrefs(), onClose: () {}, onWord: (w, line, cue) => words.add((w, line, cue)));
@@ -84,4 +84,52 @@ void main() {
     expect(t.getRect(find.text('2:00')).top, greaterThan(300), reason: 'the playing line is brought into view inside the transcript');
     expect(t.getRect(find.text('2:00')).bottom, lessThan(844));
   });
+
+  group('long transcripts (review #5)', () {
+    testWidgets('only the lines near the viewport are built', (t) async {
+      await pumpPanel(t, lines: 2000);
+      final built = find.textContaining('says Singapore', findRichText: true).evaluate().length;
+      expect(built, greaterThan(5));
+      expect(built, lessThan(60), reason: 'a 2,000-line transcript must not build every line');
+    });
+
+    testWidgets('following a line far down brings it into view, and its words still open the sheet', (t) async {
+      await pumpPanel(t, lines: 2000);
+      session
+        ..index = 1500
+        ..notifyListeners();
+      await t.pumpAndSettle();
+      final line = find.text('1:40:00'); // 1500 * 4 s
+      expect(line, findsOneWidget);
+      final r = t.getRect(line);
+      expect(r.top, greaterThanOrEqualTo(0));
+      expect(r.bottom, lessThan(844));
+      expect(find.textContaining('Line 0 says', findRichText: true), findsNothing, reason: 'the first lines are no longer built');
+
+      await t.tapOnText(find.textRange.ofSubstring('tiny').at(_visibleIndexOf(t, 'Line 1500 says')));
+      await t.pump();
+      expect(words.last, ('tiny', 'Line 1500 says Singapore is tiny.', 1500));
+    });
+
+    testWidgets('following back to the start from far away works too', (t) async {
+      await pumpPanel(t, lines: 2000);
+      session
+        ..index = 1999
+        ..notifyListeners();
+      await t.pumpAndSettle();
+      expect(find.text('2:13:16'), findsOneWidget);
+      session
+        ..index = 3
+        ..notifyListeners();
+      await t.pumpAndSettle();
+      expect(find.text('0:12'), findsOneWidget);
+      expect(t.getRect(find.text('0:12')).bottom, lessThan(844));
+    });
+  });
+}
+
+/// The position of the rich text starting with [prefix] among the built lines.
+int _visibleIndexOf(WidgetTester t, String prefix) {
+  final texts = find.textContaining('says Singapore', findRichText: true).evaluate().map((e) => (e.widget as RichText).text.toPlainText()).toList();
+  return texts.indexWhere((s) => s.startsWith(prefix));
 }

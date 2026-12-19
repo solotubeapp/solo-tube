@@ -234,6 +234,17 @@ void main() {
       expect(find.text('That’s every sentence for now'), findsOneWidget);
     });
 
+    testWidgets('the hidden video stays clear of the card’s rounded edge (review #23)', (tester) async {
+      await pumpScreen(tester, videoId: 'vid00000001');
+      final video = tester.getRect(find.byKey(const ValueKey('dictation-video')));
+      final card = tester.getRect(find.ancestor(of: find.byKey(const ValueKey('dictation-play')), matching: find.byType(ClipRRect)).first);
+      expect(video.width, greaterThan(0));
+      expect(video.left - card.left, greaterThanOrEqualTo(22), reason: 'past the 22 px corner radius');
+      expect(video.top - card.top, greaterThanOrEqualTo(22));
+      expect(card.right - video.right, greaterThanOrEqualTo(22));
+      expect(card.bottom - video.bottom, greaterThanOrEqualTo(22));
+    });
+
     testWidgets('a perfect answer, then the next sentence plays at once', (tester) async {
       await pumpScreen(tester, videoId: 'vid00000001');
       final items = sentencesFromCues('vid00000001', '', videoCues());

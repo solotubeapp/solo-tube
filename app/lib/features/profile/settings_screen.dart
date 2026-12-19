@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/appearance.dart';
+import '../../core/config.dart';
 import '../../core/entitlements.dart';
 import '../../core/providers.dart';
+import '../../core/site_links.dart';
 import '../../core/streak.dart';
 import '../../core/words.dart';
 import '../../models/level.dart';
@@ -13,6 +15,7 @@ import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
 import '../seasonal/seasonal_home.dart' show SeasonalSettingsTiles; // wave 3
+import '../../widgets/sheets.dart';
 import 'appearance_tile.dart';
 import 'profile_providers.dart';
 import 'saved_videos.dart';
@@ -204,15 +207,39 @@ class SettingsScreen extends ConsumerWidget {
                           await ref.read(authServiceProvider).signOut();
                         },
                       ),
-                    ListTile(
-                      title: Text('Delete account and data', style: TextStyle(color: p.danger)),
-                      onTap: () => _confirmDelete(context, ref),
+                    Semantics(
+                      button: true,
+                      child: ListTile(
+                        key: const ValueKey('settings-delete-account'),
+                        title: Text('Delete account and data', style: TextStyle(color: p.danger)),
+                        onTap: () => _confirmDelete(context, ref),
+                      ),
                     ),
                   ]),
-                  const SizedBox(height: 24),
-                  Center(
-                    child: Text('Solo Tube · preview build', style: TextStyle(fontSize: 12, color: p.muted)),
-                  ),
+                  // Review #9: the documents the learner agreed to, and a way to reach us.
+                  section('ABOUT', [
+                    for (final (key, icon, label, path) in [
+                      ('settings-terms', Icons.description_outlined, 'Terms of Service', SitePages.terms),
+                      ('settings-privacy', Icons.privacy_tip_outlined, 'Privacy Policy', SitePages.privacy),
+                      ('settings-support', Icons.support_agent_rounded, 'Contact support', SitePages.support),
+                    ])
+                      Semantics(
+                        button: true,
+                        link: true,
+                        child: ListTile(
+                          key: ValueKey(key),
+                          leading: Icon(icon),
+                          title: Text(label),
+                          trailing: Icon(Icons.open_in_new_rounded, size: 18, color: p.muted),
+                          onTap: () => openSite(path),
+                        ),
+                      ),
+                    ListTile(
+                      leading: const Icon(Icons.info_outline_rounded),
+                      title: const Text('Version'),
+                      trailing: Text(AppConfig.isStatic ? '$appVersionLabel · preview' : appVersionLabel, style: TextStyle(fontSize: 14, color: p.muted)),
+                    ),
+                  ]),
                 ],
               ),
             ),
@@ -302,27 +329,22 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
+    final sub = ref.read(entitlementProvider).subscription;
+    // The account is gone only once the server says so: until then the learner
+    // stays signed in, with their data, and can try again (review #3).
+    final deleted = await showConfirmSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete everything?'),
-        content: Text(
+      title: 'Delete everything?',
+      body:
           'Your account, saved words and history will be deleted. This cannot be undone.'
-          '${ref.read(entitlementProvider).subscription?.autoRenew == true ? '\n\nYour Premium subscription is billed by ${ref.read(entitlementProvider).subscription!.storeName}: cancel it there too, or it keeps renewing.' : ''}',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Delete', style: TextStyle(color: ctx.pal.danger)),
-          ),
-        ],
-      ),
+          '${sub?.autoRenew == true ? '\n\nYour Premium subscription is billed by ${sub!.storeName}: cancel it there too, or it keeps renewing.' : ''}',
+      confirmLabel: 'Delete account',
+      destructive: true,
+      confirmKey: const ValueKey('delete-account-confirm'),
+      action: () => ref.read(repositoryProvider).deleteAccount(),
+      errorText: (_) => 'Couldn’t delete your account. Check your connection and try again.',
     );
-    if (ok != true) return;
-    try {
-      await ref.read(repositoryProvider).deleteAccount();
-    } catch (_) {}
+    if (!deleted) return;
     await ref.read(authServiceProvider).signOut().catchError((_) {});
     await ref.read(profileProvider.notifier).reset();
     await ref.read(entitlementProvider.notifier).reset();

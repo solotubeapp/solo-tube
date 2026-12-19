@@ -351,48 +351,65 @@ class MinutesWatchedCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Semantics(
-            label: 'Minutes watched, last 7 days: $summary',
-            excludeSemantics: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final d in days)
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          height: barMax,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeOut,
-                              width: 18,
-                              height: maxSec == 0 ? barMin : (barMin + (barMax - barMin) * d.seconds / maxSec),
-                              key: ValueKey('watch-bar-${d.date.weekday}'),
-                              decoration: BoxDecoration(
-                                // Green only for time actually watched today: a 0-minute
-                                // day is an empty stub, today included.
-                                color: d.isToday && d.seconds > 0
-                                    ? StColors.green
-                                    : (p.isDark ? (d.seconds > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (d.seconds > 0 ? p.faint : p.track)),
-                                borderRadius: BorderRadius.circular(5),
+          Stack(
+            children: [
+              Semantics(
+                label: 'Minutes watched, last 7 days: $summary',
+                excludeSemantics: true,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (final d in days)
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: barMax,
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeOut,
+                                  width: 18,
+                                  height: maxSec == 0 ? barMin : (barMin + (barMax - barMin) * d.seconds / maxSec),
+                                  key: ValueKey('watch-bar-${d.date.weekday}'),
+                                  decoration: BoxDecoration(
+                                    // Green only for time actually watched today: a 0-minute
+                                    // day is an empty stub, today included.
+                                    color: d.isToday && d.seconds > 0
+                                        ? StColors.green
+                                        : (p.isDark ? (d.seconds > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (d.seconds > 0 ? p.faint : p.track)),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _letters[d.date.weekday - 1],
+                              style: TextStyle(fontSize: 11, fontWeight: d.isToday ? FontWeight.w700 : FontWeight.w500, color: d.isToday ? p.text : p.muted),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _letters[d.date.weekday - 1],
-                          style: TextStyle(fontSize: 11, fontWeight: d.isToday ? FontWeight.w700 : FontWeight.w500, color: d.isToday ? p.text : p.muted),
-                        ),
-                      ],
-                    ),
+                      ),
+                  ],
+                ),
+              ),
+              // No time yet: say so instead of an empty chart (review #21).
+              if (maxSec == 0)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 10,
+                  child: Text(
+                    'Nothing yet. Watch a video and your minutes show up here.',
+                    key: const ValueKey('watch-empty'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, height: 1.4, color: p.text2),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ],
       ),

@@ -9,6 +9,8 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/connectivity.dart'; // wave 3
 import '../../core/events.dart';
+import '../../core/orientation.dart';
+import '../../core/platform/back_trap.dart';
 import '../../core/providers.dart';
 import '../../data/repository.dart' show NotFoundException;
 import '../../models/community_models.dart' show UnavailableReason;
@@ -57,6 +59,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       startAt: widget.startAt,
     )..setAutoPause(prefs.autoPause);
     s.addListener(_onSession);
+    // Review #6: the app is portrait-only; the player's own fullscreen (native apps)
+    // turns sideways and hides the system bars until it is left.
+    s.controller.setFullScreenListener(_onNativeFullscreen);
     _related = ref.read(repositoryProvider).related(widget.videoId).catchError((_) => <VideoCard>[]);
   }
 
@@ -65,10 +70,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _followKnown = true;
       setState(() => _following = s.detail!.following);
     }
+    // Web fullscreen: the browser's Back leaves fullscreen, not the video (review #7).
+    if (s.pseudoFullscreen != _webFullscreen) {
+      _webFullscreen = s.pseudoFullscreen;
+      if (_webFullscreen) {
+        _backTrap.arm(s.exitFullscreen);
+      } else {
+        _backTrap.release();
+      }
+    }
+  }
+
+  final _backTrap = BackTrap();
+  bool _webFullscreen = false;
+
+  bool _nativeFullscreen = false;
+
+  void _onNativeFullscreen(bool on) {
+    _nativeFullscreen = on;
+    unawaited(on ? AppOrientation.enterVideoFullscreen() : AppOrientation.exitVideoFullscreen());
   }
 
   @override
   void dispose() {
+    if (_nativeFullscreen) unawaited(AppOrientation.exitVideoFullscreen());
+    _backTrap.dispose();
     s.removeListener(_onSession);
     s.dispose();
     // Progress changed: refresh the continue bar and the feeds' progress lines.
@@ -359,21 +385,48 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                             const SizedBox(height: 10),
                             Row(
                               children: [
-                                ChannelAvatar(channel: d.card.channel, size: 32),
-                                const SizedBox(width: 10),
+                                // The channel opens its page (review #18).
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(d.card.channel.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                                      ValueListenableBuilder<double>(
-                                        valueListenable: s.positionListenable,
-                                        builder: (context, pos, _) => Text(
-                                          '${formatDuration(pos)} / ${formatDuration(s.duration > 0 ? s.duration : d.card.durationSec)} · ${cefrOf(d.card.level)} · ${fitLabel(d.card.level, level)} for you',
-                                          style: TextStyle(fontSize: 12, color: context.pal.muted),
+                                  child: Semantics(
+                                    button: true,
+                                    hint: 'Open channel',
+                                    child: Material(
+                                      type: MaterialType.transparency,
+                                      child: InkWell(
+                                        key: const ValueKey('player-channel'),
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () => context.push('/channel/${d.card.channel.id}'),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          child: Row(
+                                            children: [
+                                              ChannelAvatar(channel: d.card.channel, size: 32),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      d.card.channel.title,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                                    ),
+                                                    ValueListenableBuilder<double>(
+                                                      valueListenable: s.positionListenable,
+                                                      builder: (context, pos, _) => Text(
+                                                        '${formatDuration(pos)} / ${formatDuration(s.duration > 0 ? s.duration : d.card.durationSec)} · ${cefrOf(d.card.level)} · ${fitLabel(d.card.level, level)} for you',
+                                                        style: TextStyle(fontSize: 12, color: context.pal.muted),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                                 _FollowButton(following: _following, onTap: _toggleFollow),
@@ -483,12 +536,22 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
       _wasPlaying = s.playing;
       if (s.playing) _scheduleHide();
     }
+    // Entering or leaving web fullscreen shows the controls (then they fade again),
+    // so the new layout never starts as a blank picture (review #7).
+    if (s.pseudoFullscreen != _wasFullscreen) {
+      _wasFullscreen = s.pseudoFullscreen;
+      if (mounted) setState(() => _controls = true);
+      _scheduleHide();
+    }
   }
+
+  late bool _wasFullscreen = s.pseudoFullscreen;
 
   void _scheduleHide() {
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 3), () {
-      if (mounted && s.playing) setState(() => _controls = false);
+      // Screen-reader users keep the controls: hidden ones can't be reached.
+      if (mounted && s.playing && !MediaQuery.accessibleNavigationOf(context)) setState(() => _controls = false);
     });
   }
 
@@ -561,7 +624,16 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
                       duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(ignoring: !showControls, child: fullscreen ? _fullscreenControls(prefs) : _portraitControls()),
+                      child: IgnorePointer(
+                        ignoring: !showControls,
+                        child: fullscreen
+                            ? _fullscreenControls(prefs)
+                            // Portrait web fullscreen: the same full set, sized for the
+                            // video's width (review #7).
+                            : s.pseudoFullscreen
+                            ? _fullscreenControls(prefs, compact: true, width: c.maxWidth)
+                            : _portraitControls(),
+                      ),
                     ),
                     if (_flash != null)
                       Center(
@@ -589,35 +661,39 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
       Positioned(
         right: 8,
         top: 8,
-        child: s.pseudoFullscreen
-            ? _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen)
-            : _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
+        child: _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
       Center(child: _PlayPause(session: s, size: 56)),
     ],
   );
 
-  Widget _fullscreenControls(PlayerPrefs prefs) {
+  /// Fullscreen controls: exit, subtitles, previous / play / next sentence and a
+  /// scrubber. [compact] fits them in the 16:9 box of portrait web fullscreen.
+  Widget _fullscreenControls(PlayerPrefs prefs, {bool compact = false, double width = 0}) {
     final title = s.detail?.card.title ?? '';
+    final narrow = compact && width < 360;
+    final side = compact ? 8.0 : 44.0;
     return DecoratedBox(
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.25)),
+      decoration: BoxDecoration(color: Colors.black.withValues(alpha: compact ? 0.35 : 0.25)),
       child: Stack(
         children: [
           Positioned(
-            left: 44,
-            right: 44,
-            top: 14,
+            left: side,
+            right: side,
+            top: compact ? 8 : 14,
             child: Row(
               children: [
-                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen),
+                _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen, size: compact ? 40 : 44),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
-                  ),
+                  child: compact
+                      ? const SizedBox.shrink()
+                      : Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
                 ),
                 _SubToggle(
                   label: 'EN',
@@ -637,18 +713,18 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: 52),
-                const SizedBox(width: 64),
-                _PlayPause(session: s, size: 64),
-                const SizedBox(width: 64),
-                _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: 52),
+                _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: compact ? 44 : 52),
+                SizedBox(width: compact ? (narrow ? 24 : 36) : 64),
+                _PlayPause(session: s, size: compact ? (narrow ? 50 : 56) : 64),
+                SizedBox(width: compact ? (narrow ? 24 : 36) : 64),
+                _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: compact ? 44 : 52),
               ],
             ),
           ),
           Positioned(
-            left: 56,
-            right: 56,
-            bottom: 12,
+            left: compact ? 12 : 56,
+            right: compact ? 12 : 56,
+            bottom: compact ? 6 : 12,
             child: Row(
               children: [
                 ValueListenableBuilder<double>(

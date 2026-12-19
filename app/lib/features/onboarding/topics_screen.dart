@@ -114,9 +114,9 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
 
   Widget _topicTile(Topic t, StPalette p) {
     final on = _picked.contains(t.id);
-    return Semantics(
-      button: true,
+    return ChoiceSemantics(
       selected: on,
+      multiple: true,
       child: Material(
         color: on ? p.raised : p.surface,
         shape: RoundedRectangleBorder(

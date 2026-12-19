@@ -102,7 +102,7 @@ class LevelScreen extends ConsumerWidget {
                                 child: Divider(height: 1, color: p.border),
                               ),
                               Text(
-                                "You'll start with videos like",
+                                'Videos that suit this level',
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.muted),
                               ),
                               const SizedBox(height: 4),
@@ -134,8 +134,7 @@ class _LevelButton extends StatelessWidget {
     final p = context.pal;
     final on = n == current;
     final below = n < current;
-    return Semantics(
-      button: true,
+    return ChoiceSemantics(
       selected: on,
       label: 'Level $n',
       child: Material(

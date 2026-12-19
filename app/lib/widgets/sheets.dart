@@ -96,3 +96,152 @@ class SheetHandle extends StatelessWidget {
     ),
   );
 }
+
+/// Asks the learner to confirm an action, in the app's sheet style (not the stock
+/// Material dialog). When [action] is given the sheet stays open while it runs:
+/// the confirm button shows progress, and if the action throws, the sheet shows
+/// [errorText] for the error and offers to try again. Returns true only once the
+/// action has succeeded (or, without an action, when the learner confirmed).
+Future<bool> showConfirmSheet({
+  required BuildContext context,
+  required String title,
+  required String body,
+  required String confirmLabel,
+  bool destructive = false,
+  Future<void> Function()? action,
+  String Function(Object error)? errorText,
+  Key? confirmKey,
+}) async {
+  final ok = await showAppSheet<bool>(
+    context: context,
+    builder: (_) => ConfirmSheet(
+      title: title,
+      body: body,
+      confirmLabel: confirmLabel,
+      destructive: destructive,
+      action: action,
+      errorText: errorText,
+      confirmKey: confirmKey,
+    ),
+  );
+  return ok == true;
+}
+
+/// The body of [showConfirmSheet].
+class ConfirmSheet extends StatefulWidget {
+  const ConfirmSheet({
+    super.key,
+    required this.title,
+    required this.body,
+    required this.confirmLabel,
+    this.destructive = false,
+    this.action,
+    this.errorText,
+    this.confirmKey,
+  });
+
+  final String title, body, confirmLabel;
+  final bool destructive;
+  final Future<void> Function()? action;
+  final String Function(Object error)? errorText;
+  final Key? confirmKey;
+
+  @override
+  State<ConfirmSheet> createState() => _ConfirmSheetState();
+}
+
+class _ConfirmSheetState extends State<ConfirmSheet> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _confirm() async {
+    final action = widget.action;
+    if (action == null) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = widget.errorText?.call(e) ?? 'Something went wrong. Check your connection and try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final fill = widget.destructive ? p.danger : p.primaryFill;
+    final ink = widget.destructive ? p.bg : p.primaryInk;
+    return PopScope(
+      canPop: !_busy, // the action is running: the result must not be lost
+      child: SheetSurface(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.25)),
+            ),
+            const SizedBox(height: 10),
+            Text(widget.body, style: TextStyle(fontSize: 14, height: 1.5, color: p.text2)),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Semantics(
+                liveRegion: true,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.error_outline_rounded, size: 18, color: p.danger),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(_error!, style: TextStyle(fontSize: 14, height: 1.4, color: p.danger, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 52,
+              child: FilledButton(
+                key: widget.confirmKey,
+                onPressed: _busy ? null : _confirm,
+                style: FilledButton.styleFrom(
+                  backgroundColor: fill,
+                  foregroundColor: ink,
+                  disabledBackgroundColor: fill.withValues(alpha: 0.7),
+                  disabledForegroundColor: ink,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFamily: 'Inter'),
+                ),
+                child: _busy
+                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: ink))
+                    : Text(_error != null ? 'Try again' : widget.confirmLabel),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: TextButton(
+                onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+                style: TextButton.styleFrom(foregroundColor: p.text2),
+                child: const Text('Cancel', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

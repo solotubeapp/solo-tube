@@ -266,7 +266,7 @@ class FakeAudio extends ChangeNotifier implements SegmentAudio {
   }
 
   @override
-  Widget view() => const SizedBox.shrink();
+  Widget view() => const SizedBox.expand(key: ValueKey('dictation-video'));
 }
 
 bool _fontsLoaded = false;

@@ -14,10 +14,13 @@ import 'seasonal_effects.dart';
 /// and, when allowed, its light effect over the top of the screen. Draws nothing
 /// outside a season. Never takes taps.
 class SeasonalHomeDecoration extends ConsumerWidget {
-  const SeasonalHomeDecoration({super.key, this.effectHeight = 230});
+  const SeasonalHomeDecoration({super.key, this.effectHeight = 230, this.keepClear = const []});
 
   /// How far down the effect reaches (it fades out before that).
   final double effectHeight;
+
+  /// Header widgets the effect's particles stay off (the logo, the tab chips).
+  final List<GlobalKey> keepClear;
 
   /// Where Home's header puts the Notifications bell (padding 16 + half its 48 px
   /// button from the right; 10 px under the safe area, centred in a 48 px row).
@@ -58,7 +61,7 @@ class SeasonalHomeDecoration extends ConsumerWidget {
               left: 0,
               right: 0,
               height: effectHeight + safeTop,
-              child: SeasonalEffectLayer(key: ValueKey('season-fx-${pack.id}'), effect: pack.effect, brightness: b),
+              child: SeasonalEffectLayer(key: ValueKey('season-fx-${pack.id}'), effect: pack.effect, brightness: b, keepClear: keepClear),
             ),
         ],
       ),

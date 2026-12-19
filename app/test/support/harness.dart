@@ -131,6 +131,7 @@ Future<Harness> pumpApp(
       GoRoute(path: '/settings/devices', builder: (_, _) => const DevicesScreen()),
       GoRoute(path: '/devices/limit', builder: (_, _) => const DeviceLimitScreen()),
       GoRoute(path: '/signin', builder: (_, _) => placeholder('signin')),
+      GoRoute(path: '/welcome', builder: (_, _) => placeholder('welcome')),
       GoRoute(path: '/channel/:id', builder: (_, s) => placeholder('channel ${s.pathParameters['id']}')),
       GoRoute(path: '/invite', builder: (_, s) => InviteScreen(code: s.uri.queryParameters['code'])), // wave 3
       StatefulShellRoute.indexedStack(
