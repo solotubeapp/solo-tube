@@ -246,7 +246,7 @@ const server = http.createServer((req, res) => {
       else if (u.pathname === '/check') body = JSON.stringify(await within(check(name, q), 120000, 'check'));
       else if (u.pathname === '/fail') { failures.push(`app test: ${q.msg}`); log(`TEST FAILURE: ${q.msg}`); body = 'ok'; }
       else if (u.pathname === '/log') { log(`test: ${q.msg}`); body = 'ok'; }
-      else if (u.pathname === '/summary') { body = report(); code = failures.length ? 500 : 200; console.log(body); }
+      else if (u.pathname === '/summary') { body = report(); code = failures.some((f) => !/BLOCKED/.test(f)) ? 500 : 200; /* bot check alone = skipped (owner, 2026-12-19) */ console.log(body); }
       else if (u.pathname === '/ping') body = 'pong';
       else { code = 404; body = 'unknown'; }
     } catch (e) {

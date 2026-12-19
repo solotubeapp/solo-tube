@@ -508,8 +508,10 @@ if (failures.length) {
   const real = failures.filter((f) => !f.startsWith('BLOCKED') && !f.includes(': BLOCKED:'));
   console.log(`\nFAILED (${failures.length}):`);
   for (const f of failures) console.log(' -', f);
-  console.log(real.length ? `\nVERDICT: FAILED, ${real.length} failure(s) besides YouTube's bot check` : `\nVERDICT: BLOCKED: everything that could run passed, but YouTube refused playback on this runner, so playback was not verified`);
-  process.exitCode = 1;
+  console.log(real.length ? `\nVERDICT: FAILED, ${real.length} failure(s) besides YouTube's bot check` : `\nVERDICT: SKIPPED PLAYBACK: everything that could run passed; YouTube refused playback on this runner, so playback was not verified here`);
+  // Owner's call (2026-12-19): YouTube's bot check on CI runners is skipped, not a
+  // failure. Playback is then checked by hand on a home connection before release.
+  if (real.length) process.exitCode = 1;
 } else {
   console.log(`\nPASSED: ${summary.length} player checkpoints in Chrome (Pixel 7 profile), no YouTube UI visible over the player; every flow worked.`);
 }
