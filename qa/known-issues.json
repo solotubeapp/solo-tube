@@ -261,6 +261,13 @@
       ],
       "maxPx": 190,
       "why": "iPad split view turned to 960x600: 180 px bars. Pre-existing in the Flutter app's web build (Watch caps the video height, so short or wide windows get side bars), found by the framing matrix on CI (2026-12-19); listed for Quoc to decide, owner: mobile app."
+    },
+    {
+      "app": "web",
+      "device": "iphone-15-land",
+      "step": "rotate",
+      "problem": "the video picture is not on screen",
+      "why": "Playwright WebKit, iPhone 15 turned from landscape to portrait while playing: the player shows the paused cover (black, big Play, 0:05), not the video. Not seen in Chrome. Sent to the web app thread to check on a real iPhone (shot: /mnt/project-files/ci/shots/web-iphone15-land-rotate-webkit.png). Found by the framing matrix (2026-12-19); owner: web app."
     }
   ]
 }
