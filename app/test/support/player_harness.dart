@@ -131,6 +131,7 @@ Future<PlayerHarness> pumpPlayer(
   List<Override> overrides = const [],
   bool ready = true,
   bool cued = true,
+  PlayerRepo? repo,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = view;
@@ -167,7 +168,7 @@ Future<PlayerHarness> pumpPlayer(
     ProviderScope(
       overrides: [
         localStoreProvider.overrideWithValue(local),
-        repositoryProvider.overrideWithValue(PlayerRepo()),
+        repositoryProvider.overrideWithValue(repo ?? PlayerRepo()),
         pronouncerProvider.overrideWithValue(FakePronouncer()),
         webFullscreenProvider.overrideWithValue(web),
         ...overrides,
