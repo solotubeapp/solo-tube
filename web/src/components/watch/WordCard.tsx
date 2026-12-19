@@ -9,46 +9,10 @@ import { stamp } from '@/lib/player/rules';
 import { landingPage } from '@/lib/public';
 import { FREE } from '@/lib/store/learner';
 import { formKind, type DictEntry } from '@/lib/words/dict';
+import type { Explain } from '@/lib/words/explain';
 import { curly } from '@/lib/words/tokenize';
 import { untilMidnight } from './watch-logic';
 import w from './Watch.module.css';
-
-/** One AI explanation of a sentence (deploy/web-preview/data/explain/<id>.vi.json). */
-export interface Explain {
-  meaning: string;
-  points: {
-    term: string;
-    explain: string;
-    example?: { en: string; tr: string };
-  }[];
-  tip: string;
-}
-
-export function toExplains(raw: unknown): Map<number, Explain> {
-  const out = new Map<number, Explain>();
-  const items = raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown }).items) ? (raw as { items: unknown[] }).items : [];
-  for (const it of items) {
-    const r = (it ?? {}) as {
-      i?: unknown;
-      answer?: { meaning?: unknown; points?: unknown; tip?: unknown };
-    };
-    const a = r.answer;
-    if (typeof r.i !== 'number' || !a || typeof a.meaning !== 'string') continue;
-    const points = (Array.isArray(a.points) ? a.points : [])
-      .map((p: { term?: unknown; explain?: unknown; example?: { en?: unknown; tr?: unknown } }) => ({
-        term: String(p?.term ?? ''),
-        explain: String(p?.explain ?? ''),
-        example: typeof p?.example?.en === 'string' ? { en: p.example.en, tr: String(p.example.tr ?? '') } : undefined,
-      }))
-      .filter((p) => p.term && p.explain);
-    out.set(r.i, {
-      meaning: a.meaning,
-      points,
-      tip: typeof a.tip === 'string' ? a.tip : '',
-    });
-  }
-  return out;
-}
 
 export interface WordCardProps {
   variant: 'pop' | 'sheet';
@@ -71,7 +35,7 @@ export interface WordCardProps {
 }
 
 /** Plays one pronunciation at a time; `playing` is the URL being played. */
-function useAudio() {
+export function useAudio() {
   const el = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState('');
   useEffect(() => () => el.current?.pause(), []);
@@ -138,26 +102,21 @@ export function WordCard(p: WordCardProps) {
   const audio = e && (
     <div className="row" style={{ gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
       {e.audio.us && (
-        <button type="button" className={`${w.aud} ${playing === e.audio.us ? w.audOn : ''}`} aria-label={t.word.us} onClick={() => play(e.audio.us)}>
+        <button type="button" className={`aud ${playing === e.audio.us ? 'audOn' : ''}`} aria-label={t.word.us} onClick={() => play(e.audio.us)}>
           <Icon name="speaker" size={15} />
           <b>US</b>
           {e.ipaUs}
         </button>
       )}
       {e.audio.uk && !p.limited && (
-        <button type="button" className={`${w.aud} ${playing === e.audio.uk ? w.audOn : ''}`} aria-label={t.word.uk} onClick={() => play(e.audio.uk)}>
+        <button type="button" className={`aud ${playing === e.audio.uk ? 'audOn' : ''}`} aria-label={t.word.uk} onClick={() => play(e.audio.uk)}>
           <Icon name="speaker" size={15} />
           <b>UK</b>
           {e.ipaUk}
         </button>
       )}
       {e.audio.usSlow && !p.limited && (
-        <button
-          type="button"
-          className={`${w.aud} ${playing === e.audio.usSlow ? w.audOn : ''}`}
-          aria-label={t.word.slowLabel}
-          onClick={() => play(e.audio.usSlow)}
-        >
+        <button type="button" className={`aud ${playing === e.audio.usSlow ? 'audOn' : ''}`} aria-label={t.word.slowLabel} onClick={() => play(e.audio.usSlow)}>
           <Icon name="speaker" size={15} />
           {t.word.slow}
         </button>

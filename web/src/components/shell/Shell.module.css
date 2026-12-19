@@ -358,3 +358,15 @@
   background: var(--s1);
   box-shadow: none;
 }
+@media (max-width: 699px) {
+  .mTopSearch {
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .mTopSearch .sbox {
+    flex: 1;
+    width: auto;
+    background: var(--s1);
+    box-shadow: none;
+  }
+}

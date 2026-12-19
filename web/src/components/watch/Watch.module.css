@@ -987,30 +987,6 @@
   color: var(--t1);
   font-weight: 600;
 }
-.aud {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--s3);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.aud b {
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.3px;
-  color: var(--t2);
-}
-.aud :global(.ic) {
-  color: var(--gt);
-}
-.audOn {
-  box-shadow: inset 0 0 0 2px var(--green);
-}
 .mean {
   font-size: 19px;
   font-weight: 600;

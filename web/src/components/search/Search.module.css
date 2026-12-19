@@ -1,0 +1,263 @@
+.page {
+  padding: 0 24px 48px;
+  max-width: 1200px;
+}
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  position: sticky;
+  top: 56px;
+  background: var(--bg);
+  z-index: 6;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+/* A menu list needs to escape the scrolling row. */
+.chips:has([aria-expanded='true']) {
+  overflow: visible;
+}
+.vsep {
+  width: 1px;
+  height: 32px;
+  margin: 2px 4px;
+  background: var(--line2);
+  flex: none;
+}
+.note {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.empty {
+  padding: 48px 0;
+  color: var(--t2);
+  text-align: center;
+}
+.word {
+  margin-top: 12px;
+  padding: 20px 24px;
+  display: flex;
+  gap: 24px;
+  align-items: center;
+}
+.wordIc {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--gsoft);
+  color: var(--gt);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.wordHead {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wordName {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+.wordVi {
+  gap: 12px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.wordActs {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.ai {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--s2);
+  font-size: 14px;
+  line-height: 20px;
+}
+.ai p {
+  margin-top: 6px;
+}
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+}
+.chAv {
+  flex: none;
+  border-radius: 50%;
+}
+.chName {
+  font-size: 18px;
+  font-weight: 600;
+}
+.res {
+  display: flex;
+  gap: 16px;
+  padding-top: 24px;
+}
+.resThumb {
+  position: relative;
+  display: block;
+  width: 480px;
+  flex: none;
+  border-radius: 14px;
+}
+.tt {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.meta {
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--t2);
+  flex-wrap: wrap;
+}
+.by {
+  gap: 8px;
+  margin-top: 12px;
+  width: fit-content;
+}
+.snip {
+  display: block;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--s1);
+  font-size: 13px;
+  line-height: 19px;
+}
+.snip:hover {
+  background: var(--s2);
+}
+.ts {
+  background: var(--s3);
+  color: var(--t2);
+  flex: none;
+}
+.snipVi {
+  display: block;
+  margin: 2px 0 0 50px;
+}
+.sect {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 32px 0 16px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 40px 16px;
+}
+.try {
+  gap: 8px;
+  margin-top: 24px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.fix {
+  color: var(--gt);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 1299px) {
+  .resThumb {
+    width: 360px;
+  }
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 999px) {
+  .resThumb {
+    width: 280px;
+  }
+  .word {
+    flex-wrap: wrap;
+  }
+  .wordActs {
+    width: 100%;
+  }
+  .wordActs :global(.btn) {
+    flex: 1;
+  }
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 699px) {
+  .page {
+    padding: 0 0 24px;
+  }
+  .chips {
+    padding: 4px 16px 12px;
+    gap: 8px;
+  }
+  .word {
+    margin: 4px 16px 0;
+    padding: 16px;
+    gap: 12px;
+  }
+  .wordIc {
+    display: none;
+  }
+  .wordName {
+    font-size: 20px;
+  }
+  .channel {
+    padding: 16px;
+    gap: 12px;
+  }
+  .chAv > * {
+    width: 48px !important;
+    height: 48px !important;
+    font-size: 18px !important;
+  }
+  .res {
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 16px 0;
+  }
+  .resThumb {
+    width: 100%;
+  }
+  .tt {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .sect {
+    margin: 24px 16px 12px;
+  }
+  .sect h2 {
+    font-size: 17px;
+  }
+  .grid {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 0 16px;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .grid > * {
+    width: 264px;
+    flex: none;
+    scroll-snap-align: start;
+  }
+  .note {
+    margin: 8px 16px 0;
+  }
+}

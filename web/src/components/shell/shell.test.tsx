@@ -112,3 +112,13 @@ describe('AppShell', () => {
     act(() => void 0);
   });
 });
+
+describe('AppShell on the Search page', () => {
+  it('puts Back and the search box in the phone top bar', () => {
+    renderPage(shell({ searchPage: true, query: 'tiny' }));
+    const boxes = screen.getAllByRole('searchbox', { hidden: true });
+    expect(boxes.map((b) => (b as HTMLInputElement).value)).toEqual(['tiny', 'tiny']);
+    fireEvent.click(screen.getByRole('button', { name: 'Back', hidden: true }));
+    expect(router().back).toHaveBeenCalled();
+  });
+});

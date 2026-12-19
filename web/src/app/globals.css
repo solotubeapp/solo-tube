@@ -336,3 +336,73 @@ kbd {
     padding: 20px;
   }
 }
+
+/* ---------- chip menus (Search filters) ---------- */
+.menuWrap {
+  position: relative;
+  flex: none;
+}
+.menuList {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--s1);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px var(--line);
+}
+.menuList button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.menuList button:hover,
+.menuList button:focus-visible {
+  background: var(--s2);
+}
+.menuList button[aria-checked='true'] {
+  font-weight: 600;
+}
+mark.hl {
+  background: transparent;
+  color: var(--t1);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--green);
+}
+
+/* ---------- pronunciation buttons (word card, Search, Words) ---------- */
+.aud {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--s3);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.aud b {
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: var(--t2);
+}
+.aud .ic {
+  color: var(--gt);
+}
+.aud.audOn {
+  box-shadow: inset 0 0 0 2px var(--green);
+}

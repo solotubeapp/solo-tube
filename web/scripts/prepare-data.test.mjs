@@ -91,7 +91,10 @@ describe('prepare', () => {
     await mkdir(path.join(src, 'audio/v1/r'), { recursive: true });
     await writeFile(path.join(src, 'catalog.json'), JSON.stringify({ videos: [{ id: 'aaaaaaaaaaa' }, { id: 'bbbbbbbbbbb' }, { id: 'bad' }] }));
     await writeFile(path.join(src, 'dict.vi.json'), JSON.stringify(dict));
-    await writeFile(path.join(src, 'subs/aaaaaaaaaaa.vi.json'), JSON.stringify({ cues: [{ en: 'resources have' }] }));
+    await writeFile(
+      path.join(src, 'subs/aaaaaaaaaaa.vi.json'),
+      JSON.stringify({ cues: [{ i: 1, s: 0.5, en: 'resources have', tr: 'tài nguyên' }, { i: 2, s: 2, en: 'no tr' }, { i: 3 }] }),
+    );
     await writeFile(path.join(src, 'subs/bbbbbbbbbbb.vi.json'), JSON.stringify({}));
     await writeFile(path.join(src, 'explain/aaaaaaaaaaa.vi.json'), '{"items":[]}');
     await writeFile(path.join(src, 'audio/v1/r/us.mp3'), 'mp3');
@@ -103,6 +106,19 @@ describe('prepare', () => {
     expect(JSON.parse(await readFile(path.join(out, 'dict/aaaaaaaaaaa.json'), 'utf8')).forms).toEqual({ resources: 'resource' });
     expect(JSON.parse(await readFile(path.join(out, 'dict/bbbbbbbbbbb.json'), 'utf8'))).toEqual({ entries: {}, forms: {}, vocab: [] });
     expect(await readFile(path.join(out, 'explain/aaaaaaaaaaa.json'), 'utf8')).toBe('{"items":[]}');
+    expect(JSON.parse(await readFile(path.join(out, 'search.json'), 'utf8'))).toEqual({
+      videos: [
+        {
+          id: 'aaaaaaaaaaa',
+          cues: [
+            [1, 0.5, 'resources have', 'tài nguyên'],
+            [2, 2, 'no tr', ''],
+          ],
+        },
+        { id: 'bbbbbbbbbbb', cues: [] },
+      ],
+      forms: { resources: 'resource' },
+    });
     expect((await stat(path.join(out, 'audio/v1/r/us.mp3'))).size).toBe(3);
     expect(log).toHaveBeenCalledWith('missing audio data/audio/v1/h/us.mp3');
     expect(log).toHaveBeenLastCalledWith('prepared 2 videos, 2 dictionaries, 2 audio files');

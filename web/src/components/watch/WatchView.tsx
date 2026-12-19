@@ -40,7 +40,9 @@ import { ShortcutsDialog } from './ShortcutsDialog';
 import { Transcript as TranscriptPanel } from './Transcript';
 import { usePlayer } from './use-player';
 import { alsoAt, keyAction, levelBars, newWordsFor, nextVideo, placeWordCard, shortGloss, upNext, type Placement, type UpNextFilter } from './watch-logic';
-import { toExplains, WordCard, type Explain, type WordCardProps } from './WordCard';
+import { fetchJson } from '@/lib/data/client';
+import { toExplains, type Explain } from '@/lib/words/explain';
+import { WordCard, type WordCardProps } from './WordCard';
 import w from './Watch.module.css';
 
 const Transcript = memo(TranscriptPanel);
@@ -63,16 +65,13 @@ const update = (fn: (s: LearnerState) => LearnerState) => learnerStore().update(
 const patchSettings = (patch: Partial<Settings>) => update((s) => setSettings(s, patch));
 
 /** Resume point: where the learner left off, two seconds back; from the start if finished. */
+/** Where playback starts: a `?t=` link (Search, shared lines), else where the learner left off. */
 function resumeAt(id: string): number {
+  const t = Number(new URLSearchParams(window.location.search).get('t'));
+  if (t > 0) return t;
   const p = learnerStore().get().progress[id];
   if (!p || isFinished(p) || p.t < 5) return 0;
   return Math.max(0, p.t - 2);
-}
-
-async function fetchJson(url: string): Promise<unknown> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${r.status}`);
-  return r.json();
 }
 
 /** AI explanations of the video's sentences, loaded the first time one is asked for. */

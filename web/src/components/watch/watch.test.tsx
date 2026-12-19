@@ -9,7 +9,7 @@ import { CUES, LIB, RAW_DICT, V1, V2, video } from '@/test/fixtures';
 import { mockMedia, renderPage, router } from '@/test/render';
 import { toggleFullscreen } from './Player';
 import { untilMidnight } from './watch-logic';
-import { toExplains } from './WordCard';
+import { toExplains } from '@/lib/words/explain';
 import { WatchView } from './WatchView';
 
 const EXPLAIN = {
@@ -479,6 +479,13 @@ describe('Watch page (desktop)', () => {
     await tick(10_500);
     expect(learnerStore().get().progress[V1.id]!.t).toBeGreaterThan(125);
     expect(Object.values(learnerStore().get().minutes)[0]).toBeGreaterThan(0);
+  });
+
+  it('starts at the time in a ?t= link', async () => {
+    window.history.replaceState(null, '', '/watch/x?t=42');
+    await mount();
+    expect(yt().vars.start).toBe(42);
+    window.history.replaceState(null, '', '/');
   });
 
   it('starts from the beginning of a finished or barely started video', async () => {

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { messages, type Locale } from '@/i18n';
+import { messages, type Locale } from '@/i18n/messages';
 import { config } from '@/lib/catalog/config';
 import { jsonLd, videoJsonLd, videoPageDescription } from '@/lib/catalog/seo';
 import { youtubeThumb } from '@/lib/catalog/thumbs';

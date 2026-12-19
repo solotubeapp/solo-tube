@@ -1,8 +1,10 @@
 // Builds the per-video data the web app loads in the browser, from the preview export
 // (deploy/web-preview/data, or STATIC_DATA_DIR): public/data/dict/<id>.json holds only
 // the dictionary entries and forms a video's subtitles use (the full dictionary is ~1 MB),
-// public/data/explain/<id>.json the AI explanations, and public/data/audio/... the
-// pronunciation files those entries point to. Run by `npm run build` (prebuild).
+// public/data/explain/<id>.json the AI explanations, public/data/audio/... the
+// pronunciation files those entries point to, and public/data/search.json the subtitle
+// lines Search looks through (the API build searches on the server instead).
+// Run by `npm run build` (prebuild).
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,6 +108,22 @@ export function audioOf(entries) {
   return out;
 }
 
+/**
+ * Search's static index: every subtitle line as [i, start, en, vi], and the word forms
+ * the subtitles use ("resources" -> "resource"), so a search finds every form.
+ */
+export function searchIndex(perVideo) {
+  const forms = {};
+  for (const { sub } of perVideo) Object.assign(forms, sub.forms);
+  return {
+    videos: perVideo.map(({ id, cues }) => ({
+      id,
+      cues: cues.filter((c) => typeof c.en === 'string').map((c) => [c.i, c.s, c.en, typeof c.tr === 'string' ? c.tr : '']),
+    })),
+    forms,
+  };
+}
+
 export async function prepare({ src, out, tiersFile, log = () => {} }) {
   const read = async (p) => JSON.parse(await readFile(path.join(src, p), 'utf8'));
   const catalog = await read('catalog.json');
@@ -125,7 +143,7 @@ export async function prepare({ src, out, tiersFile, log = () => {} }) {
       // No subtitles: the Watch page shows "no subtitles yet".
     }
     const sub = dictSubset(dict, wordsOf(cues));
-    perVideo.push({ id: v.id, sub, hits: lemmaHits(cues, sub) });
+    perVideo.push({ id: v.id, sub, cues, hits: lemmaHits(cues, sub) });
   }
   const df = new Map();
   for (const { hits } of perVideo) for (const lemma of hits.keys()) df.set(lemma, (df.get(lemma) ?? 0) + 1);
@@ -139,6 +157,7 @@ export async function prepare({ src, out, tiersFile, log = () => {} }) {
       // Not generated for this video yet: AI explain says so.
     }
   }
+  await writeFile(path.join(out, 'search.json'), JSON.stringify(searchIndex(perVideo)));
   const videos = perVideo.length;
   for (const a of audio) {
     const to = path.join(out, a.slice('data/'.length));

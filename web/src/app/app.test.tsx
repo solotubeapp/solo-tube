@@ -9,6 +9,8 @@ import ViLayout, { metadata as viMeta } from './(vi)/vi/layout';
 import HomeVi, { metadata as homeViMeta } from './(vi)/vi/page';
 import WatchVi, { generateMetadata as generateMetadataVi } from './(vi)/vi/watch/[id]/page';
 import GlobalNotFound, { metadata as notFoundMeta } from './global-not-found';
+import Search, { metadata as searchMeta } from './(en)/search/page';
+import SearchVi, { metadata as searchViMeta } from './(vi)/vi/search/page';
 
 /** Pages return async server components; resolve them the way React would. */
 async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
@@ -49,6 +51,20 @@ describe('app routes', () => {
     render(await resolve(WatchVi(params(ID))));
     await expect(resolve(Watch(params('AAAAAAAAAAA')))).rejects.toThrow();
     uninstall();
+  });
+
+  it('renders the Search page, never indexed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    const { unmount } = render(<>{await resolve(Search())}</>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Search Solo Tube' })).toBeInTheDocument();
+    unmount();
+    render(<>{await resolve(SearchVi())}</>);
+    expect(searchMeta).toEqual({ title: 'Search', robots: { index: false, follow: true } });
+    expect(searchViMeta.title).toBe('Tìm kiếm');
+    vi.unstubAllGlobals();
   });
 
   it('layouts set the document language and Open Graph locale', () => {

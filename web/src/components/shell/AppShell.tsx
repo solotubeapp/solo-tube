@@ -151,16 +151,20 @@ export function AppShell({
   channels,
   mode = 'browse',
   query = '',
+  searchPage = false,
   children,
 }: {
   active: NavKey;
   channels: readonly ChannelSummary[];
   mode?: 'browse' | 'watch';
   query?: string;
+  /** Phones: the top bar is Back + the search box (Search page). */
+  searchPage?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
   const href = useHref();
+  const router = useRouter();
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [signIn, setSignIn] = useState(false);
@@ -195,7 +199,7 @@ export function AppShell({
             </Link>
           </div>
           <div className={s.search}>
-            <SearchBox initial={query} />
+            <SearchBox key={query} initial={query} />
           </div>
           <div className={s.right}>
             <StreakChip />
@@ -205,16 +209,25 @@ export function AppShell({
             {signInButton('btn ghost')}
           </div>
         </header>
-        <header className={s.mTop}>
-          <Link href={href('/')} aria-label="Solo Tube" className="grow">
-            <Wordmark size={26} fontSize={17} />
-          </Link>
-          <StreakChip />
-          <button type="button" className="ibtn" aria-label={t.shell.search} onClick={() => setMSearch(true)}>
-            <Icon name="search" size={22} />
-          </button>
-          {signInButton('btn ghost sm')}
-        </header>
+        {searchPage ? (
+          <header className={`${s.mTop} ${s.mTopSearch}`}>
+            <button type="button" className="ibtn" aria-label={t.shell.back} onClick={() => router.back()}>
+              <Icon name="chevLeft" size={24} />
+            </button>
+            <SearchBox key={query} initial={query} />
+          </header>
+        ) : (
+          <header className={s.mTop}>
+            <Link href={href('/')} aria-label="Solo Tube" className="grow">
+              <Wordmark size={26} fontSize={17} />
+            </Link>
+            <StreakChip />
+            <button type="button" className="ibtn" aria-label={t.shell.search} onClick={() => setMSearch(true)}>
+              <Icon name="search" size={22} />
+            </button>
+            {signInButton('btn ghost sm')}
+          </header>
+        )}
         <div className={s.shell}>
           <aside className={`${s.side} ${s.shellSide}`} aria-label={t.shell.main}>
             <SideNav active={active} channels={channels} />
