@@ -119,6 +119,17 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           ls build/screens/*.png >/dev/null 2>&1 || exit 0
-          gh release create "ui-screens-${{ github.run_id }}${{ matrix.tag_suffix }}" build/screens/*.png drive.log \
-            --prerelease --target "${{ github.sha }}" --title "iOS screens ${{ github.run_id }} (${{ matrix.lane }})" \
-            --notes "Screenshots from the iOS Simulator (${{ matrix.lane }}) for UI review."
+          tag="ui-screens-${{ github.run_id }}${{ matrix.tag_suffix }}"
+          title="iOS screens ${{ github.run_id }} (${{ matrix.lane }})"
+          notes="Screenshots from the iOS Simulator (${{ matrix.lane }}) for UI review."
+          # A release now and then comes back 403 from the API; try once more
+          # without pinning the commit, and if that fails too, print small
+          # JPEGs into the log (E2E_SHOT lines), which can always be read.
+          if gh release create "$tag" build/screens/*.png drive.log --prerelease --target "${{ github.sha }}" --title "$title" --notes "$notes" \
+            || { sleep 20; gh release create "$tag" build/screens/*.png drive.log --prerelease --title "$title" --notes "$notes"; }; then
+            exit 0
+          fi
+          for f in build/screens/*.png; do
+            sips -Z 640 -s format jpeg -s formatOptions 60 "$f" --out /tmp/shot.jpg >/dev/null
+            echo "E2E_SHOT $(basename "$f" .png) $(base64 < /tmp/shot.jpg | tr -d '\n')"
+          done

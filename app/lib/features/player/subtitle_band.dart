@@ -76,33 +76,60 @@ class _BilingualLineState extends State<BilingualLine> {
   String? get highlight => widget.highlight;
   void Function(String word, String line)? get onWord => widget.onWord;
 
+  // The tappable words are built once per line and kept across rebuilds: the
+  // player rebuilds this widget on every position tick, and a recognizer
+  // disposed between a finger's down and up would drop the tap.
+  Object? _spanKey;
+  InlineSpan? _enSpan;
+
+  InlineSpan _enLine() {
+    final key = (en, highlight, scale, onWord != null);
+    if (_enSpan != null && key == _spanKey) return _enSpan!;
+    _clear();
+    _spanKey = key;
+    return _enSpan = TextSpan(
+      children: [
+        for (final t in tokenize(en)) ...[
+          if (t.start > 0) const TextSpan(text: ' '),
+          if (t.word.isEmpty || onWord == null)
+            TextSpan(text: t.text)
+          else
+            _wordSpan(t, highlight != null && t.word.toLowerCase() == highlight!.toLowerCase()),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    _clear();
-    final enStyle = TextStyle(fontSize: 16 * scale, fontWeight: FontWeight.w700, height: 1.35, color: Colors.white, fontFamily: 'Inter');
-    final trStyle = TextStyle(fontSize: 14 * scale, fontWeight: FontWeight.w400, height: 1.35, color: StColors.gold, fontFamily: 'Inter');
+    final enStyle = TextStyle(
+      fontSize: 16 * scale,
+      fontWeight: FontWeight.w700,
+      height: 1.35,
+      color: Colors.white,
+      fontFamily: 'Inter',
+    );
+    final trStyle = TextStyle(
+      fontSize: 14 * scale,
+      fontWeight: FontWeight.w400,
+      height: 1.35,
+      color: StColors.gold,
+      fontFamily: 'Inter',
+    );
     final align = center ? TextAlign.center : TextAlign.start;
     final children = <Widget>[
-      if (showEn && en.isNotEmpty)
-        Text.rich(
-          TextSpan(
-            children: [
-              for (final t in tokenize(en)) ...[
-                if (t.start > 0) const TextSpan(text: ' '),
-                if (t.word.isEmpty || onWord == null)
-                  TextSpan(text: t.text)
-                else
-                  _wordSpan(t, highlight != null && t.word.toLowerCase() == highlight!.toLowerCase()),
-              ],
-            ],
-          ),
-          textAlign: align,
-          style: enStyle,
-        ),
-      if (showTr && tr.isNotEmpty) ...[if (showEn && en.isNotEmpty) SizedBox(height: 3 * scale), Text(tr, textAlign: align, style: trStyle)],
+      if (showEn && en.isNotEmpty) Text.rich(_enLine(), textAlign: align, style: enStyle),
+      if (showTr && tr.isNotEmpty) ...[
+        if (showEn && en.isNotEmpty) SizedBox(height: 3 * scale),
+        Text(tr, textAlign: align, style: trStyle),
+      ],
     ];
     if (children.isEmpty) return const SizedBox.shrink();
-    final col = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: children);
+    final col = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: children,
+    );
     if (!overlay) return col;
     return DecoratedBox(
       decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(6)),
@@ -111,6 +138,8 @@ class _BilingualLineState extends State<BilingualLine> {
   }
 
   InlineSpan _wordSpan(WordToken t, bool hl) {
+    final word = t.word;
+    final line = en;
     final i = t.text.indexOf(t.word);
     final before = i > 0 ? t.text.substring(0, i) : '';
     final after = t.text.substring(i + t.word.length);
@@ -126,13 +155,20 @@ class _BilingualLineState extends State<BilingualLine> {
                   decoration: BoxDecoration(color: StColors.text, borderRadius: BorderRadius.circular(3)),
                   child: Text(
                     t.word,
-                    style: TextStyle(fontSize: 16 * scale, fontWeight: FontWeight.w700, color: StColors.bg, height: 1.35),
+                    style: TextStyle(
+                      fontSize: 16 * scale,
+                      fontWeight: FontWeight.w700,
+                      color: StColors.bg,
+                      height: 1.35,
+                    ),
                   ),
                 ),
               )
             : TextSpan(
                 text: t.word,
-                recognizer: (TapGestureRecognizer()..onTap = () => onWord!(t.word, en)).also(_recognizers.add),
+                recognizer: (TapGestureRecognizer()..onTap = () => widget.onWord?.call(word, line)).also(
+                  _recognizers.add,
+                ),
                 mouseCursor: SystemMouseCursors.click,
               ),
         if (after.isNotEmpty) TextSpan(text: after),

@@ -159,19 +159,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       useSafeArea: true,
       builder: (ctx) => _SheetFrame(
         title: 'Playback speed',
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final r in rates)
-              ListTile(
-                title: Text(
-                  r == 1.0 ? 'Normal (1x)' : '${_fmtRate(r)}x',
-                  style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
+        // Own Material so the rows' ink shows over the sheet's decoration.
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final r in rates)
+                ListTile(
+                  title: Text(
+                    r == 1.0 ? 'Normal (1x)' : '${_fmtRate(r)}x',
+                    style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
+                  ),
+                  trailing: s.rate == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
+                  onTap: () => Navigator.pop(ctx, r),
                 ),
-                trailing: s.rate == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
-                onTap: () => Navigator.pop(ctx, r),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -340,7 +344,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 scale: prefs.subSize,
               ),
       ),
-      _AdDisabled(ad: s.adShowing, child: _ProgressBar(session: s)),
+      _AdDisabled(
+        ad: s.adShowing,
+        child: _ProgressBar(session: s),
+      ),
       Expanded(
         child: ColoredBox(
           color: context.pal.bg,
@@ -612,7 +619,9 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             ? _RoundIcon(icon: Icons.fullscreen_exit_rounded, label: 'Exit fullscreen', onTap: s.exitFullscreen)
             : _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
-      Center(child: _PlayPause(session: s, size: s.playing ? 56 : _pausedPlaySize)),
+      Center(
+        child: _PlayPause(session: s, size: s.playing ? 56 : _pausedPlaySize),
+      ),
     ],
   );
 
@@ -717,13 +726,7 @@ class _PlayPause extends StatelessWidget {
 }
 
 class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.size = 44,
-    this.opacity = 0.5,
-  });
+  const _RoundIcon({required this.icon, required this.label, required this.onTap, this.size = 44, this.opacity = 0.5});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
