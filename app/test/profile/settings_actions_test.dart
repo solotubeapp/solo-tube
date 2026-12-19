@@ -70,7 +70,8 @@ void main() {
     await t.tap(find.text('English level'));
     await t.pumpAndSettle();
     final choice = find.byWidgetPredicate((w) => w is ChoiceSemantics && (w.label ?? '').startsWith('8 · '));
-    t.binding.pipelineOwner.semanticsOwner!.performAction(t.getSemantics(choice).id, SemanticsAction.tap);
+    final node = t.getSemantics(choice);
+    node.owner!.performAction(node.id, SemanticsAction.tap);
     await t.pumpAndSettle();
     expect(h.container.read(profileProvider).level, 8.0);
     expect(find.text('Your level'), findsNothing);
