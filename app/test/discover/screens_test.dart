@@ -30,9 +30,15 @@ const cityId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
 class ScreensRepo extends FakeRepo {
   var followed = <ChannelSummary>[];
   final muted = <String, bool>{};
+  bool followedFails = false;
+  int followedCalls = 0;
 
   @override
-  Future<List<ChannelSummary>> followedChannels() async => followed;
+  Future<List<ChannelSummary>> followedChannels() async {
+    followedCalls++;
+    if (followedFails) throw Exception('offline');
+    return followed;
+  }
 
   @override
   Future<ChannelSummary> channel(String id) async =>
@@ -620,9 +626,42 @@ void main() {
     });
   }
 
-  testWidgets('channels you follow: empty', (t) async {
+  testWidgets('channels you follow: empty; Find channels opens search', (t) async {
     await pump(t, '/following', ScreensRepo());
     expect(find.text('No channels yet'), findsOneWidget);
+    await t.tap(find.text('Find channels'));
+    await t.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+  });
+
+  testWidgets('channels you follow: a failed load offers Try again', (t) async {
+    final repo = ScreensRepo()..followedFails = true;
+    await pump(t, '/following', repo);
+    expect(find.text("Can't load your channels"), findsOneWidget);
+    repo
+      ..followedFails = false
+      ..followed = [const ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', following: true)];
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text('City Diaries'), findsOneWidget);
+  });
+
+  testWidgets('channels you follow: a pull reloads the list; a row opens the channel; Back goes back', (t) async {
+    final repo = ScreensRepo()..followed = [const ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', following: true)];
+    await pump(t, '/following', repo);
+    final calls = repo.followedCalls;
+    await t.fling(find.byType(ListView), const Offset(0, 400), 1500);
+    await t.pumpAndSettle();
+    expect(repo.followedCalls, calls + 1);
+    await t.tap(find.text('City Diaries'));
+    await t.pumpAndSettle();
+    expect(find.byType(ChannelScreen), findsOneWidget);
+    await t.tap(find.byTooltip('Back').first);
+    await t.pumpAndSettle();
+    expect(find.byType(FollowingScreen), findsOneWidget);
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
   });
 
   testWidgets('channel page: videos latest or easiest first', (t) async {
