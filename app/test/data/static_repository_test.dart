@@ -8,6 +8,7 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/models/clip.dart';
+import 'package:solo_tube/models/community_models.dart';
 import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/explain_dictation.dart';
 import 'package:solo_tube/models/fsrs.dart';
@@ -57,6 +58,9 @@ class _Snapshot implements HttpClientAdapter {
   bool explainOffline = false;
   final paths = <String>[];
 
+  /// More files by name (theme.json, channel_vote.json...).
+  final files = <String, Object?>{};
+
   @override
   Future<ResponseBody> fetch(RequestOptions o, Stream<Uint8List>? body, Future<void>? cancel) async {
     final path = o.uri.path;
@@ -82,6 +86,9 @@ class _Snapshot implements HttpClientAdapter {
           {'i': 0, 's': 0, 'e': 2, 'en': 'Hi', 'tr': 'Chào'},
         ],
       };
+    }
+    for (final f in files.entries) {
+      if (path.endsWith('/${f.key}')) data = f.value;
     }
     if (data == null) return ResponseBody.fromString('not found', 404);
     return ResponseBody.fromString(jsonEncode(data), 200);
@@ -396,6 +403,56 @@ void main() {
       expect(s.wordsSaved, 2);
       expect(s.wordsLearned, 1);
       expect(s.accuracyKnown, isFalse);
+    });
+  });
+
+  group('community (static preview)', () {
+    test('the themed playlist lists the pack videos found in the snapshot, in order', () async {
+      final (repo, _, snap) = await _repo();
+      snap.files['theme.json'] = {
+        'packs': [
+          {'id': 'other', 'playlist': {'video_ids': ['a']}},
+          {
+            'id': 'tet',
+            'playlist': {
+              'video_ids': ['c', 'gone', 'a'],
+            },
+          },
+        ],
+      };
+      final list = await repo.seasonalPlaylist('tet');
+      expect(list.map((v) => v.id), ['c', 'a']); // 'gone' is not in this snapshot
+      expect(await repo.seasonalPlaylist('missing'), isEmpty);
+    });
+
+    test('a theme.json that is not an object gives an empty playlist', () async {
+      final (repo, _, snap) = await _repo();
+      snap.files['theme.json'] = ['tet'];
+      expect(await repo.seasonalPlaylist('tet'), isEmpty);
+    });
+
+    test('the channel vote is a read-only sample in the current Vietnam week', () async {
+      final (repo, _, snap) = await _repo();
+      snap.files['channel_vote.json'] = {'can_vote': true, 'votes_left': 2, 'week_start': '2000-01-01T00:00:00Z'};
+      final board = await repo.channelVote();
+      expect(board.canVote, isFalse, reason: 'read-only in the preview');
+      expect(board.readOnly, isTrue);
+      expect(board.votesLeft, 2);
+      final vn = board.weekStart.toUtc().add(const Duration(hours: 7));
+      expect(vn.weekday, DateTime.monday);
+      expect((vn.hour, vn.minute), (0, 0));
+      expect(board.endsAt.difference(board.weekStart), const Duration(days: 7));
+      final nowVn = DateTime.now().toUtc().add(const Duration(hours: 7));
+      expect(nowVn.difference(vn).inDays, inInclusiveRange(0, 6));
+    });
+
+    test('suggesting and voting explain that they work in the app; reports are dropped', () async {
+      final (repo, _, snap) = await _repo();
+      await expectLater(repo.suggestChannel('@x'), throwsA(isA<ChannelVoteException>().having((e) => e.code, 'code', 'static')));
+      await expectLater(repo.voteChannel(1, true), throwsA(isA<ChannelVoteException>()));
+      final before = snap.paths.length;
+      await repo.reportUnavailable('a', UnavailableReason.removed);
+      expect(snap.paths.length, before, reason: 'no request');
     });
   });
 }
