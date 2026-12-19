@@ -25,7 +25,9 @@ func (s *scripted) Generate(_ context.Context, r llm.Request) (llm.Response, err
 	return s.handle(s.call.Add(1), r)
 }
 
-func (s *scripted) Embed(context.Context, string, []string, int) ([][]float32, error) { return nil, nil }
+func (s *scripted) Embed(context.Context, string, []string, int) ([][]float32, error) {
+	return nil, nil
+}
 
 // translation answers a translate request, letting keep decide per line (nil: drop it).
 func translation(r llm.Request, keep func(id int, en string) *item) llm.Response {
