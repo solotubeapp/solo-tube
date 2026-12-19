@@ -6,7 +6,7 @@
 // It reports facts and fails only on what is never acceptable: a picture cropped by the clip
 // rectangle, or YouTube UI (other than its centre control, covered by our own button) in it.
 // YouTube refuses to play on CI runners (bot check, "can't play here"), so by default the
-// player is a stand-in (fake-youtube.mjs's API) whose embed page is laid out like YouTube's:
+// player is a stand-in (fake-youtube.mjs's API, catalog durations so it isn't taken for an ad) whose embed page is laid out like YouTube's:
 // a 16:9 picture with a red edge, fitted (contain) in the frame, a top bar (title, 52 px),
 // a paid-promotion label (64-122 px) and a bottom bar (50 px). Each browser then shows
 // whether the crop keeps the whole picture and hides those bars. E2E_REAL_YOUTUBE=1 uses
@@ -14,7 +14,7 @@
 //
 // Usage: node desktop-frame.mjs <baseUrl> <shotsDir> <engine: firefox|webkit|chromium>
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { API } from './fake-youtube.mjs';
+import { catalogDurations, fakeApi } from './fake-youtube.mjs';
 
 const REAL = process.env.E2E_REAL_YOUTUBE === '1';
 // YouTube's embed page, as far as layout goes: the picture fitted in the frame (contain),
@@ -29,6 +29,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px sans-se
 </style></head><body><div id="pic" data-w="1920" data-h="1080">PICTURE</div>
 <div class="ytp-chrome-top">Video title</div><div class="ytwPlayerTopControlsLeftContentPaidContentOverlay">Includes paid promotion</div>
 <div class="ytp-chrome-bottom">More videos · YouTube</div></body></html>`;
+const API = fakeApi({ durations: catalogDurations() });
 async function installFake(context) {
   await context.route(/^https:\/\/www\.youtube\.com\/iframe_api/, (r) => r.fulfill({ contentType: 'text/javascript', body: API }));
   await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//, (r) => r.fulfill({ contentType: 'text/html', body: EMBED }));
