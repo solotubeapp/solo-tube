@@ -29,7 +29,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import WebSocket from 'ws';
 import { PNG } from 'pngjs';
-import { SHOWN_UI, diffInBox, isLeak, printShot, log, sleep, within, R3, mkOut } from './common.mjs';
+import { SHOWN_UI, leakCheck, printShot, log, sleep, within, R3, mkOut } from './common.mjs';
 
 const execFileP = promisify(execFile);
 const PORT = Number(process.env.PORT || 8765);
@@ -39,6 +39,7 @@ const FWD_PORT = 9333;
 
 const failures = [];
 const summary = [];
+const botWall = new Set(); // checkpoints where YouTube showed its bot check
 let printed = 0;
 
 async function adb(args, { timeout = 30000, binary = false } = {}) {
@@ -101,11 +102,14 @@ async function evalIn(cdp, expression, contextId) {
 
 // The visible WebView that hosts a YouTube player: its CDP session, its screen
 // rectangle (from the target description) and the YouTube frame's execution context.
-async function attachPlayer() {
+async function attachPlayer(q = {}) {
   await forward();
   const list = await targets();
   const pages = list.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
-  let best = null;
+  // Several WebViews can hold a player (a page left under the current one, a player
+  // being disposed). Pick the one on screen that plays the video the test asked for,
+  // then the one whose screen rectangle matches the player's.
+  const cands = [];
   for (const t of pages) {
     let desc = {};
     try { desc = JSON.parse(t.description || '{}'); } catch (_) {}
@@ -113,12 +117,22 @@ async function attachPlayer() {
     const cdp = new Cdp(t.webSocketDebuggerUrl);
     try {
       await cdp.open();
-      const has = await evalIn(cdp, `typeof player !== 'undefined' && !!player && typeof player.getPlayerState === 'function'`);
-      if (!has) { cdp.close(); continue; }
-      if (best) best.cdp.close();
-      best = { cdp, desc, target: t };
+      const url = await evalIn(cdp, `(() => { try { return typeof player !== 'undefined' && player && typeof player.getPlayerState === 'function' ? String(player.getVideoUrl ? player.getVideoUrl() : 'player') : null; } catch (e) { return 'player'; } })()`);
+      if (url == null) { cdp.close(); continue; }
+      cands.push({ cdp, desc, target: t, url });
     } catch (e) { cdp.close(); log(`target ${t.id}: ${e.message}`); }
   }
+  const score = (c) => {
+    let sc = 0;
+    if (q.id && c.url.includes(q.id)) sc += 1000;
+    if (q.l != null && typeof c.desc.screenY === 'number') sc -= Math.abs(c.desc.screenY - Number(q.t) * Number(q.dpr)) / 10;
+    return sc;
+  };
+  cands.sort((a, b) => score(b) - score(a));
+  const best = cands[0] || null;
+  for (const c of cands.slice(1)) c.cdp.close();
+  if (best && cands.length > 1) log(`${cands.length} WebViews with a player; using ${best.url} at ${best.desc.screenX},${best.desc.screenY}`);
+  if (best && q.id && !best.url.includes(q.id)) log(`WARNING: no WebView plays ${q.id} (using ${best.url})`);
   if (!best) return null;
   const { cdp } = best;
   const { frameTree } = await cdp.send('Page.getFrameTree');
@@ -136,7 +150,7 @@ async function attachPlayer() {
 async function check(name, q, { quiet = false } = {}) {
   const t0 = Date.now();
   let p = null;
-  try { p = await attachPlayer(); } catch (e) { log(`${name}: devtools: ${e.message}`); }
+  try { p = await attachPlayer(q); } catch (e) { log(`${name}: devtools: ${e.message}`); }
   if (!p) {
     const png = await screencap();
     fs.writeFileSync(`${OUT}/${name}.png`, png);
@@ -159,31 +173,30 @@ async function check(name, q, { quiet = false } = {}) {
     // Where the WebView is on the screen, in screen pixels.
     const d = p.desc;
     let wv;
-    if (typeof d.screenX === 'number' && d.width > 0) wv = { x: d.screenX, y: d.screenY, w: d.width, h: d.height, src: 'devtools' };
-    else if (q.l != null) { const s = Number(q.dpr); wv = { x: q.l * s, y: q.t * s, w: q.w * s, h: q.h * s, src: 'flutter' }; }
+    // The test's own rectangle of the player widget (the platform view) is exact;
+    // the WebView's devtools description has been seen at 0,0 for a WebView that sat
+    // lower on the screen.
+    if (q.l != null) {
+      const s = Number(q.dpr); wv = { x: q.l * s, y: q.t * s, w: q.w * s, h: q.h * s, src: 'flutter' };
+      if (typeof d.screenY === 'number' && Math.abs(d.screenY - wv.y) > 4) log(`${name}: devtools puts the WebView at ${d.screenX},${d.screenY}, Flutter at ${Math.round(wv.x)},${Math.round(wv.y)}; using Flutter's`);
+    } else if (typeof d.screenX === 'number' && d.width > 0) wv = { x: d.screenX, y: d.screenY, w: d.width, h: d.height, src: 'devtools' };
     else wv = { x: 0, y: 0, w: info.iw * info.dpr, h: info.ih * info.dpr, src: 'assumed' };
     const s = wv.w / info.iw; // screen px per WebView CSS px
-    const aPng = await screencap();
-    fs.writeFileSync(`${OUT}/${name}.png`, aPng);
     const els = ui ? ui.els : [];
-    const leakIdx = new Set();
+    let leakIdx = new Set(), aPng;
+    const hide = (h) => evalIn(cdp, `document.querySelector('iframe').style.visibility = '${h ? 'hidden' : ''}'`);
     if (els.length && info.box) {
-      await evalIn(cdp, `document.querySelector('iframe').style.visibility = 'hidden'`);
-      let bPng;
-      try { await sleep(300); bPng = await screencap(); } finally { await evalIn(cdp, `document.querySelector('iframe').style.visibility = ''`).catch(() => {}); }
-      fs.writeFileSync(`${OUT}/${name}-hidden.png`, bPng);
-      const a = PNG.sync.read(aPng), b = PNG.sync.read(bPng);
-      els.forEach((el, i) => {
-        const box = { x: wv.x + (info.box.x + el.x) * s, y: wv.y + (info.box.y + el.y) * s, w: el.w * s, h: el.h * s };
-        const dd = diffInBox(a, b, box);
-        el.diff = Math.round(dd.changedFrac * 100);
-        if (isLeak(dd)) leakIdx.add(i);
-      });
-    }
+      const r = await leakCheck(els, (el) => ({ x: wv.x + (info.box.x + el.x) * s, y: wv.y + (info.box.y + el.y) * s, w: el.w * s, h: el.h * s }),
+        screencap, () => hide(true), () => hide(false).catch(() => {}));
+      leakIdx = r.leaks; aPng = r.aPng;
+      fs.writeFileSync(`${OUT}/${name}-hidden.png`, r.bPng);
+    } else aPng = await screencap();
+    fs.writeFileSync(`${OUT}/${name}.png`, aPng);
     const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: ui ? [R3(el.x / ui.vw), R3(el.y / ui.vh), R3(el.w / ui.vw), R3(el.h / ui.vh)] : null, diff: el.diff, leak: leakIdx.has(i) }));
     const leaks = rows.filter((r) => r.leak).map((r) => `${r.c}${r.t ? ` "${r.t}"` : ''} @${JSON.stringify(r.r)} (${r.diff}% visible)`);
     console.log(`E2E_UI ${JSON.stringify({ name, state: info.st, t: info.t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, wv, frame: ui ? [ui.vw, ui.vh] : null, els: rows })}`);
     log(`${name}: state ${info.st}, t=${info.t}, ${ui ? `${els.length} YouTube elements shown` : 'NO YouTube frame check'}${ui && ui.err ? `, YouTube error "${ui.err}"` : ''}${ui && ui.ad ? ', AD showing' : ''}, ${leaks.length} visible through the mask (WebView ${wv.src} ${Math.round(wv.x)},${Math.round(wv.y)} ${Math.round(wv.w)}x${Math.round(wv.h)}; ${Date.now() - t0} ms)`);
+    if (ui && /not a bot|Sign in to confirm/i.test(ui.err || '')) botWall.add(name);
     summary.push({ name, st: info.st, t: info.t, n: els.length, leaks: leaks.length, frame: !!ui, ad: ui ? ui.ad : null });
     const bottom = wv.y + wv.h + 200;
     if (!ui && !quiet) failures.push(`${name}: the YouTube frame could not be inspected`);
@@ -210,7 +223,12 @@ async function shot(name, q) {
 function report() {
   const lines = ['', 'CHECKPOINTS (state: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued):'];
   for (const s of summary) lines.push(`  ${s.name.padEnd(44)} ${s.plain ? 'screenshot' : `state ${String(s.st).padEnd(4)} t=${String(s.t).padEnd(7)} ad=${String(s.ad).padEnd(5)} shown=${String(s.n).padEnd(3)} visible=${s.leaks}${s.frame ? '' : '  (no frame check)'}`}`);
-  if (failures.length) { lines.push('', `FAILED (${failures.length}):`); for (const f of failures) lines.push(` - ${f}`); }
+  if (botWall.size) lines.push('', `YOUTUBE BOT CHECK: YouTube refused playback on this runner ("Sign in to confirm you're not a bot") at ${botWall.size} checkpoints, e.g. ${[...botWall].slice(0, 3).join(', ')}. Not an app bug, but nothing that needs playback was verified.`);
+  if (failures.length) {
+    lines.push('', `FAILED (${failures.length}):`); for (const f of failures) lines.push(` - ${f}`);
+    const real = failures.filter((f) => !/BLOCKED/.test(f));
+    lines.push('', real.length ? `VERDICT: FAILED, ${real.length} failure(s) besides YouTube's bot check${botWall.size ? ' (some may follow from it: no playback, no subtitles)' : ''}` : 'VERDICT: BLOCKED: everything that could run passed, but YouTube refused playback on this runner');
+  }
   else lines.push('', `PASSED: ${summary.filter((s) => !s.plain).length} player checkpoints, no YouTube UI visible over the player; every step passed.`);
   return lines.join('\n');
 }

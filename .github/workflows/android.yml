@@ -19,24 +19,31 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        timeout-minutes: 5
       - name: Enable KVM
+        timeout-minutes: 2
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: actions/setup-java@v4
+        timeout-minutes: 5
         with: {distribution: temurin, java-version: "17"}
       - uses: actions/setup-node@v4
+        timeout-minutes: 5
         with: {node-version: "22"}
       - uses: subosito/flutter-action@v2
+        timeout-minutes: 10
         with: {flutter-version: "3.50.3", channel: stable, cache: true}
       - name: Host checker dependencies
+        timeout-minutes: 5
         working-directory: deploy/web-preview/e2e/android
         run: npm install --no-audit --no-fund
       - name: Build the test APK (before the emulator takes the CPU)
+        timeout-minutes: 20
         working-directory: app
         run: |
           flutter pub get
@@ -45,6 +52,7 @@ jobs:
             --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
             --dart-define=SIGNIN_PREVIEW=true
       - name: Emulator, walkthrough and player states
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -59,6 +67,7 @@ jobs:
           disable-animations: true
           script: bash deploy/web-preview/e2e/android/run-native.sh
       - name: Publish screenshots as a pre-release
+        timeout-minutes: 5
         if: always()
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
@@ -69,6 +78,7 @@ jobs:
             --prerelease --target "${{ github.sha }}" --title "Android native ${{ github.run_id }}" \
             --notes "Android emulator screenshots and logs (run ${{ github.run_id }})."
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 5
         if: always()
         with: {name: android-native, path: deploy/web-preview/e2e/android/out-native, retention-days: 7, if-no-files-found: ignore}
 
@@ -77,17 +87,22 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        timeout-minutes: 5
       - uses: subosito/flutter-action@v2
+        timeout-minutes: 10
         with: {flutter-version: "3.50.3", channel: stable, cache: true}
       - uses: actions/setup-node@v4
+        timeout-minutes: 5
         with: {node-version: "22"}
       - name: Build the web app
+        timeout-minutes: 15
         working-directory: app
         run: |
           flutter pub get
           flutter build web --release --dart-define=DATA_SOURCE=static
           cp -r ../deploy/web-preview/data build/web/data
       - name: Chrome (Pixel 7 profile)
+        timeout-minutes: 30
         working-directory: deploy/web-preview/e2e/android
         run: |
           google-chrome --version
@@ -96,8 +111,9 @@ jobs:
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../../../../app/build/web >/tmp/http.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
           # Headed under Xvfb: a real window, as on a phone.
-          HEADED=1 timeout 50m xvfb-run -a -s "-screen 0 1280x1024x24" node web-chrome.mjs http://127.0.0.1:8080
+          HEADED=1 timeout 28m xvfb-run -a -s "-screen 0 1280x1024x24" node web-chrome.mjs http://127.0.0.1:8080
       - name: Publish screenshots as a pre-release
+        timeout-minutes: 5
         if: always()
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
@@ -108,5 +124,6 @@ jobs:
             --prerelease --target "${{ github.sha }}" --title "Android web (Chrome) ${{ github.run_id }}" \
             --notes "Chrome with a Pixel 7 profile: screenshots (run ${{ github.run_id }})."
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 5
         if: always()
         with: {name: android-web, path: deploy/web-preview/e2e/android/out-web, retention-days: 7, if-no-files-found: ignore}

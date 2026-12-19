@@ -22,7 +22,7 @@
 import { chromium, devices } from 'playwright';
 import { PNG } from 'pngjs';
 import fs from 'node:fs';
-import { SHOWN_UI, diffInBox, isLeak, printShot, log, sleep, within, R3, mkOut } from './common.mjs';
+import { SHOWN_UI, leakCheck, printShot, log, sleep, within, R3, mkOut } from './common.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8080';
 const VIDEOS = (process.env.E2E_VIDEOS || 'm4sSThxGQL4,FbSNfj2S6Pw').split(',');
@@ -30,6 +30,7 @@ const OUT = mkOut(process.env.OUT || 'out-web');
 const failures = [];
 const summary = [];
 const adsSeen = [];
+const botWall = new Set(); // videos YouTube refused to play ("confirm you're not a bot")
 const fail = (m) => { failures.push(m); log(`FAIL ${m}`); };
 
 const browser = await chromium.launch({
@@ -47,9 +48,13 @@ page.on('pageerror', (e) => { const m = `page error ${e.message}`.slice(0, 300);
 page.on('console', (m) => { if (m.type() !== 'error') return; const t = `console ${m.text()}`.slice(0, 300); if (!seen.has(t)) { seen.add(t); log(t); } });
 
 let shotN = 0;
+// Screens are also printed into the job log (E2E_SHOT lines), since artifacts may not
+// be reachable from where the log is read.
 async function screen(name) {
   const png = await page.screenshot();
-  fs.writeFileSync(`${OUT}/${String(++shotN).padStart(3, '0')}-${name}.png`, png);
+  const file = `${String(++shotN).padStart(3, '0')}-${name}`;
+  fs.writeFileSync(`${OUT}/${file}.png`, png);
+  printShot(`web-${file}`, png, { div: 4 });
   return png;
 }
 
@@ -144,34 +149,39 @@ async function check(id, label) {
   let ui = null;
   if (yt) ui = await within(yt.evaluate(`(() => {${SHOWN_UI}})()`), 8000, 'YouTube frame').catch((e) => { log(`${name}: frame check failed: ${e.message}`); return null; });
   const fb = await ytBox(id);
-  const aPng = await screen(name);
-  await hideIframe(id, true);
-  let bPng;
-  try { await sleep(150); bPng = await screen(`${name}-hidden`); } finally { await hideIframe(id, false); }
-  const st = await state(id), t = await time(id);
   const els = ui ? ui.els : [];
-  const leakIdx = new Set();
+  const vpw = page.viewportSize().width;
+  let leakIdx = new Set(), aPng, bPng;
   if (els.length && fb) {
-    const a = PNG.sync.read(aPng), b = PNG.sync.read(bPng);
-    const s = a.width / page.viewportSize().width;
-    els.forEach((el, i) => {
-      const d = diffInBox(a, b, { x: (fb.x + el.x) * s, y: (fb.y + el.y) * s, w: el.w * s, h: el.h * s });
-      el.diff = Math.round(d.changedFrac * 100);
-      if (isLeak(d)) leakIdx.add(i);
-    });
+    let s = 1;
+    const r = await leakCheck(els, (el) => ({ x: (fb.x + el.x) * s, y: (fb.y + el.y) * s, w: el.w * s, h: el.h * s }),
+      async () => { const png = await page.screenshot(); s = PNG.sync.read(png).width / vpw; return png; },
+      () => hideIframe(id, true), () => hideIframe(id, false));
+    ({ leaks: leakIdx, aPng, bPng } = r);
+  } else {
+    aPng = await page.screenshot();
+    await hideIframe(id, true);
+    try { await sleep(200); bPng = await page.screenshot(); } finally { await hideIframe(id, false); }
   }
+  const aFile = `${String(++shotN).padStart(3, '0')}-${name}.png`;
+  fs.writeFileSync(`${OUT}/${aFile}`, aPng);
+  fs.writeFileSync(`${OUT}/${String(++shotN).padStart(3, '0')}-${name}-hidden.png`, bPng);
+  const st = await state(id), t = await time(id);
   if (ui && ui.ad) adsSeen.push(name);
+  if (ui && /not a bot|Sign in to confirm/i.test(ui.err || '')) botWall.add(id);
   const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: ui ? [R3(el.x / ui.vw), R3(el.y / ui.vh), R3(el.w / ui.vw), R3(el.h / ui.vh)] : null, diff: el.diff, leak: leakIdx.has(i) }));
   const leaks = rows.filter((r) => r.leak).map((r) => `${r.c}${r.t ? ` "${r.t}"` : ''} @${JSON.stringify(r.r)} (${r.diff}% visible)`);
   console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, box: fb, els: rows })}`);
   log(`${name}: state ${st}, t=${t}, ${ui ? `${els.length} YouTube elements shown` : 'NO YouTube frame check'}${ui && ui.err ? `, YouTube error "${ui.err}"` : ''}${ui && ui.ad ? ', AD showing' : ''}, ${leaks.length} visible through the mask (${Date.now() - t0} ms)`);
   summary.push({ name, st, t, n: els.length, leaks: leaks.length, frame: !!ui, ad: ui ? ui.ad : null });
   if (!ui) fail(`${name}: the YouTube frame could not be inspected`);
+  const sc = PNG.sync.read(aPng).width / page.viewportSize().width;
+  const crop = { top: fb ? Math.max(0, (fb.y - 40) * sc) : 0, bottom: fb ? (fb.y + fb.h + 160) * sc : 0 };
   if (leaks.length) {
-    fail(`${name}: YouTube UI visible over the player: ${leaks.slice(0, 8).join('; ')} (screenshot ${String(shotN - 1).padStart(3, '0')}-${name}.png)`);
-    const s = PNG.sync.read(aPng).width / page.viewportSize().width;
-    printShot(`web-${name}-LEAK`, aPng, { div: 2, top: fb ? Math.max(0, (fb.y - 40) * s) : 0, bottom: fb ? (fb.y + fb.h + 160) * s : 0 });
-  }
+    fail(`${name}: YouTube UI visible over the player: ${leaks.slice(0, 8).join('; ')} (screenshot ${aFile})`);
+    printShot(`web-${aFile.replace(/\.png$/, '')}-LEAK`, aPng, { div: 2, ...crop });
+    printShot(`web-${aFile.replace(/\.png$/, '')}-LEAK-hidden`, bPng, { div: 2, ...crop });
+  } else printShot(`web-${aFile.replace(/\.png$/, '')}`, aPng, { div: 4, ...crop });
   return { st, t, ui, leaks };
 }
 const at = async (id, label, ...delays) => {
@@ -271,7 +281,10 @@ await step('open a video from Home', async () => {
   await tapVideo(firstId, 0.5, 0.5);
   const started = await untilState(firstId, 1, 12000);
   await check(firstId, '00-home-open-after-tap');
-  if (!started) fail(`${firstId} (opened from Home): a tap on the app's play button did not start playback (state ${await state(firstId)})`);
+  if (!started) {
+    const wall = botWall.has(firstId);
+    fail(`${wall ? 'BLOCKED: ' : ''}${firstId} (opened from Home): a tap on the app's play button did not start playback (state ${await state(firstId)})${wall ? ': YouTube refused playback on this runner ("Sign in to confirm you\'re not a bot")' : ''}`);
+  }
   await tap('Back');
   await sleep(2000);
 });
@@ -296,13 +309,18 @@ for (const id of VIDEOS) {
     const started = await untilState(id, 1, 10000);
     const tr = await tapReport();
     log(`${id}: tap on Play: page got ${tr && tr.ev.length ? tr.ev.join(' | ') : 'NO touch events'}; app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'no player method'}`);
-    if (!started) {
+    if (!started && !botWall.has(id)) {
       fail(`${id}: a tap on the app's play button did not start playback (state ${await state(id)}, t=${await time(id)}; app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'no player method'})`);
       await player(id, '(player.mute(), player.playVideo(), 1)');
       await untilState(id, 1, 10000);
     }
     await at(id, '03-playing', 1000, 6000);
   });
+  // YouTube's bot check: nothing plays, so the playback steps cannot be tested here.
+  // The screens and the YouTube-UI check in the states YouTube does reach still run.
+  const blocked = botWall.has(id);
+  if (blocked) fail(`${id}: BLOCKED: YouTube refused playback on this runner ("Sign in to confirm you're not a bot"); play, pause, seek, next/previous sentence, loop and auto-pause could not be tested`);
+  if (!blocked) {
   await step(`${id}: tap on the video`, async () => {
     await tapVideo(id, 0.2, 0.5);
     await at(id, '04-tap-video', 300, 800, 2500);
@@ -392,6 +410,7 @@ for (const id of VIDEOS) {
     await tapOverlay(id, 'Play');
     await untilState(id, 1, 8000);
   });
+  } // !blocked
   await step(`${id}: transcript`, async () => {
     await tap('Transcript');
     if (!(await waitFor('Tap a line to jump', 5000))) fail(`${id}: the transcript did not open`);
@@ -400,7 +419,7 @@ for (const id of VIDEOS) {
     await tap('Hide');
   });
   await step(`${id}: tap a word`, async () => {
-    if ((await state(id)) !== 1) await tapOverlay(id, 'Play');
+    if (!blocked && (await state(id)) !== 1) await tapOverlay(id, 'Play');
     await sleep(1500);
     const b = await ytBox(id);
     let opened = false;
@@ -410,7 +429,7 @@ for (const id of VIDEOS) {
       if (await waitFor('Save word', 500)) { opened = true; break; }
     }
     await screen(`${id}-16-word-sheet`);
-    if (!opened) { fail(`${id}: tapping words in the subtitle line never opened the translate sheet`); return; }
+    if (!opened) { fail(`${id}: tapping words in the subtitle line never opened the translate sheet${blocked ? ' (playback was blocked by YouTube, so the line may not have shown)' : ''}`); return; }
     const st = await state(id);
     log(`${id}: translate sheet open, player state ${st}`);
     if (st === 1) fail(`${id}: the video kept playing under the translate sheet`);
@@ -421,8 +440,10 @@ for (const id of VIDEOS) {
     await sleep(1500);
   });
   await step(`${id}: fullscreen`, async () => {
-    if ((await state(id)) !== 1) await tapOverlay(id, 'Play');
-    await untilState(id, 1, 5000);
+    if (!blocked) {
+      if ((await state(id)) !== 1) await tapOverlay(id, 'Play');
+      await untilState(id, 1, 5000);
+    }
     await tapOverlay(id, 'Fullscreen');
     await sleep(1500);
     const hint = await waitFor('Turn your phone sideways for a bigger picture', 4000);
@@ -443,7 +464,7 @@ for (const id of VIDEOS) {
     await sleep(1500);
     await check(id, '22-after-fullscreen');
   });
-  await step(`${id}: ending`, async () => {
+  if (!blocked) await step(`${id}: ending`, async () => {
     const dur = Number(await player(id, 'player.getDuration()')) || 0;
     if (dur > 30) { await player(id, `(player.seekTo(${dur - 4}, true), 1)`); await at(id, '23-ending', 3000, 8000); }
   });
@@ -470,10 +491,13 @@ await step('Words and Profile tabs', async () => {
 await within(browser.close(), 20000).catch(() => {});
 console.log('\nCHECKPOINTS (state: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued):');
 for (const s of summary) console.log(`  ${s.name.padEnd(44)} state ${String(s.st).padEnd(4)} t=${String(s.t).padEnd(7)} ad=${String(s.ad).padEnd(5)} shown=${String(s.n).padEnd(3)} visible=${s.leaks}${s.frame ? '' : '  (no frame check)'}`);
+if (botWall.size) console.log(`YOUTUBE BOT CHECK: YouTube refused playback for ${[...botWall].join(', ')} on this runner; not an app bug, but the player flow was not tested.`);
 console.log(adsSeen.length ? `ADS SHOWN at: ${adsSeen.join(', ')}` : 'NO AD was shown in any checkpoint.');
 if (failures.length) {
+  const real = failures.filter((f) => !f.startsWith('BLOCKED') && !f.includes(': BLOCKED:'));
   console.log(`\nFAILED (${failures.length}):`);
   for (const f of failures) console.log(' -', f);
+  console.log(real.length ? `\nVERDICT: FAILED, ${real.length} failure(s) besides YouTube's bot check` : `\nVERDICT: BLOCKED: everything that could run passed, but YouTube refused playback on this runner, so playback was not verified`);
   process.exitCode = 1;
 } else {
   console.log(`\nPASSED: ${summary.length} player checkpoints in Chrome (Pixel 7 profile), no YouTube UI visible over the player; every flow worked.`);

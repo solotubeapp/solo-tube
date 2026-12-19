@@ -89,3 +89,40 @@ export function printShot(name, png, { div = 3, top = 0, bottom = 0 } = {}) {
 }
 
 export function mkOut(dir) { fs.mkdirSync(dir, { recursive: true }); return dir; }
+
+// Decides which of YouTube's shown elements are visible through the app's mask.
+// Screens are captured as is (A), with the YouTube iframe hidden (B) and as is again
+// (A2). An element leaks if its box differs between A and B *and* between A2 and B.
+// The app's own UI can change between captures (controls fading out, the mask
+// switching): such a box differs between A and A2 too. Then the triple is taken
+// again (up to 3 times); a box that never settles counts as leaking only if it
+// differed from B in every attempt.
+//   els: [{...}], toBox(el) -> box in screen pixels of the captures
+//   capture() -> PNG buffer, hide()/unhide() the YouTube iframe
+export async function leakCheck(els, toBox, capture, hide, unhide) {
+  const leakEvery = new Set(els.map((_, i) => i));
+  const leakStable = new Set();
+  let aPng, bPng, attempts = 0, unsettled = [];
+  for (; attempts < 3; attempts++) {
+    if (attempts) await sleep(500);
+    aPng = await capture();
+    await hide();
+    try { await sleep(200); bPng = await capture(); } finally { await unhide(); }
+    await sleep(150);
+    const a2Png = await capture();
+    const a = PNG.sync.read(aPng), b = PNG.sync.read(bPng), a2 = PNG.sync.read(a2Png);
+    unsettled = [];
+    els.forEach((el, i) => {
+      const box = toBox(el);
+      const d1 = diffInBox(a, b, box), d2 = diffInBox(a2, b, box), d0 = diffInBox(a, a2, box);
+      const leak = isLeak(d1) && isLeak(d2);
+      el.diff = Math.round(Math.min(d1.changedFrac, d2.changedFrac) * 100);
+      if (!leak) leakEvery.delete(i);
+      if (isLeak(d0)) unsettled.push(i);
+      else if (leak) leakStable.add(i);
+    });
+    if (!unsettled.some((i) => leakEvery.has(i))) break;
+  }
+  const leaks = new Set([...leakStable, ...leakEvery]);
+  return { leaks, aPng, bPng, attempts: attempts + 1 };
+}

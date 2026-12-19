@@ -107,11 +107,13 @@ void main() {
     Rect playerRect() => t.getRect(find.byType(YoutubePlayer).first);
 
     // One YouTube-UI checkpoint. Returns the host's answer (state, time, leaks).
+    var videoId = '';
     Future<Map<String, dynamic>> check(String name) async {
       final r = playerRect();
       final dpr = t.view.devicePixelRatio;
       final body = await host('check', {
         'name': name,
+        'id': videoId,
         'l': '${r.left}',
         't': '${r.top}',
         'w': '${r.width}',
@@ -192,6 +194,8 @@ void main() {
     await wait(5000);
 
     for (final id in _videos.split(',')) {
+      videoId = id;
+      var blocked = false; // YouTube's bot check on this machine: nothing can play
       await step('$id open', () async {
         final ctx = t.element(find.byType(Scaffold).last);
         GoRouter.of(ctx).push('/watch/$id');
@@ -208,9 +212,21 @@ void main() {
           m = await check('$id-02-start-wait${i + 1}');
         }
         if (m['state'] != 1) {
-          fail('$id: a tap on the app\'s Play button did not start playback (YouTube state ${m['state']}, t=${m['t']}, YouTube error "${m['err'] ?? ''}")');
+          blocked = RegExp(r'not a bot|Sign in to confirm').hasMatch('${m['err'] ?? ''}');
+          fail(blocked
+              ? 'BLOCKED: $id: YouTube refused playback on this runner ("Sign in to confirm you\'re not a bot"); play, pause, seek, next/previous sentence and loop could not be tested'
+              : '$id: a tap on the app\'s Play button did not start playback (YouTube state ${m['state']}, t=${m['t']}, YouTube error "${m['err'] ?? ''}")');
         }
       });
+      // The YouTube-UI check still runs in the state YouTube is in; the steps that
+      // need playback are skipped when nothing can play.
+      await step('$id tap on video (blocked)', () async {
+        if (!blocked) return;
+        final r = playerRect();
+        await t.tapAt(Offset(r.left + r.width * 0.2, r.top + r.height * 0.5));
+        await at('$id-04-tap-video', [400, 1200, 3000]);
+      });
+      if (!blocked) {
       await step('$id playing', () async {
         await at('$id-03-playing', [6000]);
       });
@@ -261,7 +277,8 @@ void main() {
         await tapLabel('Loop this sentence');
         await wait(500);
       });
-      await step('$id fullscreen', () async {
+      }
+      await step('$id fullscreen${blocked ? ' (while YouTube refused playback)' : ''}', () async {
         await showControls('Fullscreen');
         await tapLabel('Fullscreen');
         await at('$id-14-fullscreen', [1500, 4000, 8000]);
