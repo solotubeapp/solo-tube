@@ -113,62 +113,6 @@
       "why": "Light theme: level badges (.lvl), the header badge, flip hints, description links and clip time buttons are below 4.5:1 contrast. Pre-existing in the web app, found by the new audit (2026-12-19); listed for Quoc to decide, owner: web app."
     },
     {
-      "app": "web",
-      "device": "ipad-split-720x960",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card covers the word that was tapped",
-      "why": "Tablet-width player in fullscreen: placeWordCard puts the card under the video (cardUnderVideo), which is off screen, so it is pushed up over the captions and covers the tapped word. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "pixel-7-land",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card covers the word that was tapped",
-      "why": "Phone landscape fullscreen: the word sheet covers the captions, so the tapped word is hidden (see web backlog item 3, landscape word sheet). Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "pixel-7",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card covers the word that was tapped",
-      "why": "Phone portrait fullscreen: the word sheet rises over the captions at the bottom, so the tapped word is hidden. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "ipad-split-600x960",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card covers the word that was tapped",
-      "why": "Narrow player in fullscreen: placeWordCard puts the card under the video (cardUnderVideo), off screen, so it is pushed up over the captions. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "narrow-800x1000",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card covers the word that was tapped",
-      "why": "Narrow player in fullscreen: placeWordCard puts the card under the video (cardUnderVideo), off screen, so it is pushed up over the captions. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "fold-280x653",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card covers the word that was tapped",
-      "why": "280 px wide fold in fullscreen: the 328 px card is wider than the screen and covers the captions. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "fold-280x653",
-      "step": "behaviour",
-      "problem": "fullscreen: the word card (",
-      "why": "280 px wide fold in fullscreen: the 328 px card sticks out of the screen on the left. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
-      "app": "web",
-      "device": "*",
-      "step": "behaviour",
-      "problem": "the video is not playing any more",
-      "why": "About 1 run in 6 on big desktop windows (1728x1117, 3440x1440): after a resize the player is made again twice in a row; the second one starts before the first was ready, so use-player's carry has playing=false and the video stays paused at the same moment. Likely fix: when the session never got ready, carry kept.playing on. Sent to the web app thread. Pre-existing in the web app, found by the new behaviour check (2026-12-19); listed for Quoc to decide, owner: web app."
-    },
-    {
       "app": "data",
       "device": "*",
       "step": "data-lint",
