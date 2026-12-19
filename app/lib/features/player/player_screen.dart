@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -217,6 +218,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         ),
                       ),
                     ],
+                  );
+                }
+                // A tablet held sideways: a full-width 16:9 video would leave no room
+                // for subtitles and controls, so the column is kept about as wide as
+                // the screen is tall.
+                final size = MediaQuery.sizeOf(context);
+                if (!kIsWeb && !s.pseudoFullscreen && size.width > size.height && size.shortestSide >= 600) {
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: size.height),
+                      child: _portrait(context, player, prefs),
+                    ),
                   );
                 }
                 return _portrait(context, player, prefs);
@@ -459,6 +472,9 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
       aspectRatio: 16 / 9,
       backgroundColor: StColors.black,
       enableFullScreenOnVerticalDrag: false,
+      // Turning a phone sideways goes fullscreen; a tablet held in landscape is a
+      // normal way to watch, so it keeps the regular layout until the button.
+      autoFullScreen: MediaQuery.sizeOf(context).shortestSide < 600,
       controlsBuilder: (ctx, isFullscreen) =>
           _PlayerOverlay(session: session, fullscreen: isFullscreen, onWord: onWord),
     );
