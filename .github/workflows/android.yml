@@ -1,0 +1,141 @@
+# Android lane (owner's rule: every test round includes Android). Two jobs in
+# parallel; both must pass. Above all, YouTube's own UI (title bar, channel avatar,
+# "More videos", copy-link button, YouTube logo, YouTube captions) must never show
+# over the player.
+#   native: the app on an Android emulator (Pixel 7, API 35): the screen walkthrough
+#           (integration_test/screens_test.dart) and the player states, with the
+#           YouTube-UI check done through the WebView's DevTools socket + screencaps.
+#   web:    the Flutter web build in Google Chrome with an Android (Pixel 7) profile,
+#           so YouTube serves its mobile player; full player flow + YouTube-UI check.
+# Screenshots: published as a pre-release (android-<job>-<run id>) and kept as artifacts.
+name: android
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "claude/**"]
+    paths: ["app/**", "deploy/web-preview/**", ".github/workflows/android.yml"]
+permissions:
+  contents: write
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 5
+      - name: Enable KVM
+        timeout-minutes: 2
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        timeout-minutes: 5
+        with: {distribution: temurin, java-version: "21"}
+      # Gradle's dependency cache: Maven Central answers 429 to runners now and then,
+      # which failed whole runs before the app was even built.
+      - uses: gradle/actions/setup-gradle@v4
+        timeout-minutes: 5
+      - uses: actions/setup-node@v4
+        timeout-minutes: 5
+        with: {node-version: "22"}
+      - uses: subosito/flutter-action@v2
+        timeout-minutes: 10
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - name: Host checker dependencies
+        timeout-minutes: 5
+        working-directory: deploy/web-preview/e2e/android
+        run: npm install --no-audit --no-fund
+      - name: Build the test APK (before the emulator takes the CPU)
+        timeout-minutes: 20
+        working-directory: app
+        run: |
+          flutter pub get
+          # One retry after a pause: a rate-limited dependency download is not an app bug.
+          build() {
+            flutter build apk --debug --target=integration_test/android_test.dart \
+              --dart-define=DATA_SOURCE=static \
+              --dart-define=STATIC_BASE=https://solotube-preview.web.app/data \
+              --dart-define=SIGNIN_PREVIEW=true
+          }
+          build || { sleep 60; build; }
+      - name: Emulator, walkthrough and player states
+        timeout-minutes: 45
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disk-size: 8G
+          force-avd-creation: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: bash deploy/web-preview/e2e/android/run-native.sh
+      - name: Publish screenshots as a pre-release
+        timeout-minutes: 5
+        if: always()
+        continue-on-error: true
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          cd deploy/web-preview/e2e/android
+          ls out-native >/dev/null 2>&1 || exit 0
+          tar czf android-native-shots.tar.gz out-native
+          # No --target: see ios-screens.yml. A failed upload must not fail the lane.
+          gh release create "android-native-${{ github.run_id }}" android-native-shots.tar.gz \
+            --prerelease --title "Android native ${{ github.run_id }}" \
+            --notes "Android emulator screenshots and logs (run ${{ github.run_id }})."
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 5
+        if: always()
+        with: {name: android-native, path: deploy/web-preview/e2e/android/out-native, retention-days: 7, if-no-files-found: ignore}
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 5
+      - uses: subosito/flutter-action@v2
+        timeout-minutes: 10
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - uses: actions/setup-node@v4
+        timeout-minutes: 5
+        with: {node-version: "22"}
+      - name: Build the web app
+        timeout-minutes: 15
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define=DATA_SOURCE=static
+          cp -r ../deploy/web-preview/data build/web/data
+      - name: Chrome (Pixel 7 profile)
+        timeout-minutes: 30
+        working-directory: deploy/web-preview/e2e/android
+        run: |
+          google-chrome --version
+          command -v xvfb-run >/dev/null || (sudo apt-get update -q && sudo apt-get install -yq xvfb)
+          npm install --no-audit --no-fund
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory ../../../../app/build/web >/tmp/http.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          # Headed under Xvfb: a real window, as on a phone.
+          HEADED=1 timeout 28m xvfb-run -a -s "-screen 0 1280x1024x24" node web-chrome.mjs http://127.0.0.1:8080
+      - name: Publish screenshots as a pre-release
+        timeout-minutes: 5
+        if: always()
+        continue-on-error: true
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          cd deploy/web-preview/e2e/android
+          ls out-web >/dev/null 2>&1 || exit 0
+          tar czf android-web-shots.tar.gz out-web
+          # No --target: see ios-screens.yml. A failed upload must not fail the lane.
+          gh release create "android-web-${{ github.run_id }}" android-web-shots.tar.gz \
+            --prerelease --title "Android web (Chrome) ${{ github.run_id }}" \
+            --notes "Chrome with a Pixel 7 profile: screenshots (run ${{ github.run_id }})."
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 5
+        if: always()
+        with: {name: android-web, path: deploy/web-preview/e2e/android/out-web, retention-days: 7, if-no-files-found: ignore}

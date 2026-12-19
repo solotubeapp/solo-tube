@@ -1,0 +1,7 @@
+{"version": "v1", "entries": {
+ "zebra": {"slug": "zebra", "files": {"us": {"path": "v1/zebra/us.mp3"}, "uk": {"path": "v1/zebra/uk.mp3"},
+   "us-slow": {"path": "v1/zebra/us-slow.mp3"}, "uk-slow": {"path": "v1/zebra/uk-slow.mp3"}}},
+ "apple": {"slug": "apple", "files": {"us": {"path": "v1/apple/us.mp3"}, "uk": {"path": "v1/apple/uk.mp3"},
+   "us-slow": {"path": "v1/apple/us-slow.mp3"}, "uk-slow": {"path": "v1/apple/uk-slow.mp3"}}},
+ "half": {"slug": "half", "files": {"us": {"path": "v1/half/us.mp3"}}}
+}, "failures": []}

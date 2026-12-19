@@ -1,0 +1,487 @@
+{
+  "enabled": true,
+  "effects": true,
+  "generated_at": "2026-12-18T20:26:01Z",
+  "packs": [
+    {
+      "id": "noel",
+      "name": "Noel",
+      "starts_at": "2026-12-15T00:00:00+07:00",
+      "ends_at": "2026-12-27T00:00:00+07:00",
+      "effect": "snow",
+      "dark": {
+        "accent": "#F2A7A0",
+        "banner_from": "#0E3B2C",
+        "banner_to": "#155238",
+        "banner_border": "#C9A45C",
+        "banner_title": "#F6E7B4",
+        "banner_body": "#D3E6DA",
+        "badge_fill": "#C9A45C",
+        "badge_ink": "#0E3B2C"
+      },
+      "light": {
+        "accent": "#B3261E",
+        "banner_from": "#EEF6F1",
+        "banner_to": "#E0EFE6",
+        "banner_border": "#C9A45C",
+        "banner_title": "#0E3B2C",
+        "banner_body": "#2F4F40",
+        "badge_fill": "#155238",
+        "badge_ink": "#F6E7B4"
+      },
+      "playlist": {
+        "title": "Christmas playlist",
+        "subtitle": "Holiday stories, songs and traditions",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "new_year",
+      "name": "New Year",
+      "starts_at": "2026-12-27T00:00:00+07:00",
+      "ends_at": "2027-01-04T00:00:00+07:00",
+      "effect": "fireworks",
+      "dark": {
+        "accent": "#F2D06B",
+        "banner_from": "#141B3A",
+        "banner_to": "#24306A",
+        "banner_border": "#C9A45C",
+        "banner_title": "#FFE3A3",
+        "banner_body": "#D5DAF0",
+        "badge_fill": "#C9A45C",
+        "badge_ink": "#141B3A"
+      },
+      "light": {
+        "accent": "#8A6100",
+        "banner_from": "#EFF1FA",
+        "banner_to": "#E2E6F6",
+        "banner_border": "#C9A45C",
+        "banner_title": "#1E2A5E",
+        "banner_body": "#3A4470",
+        "badge_fill": "#24306A",
+        "badge_ink": "#FFE3A3"
+      },
+      "playlist": {
+        "title": "New Year playlist",
+        "subtitle": "Fresh starts, goals and good habits",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "tet",
+      "name": "Tết",
+      "starts_at": "2027-01-30T00:00:00+07:00",
+      "ends_at": "2027-02-13T00:00:00+07:00",
+      "effect": "blossoms",
+      "dark": {
+        "accent": "#F7C873",
+        "banner_from": "#5A1414",
+        "banner_to": "#8A1F1F",
+        "banner_border": "#B8862B",
+        "banner_title": "#FFE7A3",
+        "banner_body": "#F5D9C8",
+        "badge_fill": "#B8862B",
+        "badge_ink": "#5A1414"
+      },
+      "light": {
+        "accent": "#A8201A",
+        "banner_from": "#FDEEE6",
+        "banner_to": "#F9DFD2",
+        "banner_border": "#D9A54A",
+        "banner_title": "#7A1515",
+        "banner_body": "#5E3427",
+        "badge_fill": "#8A1F1F",
+        "badge_ink": "#FFE7A3"
+      },
+      "playlist": {
+        "title": "Tết playlist",
+        "subtitle": "Lunar New Year around the world",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "trung_thu",
+      "name": "Trung thu",
+      "starts_at": "2027-09-05T00:00:00+07:00",
+      "ends_at": "2027-09-18T00:00:00+07:00",
+      "effect": "lanterns",
+      "dark": {
+        "accent": "#FFB86B",
+        "banner_from": "#1B1E3F",
+        "banner_to": "#302B5E",
+        "banner_border": "#E89A3C",
+        "banner_title": "#FFD9A0",
+        "banner_body": "#E0DAF0",
+        "badge_fill": "#E89A3C",
+        "badge_ink": "#1B1E3F"
+      },
+      "light": {
+        "accent": "#9A4A00",
+        "banner_from": "#FFF5E8",
+        "banner_to": "#FDE8CC",
+        "banner_border": "#E89A3C",
+        "banner_title": "#5C2C00",
+        "banner_body": "#5A4030",
+        "badge_fill": "#302B5E",
+        "badge_ink": "#FFD9A0"
+      },
+      "playlist": {
+        "title": "Mid-Autumn playlist",
+        "subtitle": "Moon festivals, mooncakes and stories",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "halloween",
+      "name": "Halloween",
+      "starts_at": "2027-10-24T00:00:00+07:00",
+      "ends_at": "2027-11-01T00:00:00+07:00",
+      "effect": "bats",
+      "dark": {
+        "accent": "#FFA552",
+        "banner_from": "#1F1430",
+        "banner_to": "#3A1F4D",
+        "banner_border": "#E07B24",
+        "banner_title": "#FFC48A",
+        "banner_body": "#E3D6EE",
+        "badge_fill": "#E07B24",
+        "badge_ink": "#1F1430"
+      },
+      "light": {
+        "accent": "#9C4200",
+        "banner_from": "#FFF2E8",
+        "banner_to": "#FBE4D3",
+        "banner_border": "#E07B24",
+        "banner_title": "#5A2600",
+        "banner_body": "#5C3A2E",
+        "badge_fill": "#3A1F4D",
+        "badge_ink": "#FFC48A"
+      },
+      "playlist": {
+        "title": "Halloween playlist",
+        "subtitle": "Spooky stories, history and costumes",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "noel",
+      "name": "Noel",
+      "starts_at": "2027-12-15T00:00:00+07:00",
+      "ends_at": "2027-12-27T00:00:00+07:00",
+      "effect": "snow",
+      "dark": {
+        "accent": "#F2A7A0",
+        "banner_from": "#0E3B2C",
+        "banner_to": "#155238",
+        "banner_border": "#C9A45C",
+        "banner_title": "#F6E7B4",
+        "banner_body": "#D3E6DA",
+        "badge_fill": "#C9A45C",
+        "badge_ink": "#0E3B2C"
+      },
+      "light": {
+        "accent": "#B3261E",
+        "banner_from": "#EEF6F1",
+        "banner_to": "#E0EFE6",
+        "banner_border": "#C9A45C",
+        "banner_title": "#0E3B2C",
+        "banner_body": "#2F4F40",
+        "badge_fill": "#155238",
+        "badge_ink": "#F6E7B4"
+      },
+      "playlist": {
+        "title": "Christmas playlist",
+        "subtitle": "Holiday stories, songs and traditions",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "new_year",
+      "name": "New Year",
+      "starts_at": "2027-12-27T00:00:00+07:00",
+      "ends_at": "2028-01-04T00:00:00+07:00",
+      "effect": "fireworks",
+      "dark": {
+        "accent": "#F2D06B",
+        "banner_from": "#141B3A",
+        "banner_to": "#24306A",
+        "banner_border": "#C9A45C",
+        "banner_title": "#FFE3A3",
+        "banner_body": "#D5DAF0",
+        "badge_fill": "#C9A45C",
+        "badge_ink": "#141B3A"
+      },
+      "light": {
+        "accent": "#8A6100",
+        "banner_from": "#EFF1FA",
+        "banner_to": "#E2E6F6",
+        "banner_border": "#C9A45C",
+        "banner_title": "#1E2A5E",
+        "banner_body": "#3A4470",
+        "badge_fill": "#24306A",
+        "badge_ink": "#FFE3A3"
+      },
+      "playlist": {
+        "title": "New Year playlist",
+        "subtitle": "Fresh starts, goals and good habits",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "tet",
+      "name": "Tết",
+      "starts_at": "2028-01-19T00:00:00+07:00",
+      "ends_at": "2028-02-02T00:00:00+07:00",
+      "effect": "blossoms",
+      "dark": {
+        "accent": "#F7C873",
+        "banner_from": "#5A1414",
+        "banner_to": "#8A1F1F",
+        "banner_border": "#B8862B",
+        "banner_title": "#FFE7A3",
+        "banner_body": "#F5D9C8",
+        "badge_fill": "#B8862B",
+        "badge_ink": "#5A1414"
+      },
+      "light": {
+        "accent": "#A8201A",
+        "banner_from": "#FDEEE6",
+        "banner_to": "#F9DFD2",
+        "banner_border": "#D9A54A",
+        "banner_title": "#7A1515",
+        "banner_body": "#5E3427",
+        "badge_fill": "#8A1F1F",
+        "badge_ink": "#FFE7A3"
+      },
+      "playlist": {
+        "title": "Tết playlist",
+        "subtitle": "Lunar New Year around the world",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "trung_thu",
+      "name": "Trung thu",
+      "starts_at": "2028-09-23T00:00:00+07:00",
+      "ends_at": "2028-10-06T00:00:00+07:00",
+      "effect": "lanterns",
+      "dark": {
+        "accent": "#FFB86B",
+        "banner_from": "#1B1E3F",
+        "banner_to": "#302B5E",
+        "banner_border": "#E89A3C",
+        "banner_title": "#FFD9A0",
+        "banner_body": "#E0DAF0",
+        "badge_fill": "#E89A3C",
+        "badge_ink": "#1B1E3F"
+      },
+      "light": {
+        "accent": "#9A4A00",
+        "banner_from": "#FFF5E8",
+        "banner_to": "#FDE8CC",
+        "banner_border": "#E89A3C",
+        "banner_title": "#5C2C00",
+        "banner_body": "#5A4030",
+        "badge_fill": "#302B5E",
+        "badge_ink": "#FFD9A0"
+      },
+      "playlist": {
+        "title": "Mid-Autumn playlist",
+        "subtitle": "Moon festivals, mooncakes and stories",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "halloween",
+      "name": "Halloween",
+      "starts_at": "2028-10-24T00:00:00+07:00",
+      "ends_at": "2028-11-01T00:00:00+07:00",
+      "effect": "bats",
+      "dark": {
+        "accent": "#FFA552",
+        "banner_from": "#1F1430",
+        "banner_to": "#3A1F4D",
+        "banner_border": "#E07B24",
+        "banner_title": "#FFC48A",
+        "banner_body": "#E3D6EE",
+        "badge_fill": "#E07B24",
+        "badge_ink": "#1F1430"
+      },
+      "light": {
+        "accent": "#9C4200",
+        "banner_from": "#FFF2E8",
+        "banner_to": "#FBE4D3",
+        "banner_border": "#E07B24",
+        "banner_title": "#5A2600",
+        "banner_body": "#5C3A2E",
+        "badge_fill": "#3A1F4D",
+        "badge_ink": "#FFC48A"
+      },
+      "playlist": {
+        "title": "Halloween playlist",
+        "subtitle": "Spooky stories, history and costumes",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "noel",
+      "name": "Noel",
+      "starts_at": "2028-12-15T00:00:00+07:00",
+      "ends_at": "2028-12-27T00:00:00+07:00",
+      "effect": "snow",
+      "dark": {
+        "accent": "#F2A7A0",
+        "banner_from": "#0E3B2C",
+        "banner_to": "#155238",
+        "banner_border": "#C9A45C",
+        "banner_title": "#F6E7B4",
+        "banner_body": "#D3E6DA",
+        "badge_fill": "#C9A45C",
+        "badge_ink": "#0E3B2C"
+      },
+      "light": {
+        "accent": "#B3261E",
+        "banner_from": "#EEF6F1",
+        "banner_to": "#E0EFE6",
+        "banner_border": "#C9A45C",
+        "banner_title": "#0E3B2C",
+        "banner_body": "#2F4F40",
+        "badge_fill": "#155238",
+        "badge_ink": "#F6E7B4"
+      },
+      "playlist": {
+        "title": "Christmas playlist",
+        "subtitle": "Holiday stories, songs and traditions",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    },
+    {
+      "id": "new_year",
+      "name": "New Year",
+      "starts_at": "2028-12-27T00:00:00+07:00",
+      "ends_at": "2029-01-04T00:00:00+07:00",
+      "effect": "fireworks",
+      "dark": {
+        "accent": "#F2D06B",
+        "banner_from": "#141B3A",
+        "banner_to": "#24306A",
+        "banner_border": "#C9A45C",
+        "banner_title": "#FFE3A3",
+        "banner_body": "#D5DAF0",
+        "badge_fill": "#C9A45C",
+        "badge_ink": "#141B3A"
+      },
+      "light": {
+        "accent": "#8A6100",
+        "banner_from": "#EFF1FA",
+        "banner_to": "#E2E6F6",
+        "banner_border": "#C9A45C",
+        "banner_title": "#1E2A5E",
+        "banner_body": "#3A4470",
+        "badge_fill": "#24306A",
+        "badge_ink": "#FFE3A3"
+      },
+      "playlist": {
+        "title": "New Year playlist",
+        "subtitle": "Fresh starts, goals and good habits",
+        "video_ids": [
+          "FbSNfj2S6Pw",
+          "iGeXGdYE7UE",
+          "m4sSThxGQL4",
+          "R13BD8qKeTg",
+          "cRDgnLa42PQ",
+          "XBk9KywTIgk"
+        ],
+        "sample": true
+      }
+    }
+  ]
+}

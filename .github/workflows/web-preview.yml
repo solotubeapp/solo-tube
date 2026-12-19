@@ -1,0 +1,154 @@
+# Builds the Flutter web app in static-snapshot mode and deploys it to the
+# solotube-preview Firebase Hosting site. Auth is keyless: GitHub's OIDC token is
+# exchanged through Workload Identity Federation (pool "github", provider
+# "solo-tube-repo", only this repository may use it) for a short-lived token of the
+# github-web-deploy service account (Firebase Hosting Admin + Service Usage
+# Consumer). No service-account key exists anywhere; these ids are not secrets. The snapshot data
+# (catalog, subtitles, dictionary) comes from deploy/web-preview/data, exported
+# with `stctl export-static`.
+name: web-preview
+on:
+  workflow_dispatch:
+    inputs:
+      deploy: {description: "Deploy to solotube-preview if the gate passes", type: boolean, default: false}
+      record: {description: "Record the Safari gate lanes as videos", type: boolean, default: false}
+      channel: {description: "Also deploy the build to this Firebase preview channel (not the live site) for a hand check, without waiting for the gate", type: string, default: ""}
+  push:
+    # pg79ng (wave 1) deploys the live preview; the wave 2 branch deploys to the
+    # "wave2" preview channel (its own URL) so both can be reviewed side by side.
+    branches: ["main", "claude/project-thread-pg79ng", "claude/project-thread-2x2b6p"]
+    paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+  statuses: write
+# Per branch: a run on a side branch never cancels the main branch's run.
+concurrency: {group: 'web-preview-${{ github.ref }}', cancel-in-progress: true}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The stand-in YouTube player the gate scripts use off macOS (no dependencies).
+      - name: Fake YouTube unit tests
+        timeout-minutes: 2
+        run: node --test deploy/web-preview/e2e/fake-youtube.test.mjs
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - name: Build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define=DATA_SOURCE=static
+      - name: Assemble site
+        run: |
+          rm -rf deploy/web-preview/public
+          cp -r app/build/web deploy/web-preview/public
+          cp -r deploy/web-preview/data deploy/web-preview/public/data
+      - uses: actions/upload-artifact@v4
+        with: {name: site, path: deploy/web-preview/public, retention-days: 3}
+
+  # Deploy gate (Quoc, 2026-12-18): a tap starts the video and YouTube's own UI
+  # never shows over the player, in real Mobile Safari on an iPhone (iOS
+  # Simulator), one parallel job per video. Nothing deploys if it fails.
+  gate:
+    needs: build
+    # A manual run that only fills a preview channel for a hand check skips it.
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy || inputs.channel == ''
+    uses: ./.github/workflows/sim-gate.yml
+    with:
+      record: ${{ github.event_name == 'workflow_dispatch' && inputs.record == true }}
+
+  # The gate's screen recordings as a pre-release (artifacts can't be fetched
+  # from everywhere; release assets can).
+  videos:
+    needs: gate
+    if: always()
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: "sim-gate-*", path: gate, merge-multiple: true}
+      - name: Publish the recordings
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls gate/flow-* >/dev/null 2>&1 || { echo "no recordings"; exit 0; }
+          tag="sim-video-${{ github.run_id }}"
+          gh release create "$tag" gate/flow-* --repo "${{ github.repository }}" --prerelease \
+            --title "Safari gate recordings ${{ github.run_id }}" --notes "iOS Simulator screen recordings of the Safari gate lanes." \
+            || { sleep 20; gh release create "$tag" gate/flow-* --repo "${{ github.repository }}" --prerelease --title "Safari gate recordings ${{ github.run_id }}" --notes "Recordings"; }
+
+  # Feature gate (WebKit, iPhone profile): what the sim gate does not cover.
+  features:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      # Clips loop at their end and Replay works, the next clip plays, dictation
+      # plays / replays each sentence from its start; no YouTube UI over the clips.
+      - name: Clips and Dictation play right (WebKit, iPhone)
+        working-directory: deploy/web-preview/e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install webkit
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/data/clips.json >/dev/null && break; sleep 1; done
+          node yt-features.mjs http://127.0.0.1:8080
+      - name: Keep gate screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: yt-features-gate, path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
+
+  deploy:
+    needs: [gate, features]
+    # The live site (wave 1) deploys only on a manual run (workflow_dispatch with
+    # deploy=true) while its fixes are in flight; the wave 2 branch deploys its
+    # "wave2" preview channel on every push that passes the gates.
+    if: github.ref_name == 'claude/project-thread-2x2b6p' || (github.event_name == 'workflow_dispatch' && inputs.deploy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
+          service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
+      - name: Deploy (live site)
+        if: github.ref_name != 'claude/project-thread-2x2b6p'
+        working-directory: deploy/web-preview
+        run: npx --yes firebase-tools@16 deploy --only hosting:solotube-preview --project solotube-app --non-interactive
+      - name: Deploy (wave2 preview channel)
+        if: github.ref_name == 'claude/project-thread-2x2b6p'
+        working-directory: deploy/web-preview
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          npx --yes firebase-tools@16 hosting:channel:deploy wave2 --only solotube-preview --expires 30d --project solotube-app --non-interactive --json > channel.json
+          url=$(node -e 'const j=require("./channel.json");const r=j.result||{};const v=Object.values(r)[0]||{};console.log(v.url||"")')
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
+          # Publish the channel URL as a commit status so it can be read without the logs.
+          gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" -f state=success -f context=web-preview/wave2 -f target_url="$url" -f description="wave2 preview deployed"
+
+  # A temporary preview URL (solotube-preview--<channel>-<hash>.web.app, 7 days) for
+  # checking a build by hand before it goes live; never touches the live site.
+  channel:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.channel != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
+          service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
+      - name: Deploy to the preview channel
+        working-directory: deploy/web-preview
+        env: {CHANNEL: "${{ inputs.channel }}"}
+        run: npx --yes firebase-tools@16 hosting:channel:deploy "$CHANNEL" --only solotube-preview --expires 7d --project solotube-app --non-interactive

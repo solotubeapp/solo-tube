@@ -1,0 +1,149 @@
+.page {
+  padding-block: 24px 96px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+
+.hero {
+  display: grid;
+  gap: 20px;
+  padding: clamp(24px, 4vw, 40px);
+  border-radius: 24px;
+  background: radial-gradient(70% 120% at 100% 0%, var(--glow), transparent 60%), var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+@media (min-width: 760px) {
+  .hero {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 28px;
+  }
+  .heroNoAvatar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+.avatar {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(140deg, #3a3a3a, #1a1a1a);
+  color: #fafafa;
+  font-size: 34px;
+  font-weight: 800;
+  border: 1px solid var(--border);
+}
+
+.avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.heading {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.eyebrow {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  font-size: clamp(28px, 4vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.desc {
+  color: var(--muted);
+  max-width: 680px;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: var(--text2);
+}
+
+.stats b {
+  color: var(--text);
+}
+
+.actions {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topics [aria-current='page'] {
+  background: var(--primary-fill);
+  color: var(--primary-ink);
+  border-color: transparent;
+}
+
+.listHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.listHead h2 {
+  font-size: 22px;
+}
+
+.listHead p {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.grid {
+  display: grid;
+  gap: 28px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 48px 20px;
+  text-align: center;
+  border-radius: 20px;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+}
+
+.list {
+  display: grid;
+  gap: 20px;
+}

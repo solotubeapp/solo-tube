@@ -1,0 +1,22 @@
+.env
+*.env.local
+**/.env
+!backend/.env.example
+*.log
+/backend/bin/
+# Flutter
+app/.dart_tool/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/ios/Pods/
+app/ios/.symlinks/
+app/android/.gradle/
+app/android/local.properties
+app/**/GoogleService-Info.plist.bak
+.DS_Store
+.idea/
+deploy/web-preview/public/
+deploy/web-preview/e2e/node_modules/
+deploy/web-preview/e2e/out/

@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      /* Solo Tube: YouTube's own UI (title bar, avatar, "More videos", share,
+         "Watch on YouTube", paid promotion label, recommendations) must never show.
+         1. Where this page can reach into the player's frame (the app's webviews:
+            the page's base URL is the player's own origin), stHideChrome() adds
+            a style there that turns that UI off (ST_HIDE below): nothing is drawn
+            over the video and nothing is cropped.
+         2. Where it cannot (the web: the player is a cross-origin frame), the page
+            crops instead (html.st-crop): the player is made taller than the video
+            by --st-crop above and below and only the video's own 16:9 rectangle is
+            shown, so YouTube's UI, anchored to the player's top and bottom edges,
+            is drawn outside the visible area. The video is not enlarged.
+         During an ad (stSetAd) both are lifted so its Skip button can be reached.
+         No transform on the clipping box: WebKit lets video layers escape
+         transform + overflow clips. */
+      html {
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        pointer-events: <<pointerEvents>>;
+      }
+
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        pointer-events: inherit;
+      }
+
+      /* --st-box-*: the box in whole device pixels, set by stBox() (a box a
+         fraction of a pixel short of the frame left a black hairline at its
+         edges); the CSS values are the fallback until it runs. */
+      html.st-crop .embed-container {
+        --st-w: var(--st-box-w, min(100vw, calc(100vh * 16 / 9)));
+        --st-h: var(--st-box-h, min(100vh, calc(100vw * 9 / 16)));
+        position: absolute;
+        left: var(--st-box-l, calc((100vw - var(--st-w)) / 2));
+        top: var(--st-box-t, calc((100vh - var(--st-h)) / 2));
+        width: var(--st-w);
+        height: var(--st-h);
+        overflow: hidden;
+        isolation: isolate;
+        pointer-events: inherit;
+      }
+
+      .embed-container iframe,
+      .embed-container object,
+      .embed-container embed {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100% !important;
+        height: 100% !important;
+        border: 0;
+        pointer-events: inherit;
+      }
+
+      html.st-crop .embed-container iframe,
+      html.st-crop .embed-container object,
+      html.st-crop .embed-container embed {
+        /* 128px: YouTube's top bar is 52px; with the paid-promotion label
+           under it (one or two lines) it reaches 122px; the bottom row is 50px.
+           30% on large players, where the UI may scale up. */
+        --st-crop: max(128px, calc(var(--st-h) * 0.3));
+        position: absolute;
+        top: calc(var(--st-crop) * -1);
+        left: 0;
+        width: 100% !important;
+        height: calc(100% + var(--st-crop) * 2) !important;
+        border: 0;
+        pointer-events: inherit;
+      }
+
+      html.st-crop.st-uncrop .embed-container {
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      html.st-crop.st-uncrop .embed-container iframe,
+      html.st-crop.st-uncrop .embed-container object,
+      html.st-crop.st-uncrop .embed-container embed {
+        top: 0;
+        height: 100% !important;
+      }
+    </style>
+    <title>Youtube Player</title>
+  </head>
+
+  <body>
+    <div class="embed-container">
+      <div id="<<playerId>>"></div>
+    </div>
+
+    <script>
+      var tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      var firstScriptTag = document.getElementsByTagName("script")[0];
+      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+      var platform = "<<platform>>";
+      var isMobile = platform === 'android' || platform === 'ios';
+      var host = "<<host>>";
+      var player;
+      var timerId;
+
+      function onYouTubeIframeAPIReady() {
+        player = new YT.Player("<<playerId>>", {
+          host: host,
+          playerVars: <<playerVars>>,
+          events: {
+            onReady: function (event) {
+              stHideChrome();
+              if (isMobile) handleFullScreenForMobilePlatform();
+              sendMessage('Ready', event);
+            },
+            onStateChange: function (event) {
+              stHideChrome();
+              if (event.data == 1) stCheckHidden();
+              clearInterval(timerId);
+              sendMessage('StateChange', event.data);
+              if (event.data == 1) {
+                timerId = setInterval(function () {
+                  var state = {
+                    'currentTime': player.getCurrentTime(),
+                    'loadedFraction': player.getVideoLoadedFraction()
+                  };
+
+                  sendMessage('VideoState', JSON.stringify(state));
+                }, <<videoStateUpdateInterval>>);
+              }
+            },
+            onPlaybackQualityChange: function (event) {
+              sendMessage('PlaybackQualityChange', event.data);
+            },
+            onPlaybackRateChange: function (event) {
+              sendMessage('PlaybackRateChange', event.data);
+            },
+            onApiChange: function (event) {
+              sendMessage('ApiChange', event.data);
+            },
+            onError: function (event) {
+              sendMessage('PlayerError', event.data);
+            },
+            onAutoplayBlocked: function (event) {
+              sendMessage('AutoplayBlocked', event.data);
+            },
+          },
+        });
+        var stFrame = document.querySelector('.embed-container iframe');
+        if (stFrame) stFrame.addEventListener('load', stHideChrome);
+        stHideChrome();
+        stFit();
+      }
+
+      // Solo Tube: YouTube's UI inside the player's frame. All of it sits in
+      // .ytPlayerControlsContainerHost (2026 player, phone and desktop); the older
+      // ytp- classes are listed in case a player still uses them. It is faded
+      // out, not removed, so YouTube's own scripts keep working; during an ad
+      // (html.st-ad, or YouTube's .ad-showing where :has() exists) it shows.
+      var ST_HIDE = [
+        'html:not(.st-ad) .ytPlayerControlsContainerHost,',
+        'html:not(.st-ad) .ytp-chrome-top, html:not(.st-ad) .ytp-chrome-bottom,',
+        'html:not(.st-ad) .ytp-pause-overlay, html:not(.st-ad) .ytp-watermark,',
+        'html:not(.st-ad) .ytp-paid-content-overlay, html:not(.st-ad) .ytp-large-play-button,',
+        'html:not(.st-ad) .ytp-endscreen-content, html:not(.st-ad) .ytp-ce-element,',
+        'html:not(.st-ad) .ytp-cards-teaser, html:not(.st-ad) .ytp-gradient-top,',
+        'html:not(.st-ad) .ytp-gradient-bottom, html:not(.st-ad) .ytp-impression-link,',
+        '.ytp-caption-window-container',
+        '{ opacity: 0 !important; pointer-events: none !important; }'
+      ].join('\n');
+      var ST_AD = 'html body:has(.ad-showing, .ad-interrupting) .ytPlayerControlsContainerHost' +
+        ' { opacity: 1 !important; pointer-events: auto !important; }';
+      var stCropped = false;
+      var stAd = false;
+
+      // Turns YouTube's UI off inside the player's frame, or crops if the frame
+      // cannot be reached. Safe to call any number of times.
+      function stHideChrome() {
+        if (stCropped) return;
+        var f = document.querySelector('.embed-container iframe');
+        if (!f) return;
+        try {
+          var doc = f.contentDocument;
+          if (!doc) throw new Error('no access');
+          // Still the initial blank document: the player's page is not there yet.
+          if (!doc.location || doc.location.href === 'about:blank') return;
+          if (!doc.getElementById('st-hide')) {
+            var st = doc.createElement('style');
+            st.id = 'st-hide';
+            st.textContent = ST_HIDE;
+            (doc.head || doc.documentElement).appendChild(st);
+            var ad = doc.createElement('style');
+            ad.textContent = ST_AD; // an engine without :has() drops this rule only
+            (doc.head || doc.documentElement).appendChild(ad);
+          }
+          doc.documentElement.classList.toggle('st-ad', stAd);
+        } catch (e) {
+          stCropped = true;
+          document.documentElement.classList.add('st-crop');
+          stFit();
+        }
+      }
+
+      // The containers ST_HIDE turns off. If YouTube's player is built and has none
+      // of them (YouTube renamed its classes), the style hides nothing: the page
+      // crops instead, as on the web, so YouTube's UI still never shows.
+      var ST_KNOWN = '.ytPlayerControlsContainerHost, .ytp-chrome-top, .ytp-chrome-bottom';
+      var stChecked = false;
+
+      // Called when playback starts (YouTube's UI is built by then). Safe to call
+      // any number of times.
+      function stCheckHidden() {
+        if (stCropped || stChecked) return;
+        var f = document.querySelector('.embed-container iframe');
+        try {
+          var doc = f && f.contentDocument;
+          if (!doc || !doc.location || doc.location.href === 'about:blank') return;
+          if (!doc.querySelector('.html5-video-player, video')) return; // not built yet
+          stChecked = true;
+          if (doc.querySelector(ST_KNOWN)) return;
+        } catch (e) {
+          return; // out of reach: stHideChrome crops already
+        }
+        if (window.console) console.warn('Solo Tube: YouTube UI not found by class; cropping instead');
+        stCropped = true;
+        document.documentElement.classList.add('st-crop');
+        stFit();
+      }
+
+      // The cropped box in whole device pixels: within a pixel and a half of the
+      // frame it takes the frame (16:9 within rounding), otherwise 16:9 rounded up
+      // to a device pixel and centred on a device pixel. Pure: (frame width,
+      // height, devicePixelRatio) -> {w, h, l, t} in CSS pixels.
+      function stBoxFor(W, H, dpr) {
+        dpr = dpr || 1;
+        var w = Math.min(W, H * 16 / 9), h = Math.min(H, W * 9 / 16);
+        if (W - w < 1.5) w = W;
+        if (H - h < 1.5) h = H;
+        w = Math.min(W, Math.ceil(w * dpr - 0.01) / dpr);
+        h = Math.min(H, Math.ceil(h * dpr - 0.01) / dpr);
+        return { w: w, h: h, l: Math.floor((W - w) / 2 * dpr) / dpr, t: Math.floor((H - h) / 2 * dpr) / dpr };
+      }
+
+      function stBox() {
+        var b = stBoxFor(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+        var st = document.documentElement.style;
+        st.setProperty('--st-box-w', b.w + 'px');
+        st.setProperty('--st-box-h', b.h + 'px');
+        st.setProperty('--st-box-l', b.l + 'px');
+        st.setProperty('--st-box-t', b.t + 'px');
+      }
+
+      // Solo Tube: an ad plays (true) or not (false). See the style above.
+      function stSetAd(on) {
+        stAd = !!on;
+        document.documentElement.classList.toggle('st-uncrop', stAd);
+        stHideChrome();
+        stFit();
+      }
+
+      // Tells the player its real size (native webviews size it from setSize), and
+      // lays the cropped box out in whole device pixels.
+      function stFit() {
+        stBox();
+        if (!player || platform === 'web' || !player.setSize) return;
+        var f = document.querySelector('.embed-container iframe');
+        if (f) player.setSize(f.clientWidth, f.clientHeight);
+      }
+
+      window.addEventListener('message', (event) => {
+        try {
+          var data = JSON.parse(event.data);
+
+          if(data.function){
+            var rawFunction = data.function.replaceAll('<<quote>>', '"');
+            var result = _safeCall(rawFunction);
+
+            if(data.key) {
+              var message = {}
+              message[data.key] = result
+              var messageString = JSON.stringify(message);
+
+              event.source.postMessage(messageString , '*');
+            }
+          }
+        } catch (e) { }
+      }, false);
+
+      function _safeCall(rawFunction) {
+        var playerMatch = rawFunction.match(/^player\.(\w+)\(([\s\S]*)\);?$/);
+        if (playerMatch) {
+          var fn = playerMatch[1];
+          var argsStr = playerMatch[2].trim();
+          if (typeof player[fn] !== 'function') throw new Error('Unknown player method: ' + fn);
+          return argsStr ? player[fn](JSON.parse(argsStr)) : player[fn]();
+        }
+        var globalAllowlist = { getVideoData: getVideoData, getPlaylist: getPlaylist, getAvailablePlaybackRates: getAvailablePlaybackRates };
+        var globalMatch = rawFunction.match(/^(\w+)\(\);?$/);
+        if (globalMatch && globalMatch[1] in globalAllowlist) {
+          return globalAllowlist[globalMatch[1]]();
+        }
+        throw new Error('Disallowed function: ' + rawFunction);
+      }
+
+      window.onresize = stFit;
+      stBox();
+
+      function sendPlatformMessage(message) {
+        switch(platform) {
+           case 'android':
+             <<playerId>>.postMessage(message);
+             break;
+           case 'ios':
+           case 'macos':
+             <<playerId>>.postMessage(message, '*');
+             break;
+           case 'web':
+             window.parent.postMessage(message, '*');
+             break;
+         }
+      }
+
+      function sendMessage(key, data) {
+         var message = {};
+         message[key] = data;
+         message['playerId'] = '<<playerId>>';
+         var messageString = JSON.stringify(message);
+
+         sendPlatformMessage(messageString);
+      }
+
+      function getVideoData() {
+        return prepareDataForPlatform(player.getVideoData());
+      }
+
+      function getPlaylist() {
+        return prepareDataForPlatform(player.getPlaylist());
+      }
+
+      function getAvailablePlaybackRates(){
+        return prepareDataForPlatform(player.getAvailablePlaybackRates());
+      }
+
+      function prepareDataForPlatform(data) {
+        if(platform == 'android') return data;
+
+        return JSON.stringify(data);
+      }
+
+      function handleFullScreenForMobilePlatform() {
+        try {
+          var ytFrame = document.getElementsByTagName('iframe')[0].contentWindow.document;
+
+          ytFrame.addEventListener('click', function(e) {
+            if (e.target.closest('.fullscreen-icon')) {
+              e.stopPropagation();
+              e.preventDefault();
+              sendMessage('FullscreenButtonPressed', '');
+            }
+          }, true);
+        } catch (e) {
+          console.warn('youtube_player: fullscreen button setup failed', e);
+        }
+      }
+    </script>
+  </body>
+</html>
