@@ -318,6 +318,10 @@ Widget harness({
               builder: (_, _) => const Scaffold(body: Text('route:words')),
             ),
             GoRoute(
+              path: '/home',
+              builder: (_, _) => const Scaffold(body: Text('route:home')),
+            ),
+            GoRoute(
               path: '/signin',
               builder: (_, _) => const Scaffold(body: Text('route:signin')),
             ),
