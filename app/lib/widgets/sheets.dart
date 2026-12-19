@@ -206,9 +206,13 @@ class ConfirmSheet extends StatefulWidget {
     this.action,
     this.errorText,
     this.confirmKey,
+    this.cancelLabel = 'Cancel',
   });
 
   final String title, body, confirmLabel;
+
+  /// The second button, which pops false.
+  final String cancelLabel;
   final bool destructive;
   final Future<void> Function()? action;
   final String Function(Object error)? errorText;
@@ -304,7 +308,7 @@ class _ConfirmSheetState extends State<ConfirmSheet> {
               child: TextButton(
                 onPressed: _busy ? null : () => Navigator.of(context).pop(false),
                 style: TextButton.styleFrom(foregroundColor: p.text2),
-                child: const Text('Cancel', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                child: Text(widget.cancelLabel, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               ),
             ),
           ],

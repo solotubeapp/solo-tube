@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/core/platform/browser_history.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
@@ -17,6 +18,7 @@ import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 
+import '../platform/route_back_trap_test.dart' show FakeHistory;
 import '../support/fakes.dart';
 import '../support/harness.dart' show loadFonts;
 
@@ -205,12 +207,12 @@ void main() {
       expect(saved.shouldAskToRepickTopics, isFalse, reason: 'picked again');
     });
 
-    Future<LocalStore> pumpHome(WidgetTester tester, List<String> saved) async {
+    Future<LocalStore> pumpHome(WidgetTester tester, List<String> saved, {LocalStore? store}) async {
       await tester.runAsync(loadFonts);
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      final local = await _store({'onboarded': true, 'topics': saved});
+      final local = store ?? await _store({'onboarded': true, 'topics': saved});
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -235,7 +237,7 @@ void main() {
       return local;
     }
 
-    testWidgets('Pick topics opens the picker; Home never asks again', (tester) async {
+    testWidgets('Pick topics opens the picker; until topics are saved it asks again on the next start (QA round 7 Android M2)', (tester) async {
       final local = await pumpHome(tester, const ['7', '2']);
       final sheet = find.byKey(const ValueKey('topics-repick-sheet'));
       expect(sheet, findsOneWidget);
@@ -243,7 +245,27 @@ void main() {
       await tester.tap(find.text('Pick topics'));
       await tester.pumpAndSettle();
       expect(find.text('Topic picker'), findsOneWidget);
+      expect(local.shouldAskToRepickTopics, isTrue, reason: 'nothing saved yet');
+      // Saved: no more asking.
+      await local.setTopics([2, 5, 6]);
       expect(local.shouldAskToRepickTopics, isFalse);
+    });
+
+    testWidgets('closed without an answer: not again this run, again on the next start', (tester) async {
+      final local = await pumpHome(tester, const ['7']);
+      expect(find.byKey(const ValueKey('topics-repick-sheet')), findsOneWidget);
+      await tester.tapAt(const Offset(195, 60)); // the dim above the sheet
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('topics-repick-sheet')), findsNothing);
+      expect(local.shouldAskToRepickTopics, isTrue);
+      // Home again in the same run (another tab and back): no nagging.
+      await tester.pumpWidget(const SizedBox());
+      await pumpHome(tester, const ['7'], store: local);
+      expect(find.byKey(const ValueKey('topics-repick-sheet')), findsNothing);
+      // The next start (a new store over the same saved values): asked again.
+      await tester.pumpWidget(const SizedBox());
+      await pumpHome(tester, const ['7'], store: await LocalStore.open());
+      expect(find.byKey(const ValueKey('topics-repick-sheet')), findsOneWidget);
     });
 
     testWidgets('Not now closes it, for good', (tester) async {
@@ -253,7 +275,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('topics-repick-sheet')), findsNothing);
       expect(find.text('Topic picker'), findsNothing);
-      expect(local.shouldAskToRepickTopics, isFalse);
+      expect(local.shouldAskToRepickTopics, isFalse, reason: 'an answer: never asked again');
     });
 
     testWidgets('two topics left: says so', (tester) async {
@@ -321,6 +343,120 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.updates.last.topics, [2, 3, 5]);
       expect(find.text('Profile page'), findsOneWidget);
+    });
+
+    group('Back with picks not saved yet (QA round 7 Android M2)', () {
+      /// Settings > Topics opened from the Profile page, which Back returns to.
+      Future<(_ProfileRepo, LocalStore)> pumpFromProfile(WidgetTester tester, List<String> saved, {BrowserHistory? history}) async {
+        tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        final local = await _store({'onboarded': true, 'topics': saved});
+        final repo = _ProfileRepo();
+        final router = GoRouter(
+          initialLocation: '/profile',
+          routes: [
+            GoRoute(path: '/profile', builder: (_, _) => const Scaffold(body: Text('Profile page'))),
+            GoRoute(path: '/settings/topics', builder: (_, _) => TopicsScreen(editing: true, history: history)),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              localStoreProvider.overrideWithValue(local),
+              authServiceProvider.overrideWithValue(FakeAuth()),
+              repositoryProvider.overrideWithValue(repo),
+              seasonalPreviewProvider.overrideWithValue('none'),
+            ],
+            child: MaterialApp.router(theme: buildTheme(Brightness.dark), routerConfig: router),
+          ),
+        );
+        router.push('/settings/topics');
+        await tester.pumpAndSettle();
+        return (repo, local);
+      }
+
+      Future<void> pick(WidgetTester tester, List<String> names) async {
+        for (final n in names) {
+          await tester.tap(find.text(n));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      }
+
+      testWidgets('system Back asks; Save keeps them', (tester) async {
+        final (repo, local) = await pumpFromProfile(tester, const ['7']);
+        await pick(tester, ['Tech & AI', 'Travel', 'Food & Cooking']);
+        expect(find.text('3 selected'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Save your topics?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('topics-save-on-leave')));
+        await tester.pumpAndSettle();
+        expect(find.text('Profile page'), findsOneWidget);
+        expect(local.topics, [2, 5, 6]);
+        expect(repo.updates.last.topics, [2, 5, 6]);
+        expect(local.shouldAskToRepickTopics, isFalse);
+      });
+
+      testWidgets('the back button asks; Discard leaves them, and Home will ask again', (tester) async {
+        final (_, local) = await pumpFromProfile(tester, const ['7']);
+        await pick(tester, ['Tech & AI', 'Travel', 'Food & Cooking']);
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+        expect(find.text('Profile page'), findsOneWidget);
+        expect(local.topics, isEmpty);
+        expect(local.shouldAskToRepickTopics, isTrue);
+      });
+
+      testWidgets('closing the question stays on the picker with the picks', (tester) async {
+        await pumpFromProfile(tester, const ['7']);
+        await pick(tester, ['Tech & AI', 'Travel', 'Food & Cooking']);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(195, 60));
+        await tester.pumpAndSettle();
+        expect(find.text('Save your topics?'), findsNothing);
+        expect(find.text('3 selected'), findsOneWidget);
+      });
+
+      testWidgets('fewer than 3 picked, or nothing changed: Back leaves without asking', (tester) async {
+        await pumpFromProfile(tester, const ['7']);
+        await pick(tester, ['Tech & AI', 'Travel']);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Save your topics?'), findsNothing);
+        expect(find.text('Profile page'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await pumpFromProfile(tester, const ['1', '2', '3']);
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(find.text('Save your topics?'), findsNothing);
+        expect(find.text('Profile page'), findsOneWidget);
+      });
+
+      testWidgets('web: the browser\'s Back asks too', (tester) async {
+        final h = FakeHistory()
+          ..entries = 2
+          ..index = 1; // /profile, /settings/topics
+        final (_, local) = await pumpFromProfile(tester, const ['7'], history: h);
+        expect(h.index, 1, reason: 'nothing picked: Back leaves as usual');
+        await pick(tester, ['Tech & AI', 'Travel', 'Food & Cooking']);
+        expect(h.index, 2, reason: 'picks to lose arm a Back trap');
+        h.pressBack();
+        await tester.pumpAndSettle();
+        expect(h.routerSaw, isEmpty);
+        expect(find.text('Save your topics?'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('topics-save-on-leave')));
+        // The fake history doesn't drive the router, so the page stays, busy.
+        await tester.pump(const Duration(seconds: 1));
+        expect(local.topics, [2, 5, 6]);
+        expect(h.routerSaw, [0], reason: 'the trap\'s entry went first, then the page');
+        await tester.pumpWidget(const SizedBox());
+        expect(h.listener, isNull, reason: 'no trap left behind');
+      });
     });
   });
 
