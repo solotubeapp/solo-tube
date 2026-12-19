@@ -13,6 +13,7 @@ import '../../models/level.dart';
 import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../../widgets/common.dart';
+import '../../widgets/speed_choices.dart';
 import '../../widgets/tap_target.dart';
 import 'clip_logic.dart';
 import 'clip_player.dart';
@@ -436,7 +437,7 @@ class _ControlsRow extends ConsumerWidget {
     return Row(
       children: [
         ClipControl(icon: Icons.replay_rounded, label: 'Replay clip', onTap: pb?.replay),
-        ClipControl(text: '${_fmtRate(prefs.rate)}x', label: 'Playback speed', onTap: pb == null ? null : () => actions.onSpeed(pb)),
+        ClipControl(text: '${formatRate(prefs.rate)}x', label: 'Playback speed', onTap: pb == null ? null : () => actions.onSpeed(pb)),
         ClipControl(
           text: 'EN',
           label: 'English subtitles',
@@ -465,7 +466,6 @@ class _ControlsRow extends ConsumerWidget {
   }
 }
 
-String _fmtRate(double r) => r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
 
 /// A 36 px control of the clip row (in a full-size touch target): icon-only square,
 /// or a short text label; toggles turn green when on.

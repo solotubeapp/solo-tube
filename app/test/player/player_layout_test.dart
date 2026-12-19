@@ -180,6 +180,14 @@ void main() {
       expect(t.getSemantics(find.bySemanticsLabel('Auto-pause after each sentence')).flagsCollection.isToggled, Tristate.isTrue);
       await tapOverVideo(t, find.bySemanticsLabel('Playback speed'));
       expect(find.text('Playback speed'), findsOneWidget);
+      // Every speed in view at once, as chips (QA round 6 iPhone L1: "2x" was below the edge).
+      expect(find.byKey(const ValueKey('speed-chips')), findsOneWidget);
+      for (final r in ['0.5x', '0.75x', '1x', '1.25x', '1.5x', '2x']) {
+        final rect = t.getRect(find.descendant(of: find.byType(ChoiceChip), matching: find.text(r)));
+        expect(rect.bottom, lessThanOrEqualTo(sideways.height), reason: '$r is cut');
+        expect(rect.top, greaterThanOrEqualTo(0));
+      }
+      expect(t.getRect(find.byType(ChoiceChip).last).height, greaterThanOrEqualTo(48), reason: 'tap target');
       await t.tap(find.text('1.5x'));
       await t.pumpAndSettle();
       expect(find.text('1.5x'), findsOneWidget, reason: 'the chip shows the new speed');

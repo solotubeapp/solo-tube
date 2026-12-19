@@ -576,6 +576,25 @@ void main() {
     const sideways = Size(844, 390);
 
     for (final size in const [sideways, Size(667, 375)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: every playback speed in view, no scrolling (QA round 6 iPhone L1)', (tester) async {
+        final h = await pumpClips(tester, threeClips(), size: size);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Playback speed').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const ValueKey('speed-chips')), findsOneWidget);
+        for (final r in ['0.5x', '0.75x', '1x', '1.25x', '1.5x', '2x']) {
+          final rect = tester.getRect(find.descendant(of: find.byType(ChoiceChip), matching: find.text(r)));
+          expect(rect.bottom, lessThanOrEqualTo(size.height - 20), reason: '$r is cut');
+        }
+        await tester.tap(find.text('2x'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(h.recorder.of('a').calls, contains('rate:2.0'));
+      });
+    }
+
+    for (final size in const [sideways, Size(667, 375)]) {
       testWidgets('${size.width.toInt()}x${size.height.toInt()}: the video and channel on the left; the lines and controls beside them, above the tab bar', (
         tester,
       ) async {

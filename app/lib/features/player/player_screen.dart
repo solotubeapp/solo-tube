@@ -32,6 +32,7 @@ import 'subtitle_band.dart';
 import 'transcript.dart';
 import 'video_unavailable.dart'; // wave 3
 import '../../widgets/sheet_or_panel.dart';
+import '../../widgets/speed_choices.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_target.dart';
 import '../../widgets/nav.dart';
@@ -232,7 +233,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _pickSpeed() async {
-    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final r = await showAppSheet<double>(
       context: context,
       builder: (ctx) => _SheetFrame(
@@ -240,20 +240,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         // Own Material so the rows' ink shows over the sheet's decoration.
         child: Material(
           type: MaterialType.transparency,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final r in rates)
-                ListTile(
-                  title: Text(
-                    r == 1.0 ? 'Normal (1x)' : '${_fmtRate(r)}x',
-                    style: TextStyle(color: ctx.pal.text, fontWeight: FontWeight.w600),
-                  ),
-                  trailing: s.rate == r ? Icon(Icons.check_rounded, color: ctx.pal.accent) : null,
-                  onTap: () => Navigator.pop(ctx, r),
-                ),
-            ],
-          ),
+          child: SpeedChoices(current: s.rate, onPick: (r) => Navigator.pop(ctx, r), textColor: ctx.pal.text, checkColor: ctx.pal.accent),
         ),
       ),
     );
@@ -595,8 +582,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     ];
   }
 }
-
-String _fmtRate(double r) => r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
 
 /// Whether the video takes the whole screen: the web fullscreen, and a phone held
 /// sideways, where the page under a full-width video would be off screen (QA
@@ -1017,7 +1002,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                         _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
                         const SizedBox(width: 8),
                       ],
-                      _OverlayChip(text: '${_fmtRate(s.rate)}x', label: 'Playback speed', onTap: widget.onSpeed),
+                      _OverlayChip(text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: widget.onSpeed),
                       const SizedBox(width: 8),
                       _OverlayChip(icon: Icons.repeat_one_rounded, label: 'Loop this sentence', toggled: s.rules.loop, onTap: () => s.setLoop(!s.rules.loop)),
                       const SizedBox(width: 8),
@@ -1332,7 +1317,7 @@ class _ControlsRow extends ConsumerWidget {
       children: [
         _Chip(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, square: true),
         const SizedBox(width: 5),
-        _Chip(text: '${_fmtRate(s.rate)}x', label: 'Playback speed', onTap: onSpeed),
+        _Chip(text: '${formatRate(s.rate)}x', label: 'Playback speed', onTap: onSpeed),
         const SizedBox(width: 5),
         _Chip(
           text: 'EN',

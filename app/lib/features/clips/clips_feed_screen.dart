@@ -26,6 +26,7 @@ import 'clip_text.dart';
 import 'clip_view.dart';
 import 'clips_controller.dart';
 import '../../widgets/sheet_or_panel.dart';
+import '../../widgets/speed_choices.dart';
 import '../../widgets/sheets.dart';
 
 const _clipsBg = Color(0xFF181818);
@@ -379,7 +380,6 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
   }
 
   Future<void> _pickSpeed(ClipPlayback pb) async {
-    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final current = ref.read(playerPrefsProvider).rate;
     final r = await showAppSheet<double>(
       context: context,
@@ -401,15 +401,11 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: StColors.text),
                 ),
               ),
-              for (final r in rates)
-                ListTile(
-                  title: Text(
-                    r == 1.0 ? 'Normal (1x)' : '${r == r.roundToDouble() ? r.toInt() : r}x',
-                    style: const TextStyle(color: StColors.text, fontWeight: FontWeight.w600),
-                  ),
-                  trailing: current == r ? const Icon(Icons.check_rounded, color: StColors.green) : null,
-                  onTap: () => Navigator.pop(ctx, r),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: SpeedChoices(current: current, onPick: (r) => Navigator.pop(ctx, r), textColor: StColors.text, checkColor: StColors.green),
                 ),
+              ),
             ],
           ),
         ),
