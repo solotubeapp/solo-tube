@@ -18,6 +18,11 @@
 // (`fakeAd00001`), the ad's duration and its own clock from 0, as YouTube does; then
 // it goes back to the video where it was.
 //
+// YouTube refusing playback, only when asked for (E2E_FAKE_REFUSE, or the `refuse`
+// option): `E2E_FAKE_REFUSE=150` cues videos as usual, but asking one to play fires
+// onError with that code and nothing plays, as YouTube's bot check ("Sign in to
+// confirm you're not a bot") does on CI runners.
+//
 // Test hooks, on the page: `window.__yt` lists the players; `player.__f` reads the
 // state and sets the clock (`t`), the id (`video`) or the state (`setState`), to
 // simulate a frozen clock or buffering; `window.__readyDelay` (ms) delays onReady, to
@@ -50,9 +55,18 @@ export function parseAd(value) {
   return { seconds: Number(m[1]), at: m[2] == null ? 0 : Number(m[2]) };
 }
 
-/// The IFrame API script, with [durations] (by id) and [ad] ({seconds, at} or null).
-export function fakeApi({ durations = {}, ad = null } = {}) {
+/// `E2E_FAKE_REFUSE` as an error code (e.g. 150), or null for none.
+export function parseRefuse(value) {
+  if (value == null || value === '' || value === '0') return null;
+  if (!/^\d+$/.test(String(value).trim())) throw new Error(`E2E_FAKE_REFUSE: expected a YouTube error code such as 150, got "${value}"`);
+  return Number(value);
+}
+
+/// The IFrame API script, with [durations] (by id), [ad] ({seconds, at} or null) and
+/// [refuse] (an error code fired instead of playing, or null).
+export function fakeApi({ durations = {}, ad = null, refuse = null } = {}) {
   return `(() => {
+  const REFUSE = ${JSON.stringify(refuse)};
   const DURS = ${JSON.stringify(durations)};
   const AD = ${JSON.stringify(ad)};
   const AD_ID = ${JSON.stringify(AD_VIDEO_ID)};
@@ -94,13 +108,14 @@ export function fakeApi({ durations = {}, ad = null } = {}) {
       inAd = null; adDone = false;
       video = v; t = Number(start) || 0;
       f.src = 'https://www.youtube.com/embed/' + v + '?enablejsapi=1';
+      if (play && REFUSE != null) { setState(S.UNSTARTED); fire('onError', REFUSE); return; }
       setState(play ? S.PLAYING : S.CUED);
       if (play) advance();
     };
     const p = {
       cueVideoById: (v, s) => open(v, s, false),
       loadVideoById: (v, s) => open(v, s, true),
-      playVideo: () => { advance(); if (video) { setState(S.PLAYING); advance(); } },
+      playVideo: () => { advance(); if (!video) return; if (REFUSE != null) { fire('onError', REFUSE); return; } setState(S.PLAYING); advance(); },
       pauseVideo: () => { advance(); if (state === S.PLAYING || state === S.BUFFERING) setState(S.PAUSED); },
       stopVideo: () => { advance(); setState(S.CUED); },
       // YouTube ignores seeks during an ad.
@@ -139,10 +154,11 @@ export function fakeApi({ durations = {}, ad = null } = {}) {
 const EMBED = '<!doctype html><html><body style="margin:0;background:#111"></body></html>';
 
 /// Serves the fake to every page of the Playwright [context]. Options:
-/// `durations` (by id; the catalog's by default) and `ad` ({seconds, at}, or
-/// parsed from E2E_FAKE_AD by default).
-export async function installFakeYoutube(context, { durations = catalogDurations(), ad = parseAd(process.env.E2E_FAKE_AD) } = {}) {
-  const body = fakeApi({ durations, ad });
+/// `durations` (by id; the catalog's by default), `ad` ({seconds, at}, or parsed
+/// from E2E_FAKE_AD by default) and `refuse` (an error code, or parsed from
+/// E2E_FAKE_REFUSE by default).
+export async function installFakeYoutube(context, { durations = catalogDurations(), ad = parseAd(process.env.E2E_FAKE_AD), refuse = parseRefuse(process.env.E2E_FAKE_REFUSE) } = {}) {
+  const body = fakeApi({ durations, ad, refuse });
   await context.route(/^https:\/\/www\.youtube\.com\/iframe_api/, (r) => r.fulfill({ contentType: 'text/javascript', body }));
   await context.route(/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//, (r) => r.fulfill({ contentType: 'text/html', body: EMBED }));
   await context.route(/^https:\/\/i\.ytimg\.com\//, (r) => r.fulfill({ status: 404, body: '' }));

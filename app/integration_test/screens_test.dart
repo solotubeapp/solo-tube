@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/features/home/video_card.dart';
 import 'package:solo_tube/features/player/subtitle_band.dart';
+import 'package:solo_tube/features/player/video_unavailable.dart';
 import 'package:solo_tube/features/translate/word_sheet.dart';
 import 'package:solo_tube/main.dart' as app;
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -76,6 +77,11 @@ void main() {
       } catch (e) {
         failures.add('$name: ${e.toString().split('\n').first}');
         debugPrint('STEP FAILED $name: $e');
+        // Where the app was, for the log (the screenshots may not be reachable).
+        try {
+          final texts = find.byType(Text).hitTestable().evaluate().map((e) => (e.widget as Text).data ?? '').where((x) => x.isNotEmpty).take(20);
+          debugPrint('  on screen: ${GoRouter.of(t.element(find.byType(Scaffold).last)).routerDelegate.currentConfiguration.uri} | ${texts.join(' | ')}');
+        } catch (_) {}
       }
       for (final e in errors.skip(before)) {
         failures.add('$name: $e');
@@ -92,8 +98,14 @@ void main() {
       await wait(600);
     }
 
+    // A button by its label, or by its tooltip (an IconButton's 'Back'). One that a
+    // tap reaches first: natively the player's overlay may hold a second, covered
+    // copy (its Back under YouTube's loading cover).
     Future<void> tapLabel(String label) async {
-      final f = find.bySemanticsLabel(label);
+      var f = find.bySemanticsLabel(label).hitTestable();
+      if (f.evaluate().isEmpty) f = find.byTooltip(label).hitTestable();
+      if (f.evaluate().isEmpty) f = find.bySemanticsLabel(label);
+      if (f.evaluate().isEmpty) f = find.byTooltip(label);
       if (f.evaluate().isEmpty) throw StateError('no "$label" on screen');
       await t.tap(f.first, warnIfMissed: false);
       await wait(600);
@@ -118,23 +130,45 @@ void main() {
     bool playing() => state() == PlayerState.playing || state() == PlayerState.buffering;
 
     // YouTube refuses playback on some CI runners ("Sign in to confirm you're not
-    // a bot"); the app then shows its can't-play line. Steps that need a playing
-    // video are reported BLOCKED (skipped), not failed (owner's rule).
+    // a bot"); the app then replaces the player with its "video unavailable" page
+    // (VideoUnavailableView), or shows its can't-play line under the video. Steps
+    // that need a playing video are reported BLOCKED (skipped), not failed (owner's
+    // rule). The steps that need no playback (speed sheet, transcript) run before
+    // the video is started, so the refusal can't take them away.
     var blocked = false;
-    bool cantPlayShown() => find.textContaining("can't play this video").evaluate().isNotEmpty;
+    // Also YouTube's player never loading on the runner (the app's "didn't load"
+    // line, after its own reload): nothing can play there either.
+    bool pageReplaced() => find.byType(VideoUnavailableView).evaluate().isNotEmpty;
+    bool playerStuck() => find.textContaining("The video didn't load").evaluate().isNotEmpty;
+    bool cantPlayShown() =>
+        pageReplaced() || playerStuck() || find.textContaining("can't play this video").evaluate().isNotEmpty;
+    String blockReason() => pageReplaced()
+        ? 'YouTube refused the video; the app shows its "video unavailable" page'
+        : playerStuck()
+        ? 'YouTube\'s player did not load on this runner; the app shows "The video didn\'t load"'
+        : 'YouTube refused playback; the app shows "YouTube can\'t play this video right now"';
     Future<void> needsPlayback(String name, Future<void> Function() body) async {
       if (blocked || cantPlayShown()) {
         blocked = true;
-        failures.add('BLOCKED $name: skipped, YouTube refused playback on this runner');
+        failures.add('BLOCKED $name: skipped, YouTube refused playback on this runner${cantPlayShown() ? ' (${blockReason()})' : ''}');
         return;
       }
-      await body();
+      try {
+        await body();
+      } catch (e) {
+        // YouTube refused the video while the step ran (the app swapped the player
+        // for its "video unavailable" page): the step could not be tested.
+        if (!cantPlayShown()) rethrow;
+        blocked = true;
+        failures.add('BLOCKED $name: YouTube refused playback on this runner during the step (${blockReason()}): $e');
+      }
     }
 
     // The app's controls hide 4 s after playback starts; a tap on the video shows them.
     Future<void> showControls(String button) async {
       for (var i = 0; i < 3; i++) {
-        final f = find.bySemanticsLabel(button);
+        // Hidden controls may also sit under the layer that takes taps on the video.
+        final f = find.bySemanticsLabel(button).hitTestable();
         if (f.evaluate().isNotEmpty) {
           final op = t.widgetList<AnimatedOpacity>(find.ancestor(of: f.first, matching: find.byType(AnimatedOpacity)));
           if (op.isEmpty || op.first.opacity > 0.5) return;
@@ -166,6 +200,28 @@ void main() {
     Future<void> tapBarrier(Offset at) async {
       await t.tapAt(at);
       await wait(1500);
+    }
+
+    // Closes the open word sheet by a tap outside it: beside a side panel, above a
+    // bottom sheet (where it sits depends on the screen and on fullscreen). If it
+    // stays open that is a failure, and it is closed through its route so the tour
+    // goes on.
+    Future<void> closeWordSheet(String name) async {
+      final sheet = find.byType(WordSheet);
+      if (sheet.evaluate().isEmpty) return;
+      final r = t.getRect(sheet.first);
+      final s = screen();
+      final at = r.left > 80
+          ? Offset(r.left / 2, s.height / 2)
+          : r.top > 80
+          ? Offset(s.width / 2, r.top / 2)
+          : Offset(s.width - (s.width - r.right) / 2, s.height / 2);
+      await tapBarrier(at);
+      if (sheet.evaluate().isNotEmpty) {
+        failures.add('$name: a tap outside the word sheet (at ${at.dx.round()},${at.dy.round()}; sheet at $r) did not close it');
+        Navigator.of(t.element(sheet.first)).pop();
+        await wait(1000);
+      }
     }
 
     if (_orientation == 'landscape') {
@@ -232,9 +288,10 @@ void main() {
         () =>
             cantPlayShown() ||
             (playerFinder.evaluate().isNotEmpty && state() != PlayerState.unknown && state() != PlayerState.unStarted),
-        ms: 45000,
+        // Natively the app reloads a player not ready in 30 s once, then says so.
+        ms: 75000,
       )) {
-        failures.add('player: the video was not ready after 45 s (YouTube state ${state()})');
+        failures.add('player: the video was not ready after 75 s (YouTube state ${state()})');
       }
       await shot('09-player-ready', waitMs: 1500);
       if (cantPlayShown()) {
@@ -242,27 +299,70 @@ void main() {
         for (var i = 0; i < failures.length; i++) {
           if (failures[i].startsWith('player:')) failures[i] = 'BLOCKED ${failures[i]}';
         }
-        throw StateError('BLOCKED: YouTube refused this video on this runner before it played');
+        throw StateError('BLOCKED: ${blockReason()}, before it played');
+      }
+    });
+    // No playback needed: the app's own sheets, on the player page before the video
+    // starts.
+    Future<void> beforePlay(String name, Future<void> Function() body) async {
+      if (pageReplaced()) {
+        failures.add('BLOCKED $name: skipped, ${blockReason()}');
+        return;
+      }
+      await body();
+    }
+    await step(
+      'speed',
+      () => beforePlay('speed', () async {
+        await tapLabel('Playback speed');
+        await shot('13-speed-sheet');
+        if (find.text('0.75x').evaluate().isEmpty) throw StateError('the speed sheet did not open');
+        await tapBarrier(const Offset(200, 60));
+        // A sheet kept under the subtitle line (a tablet) may not close on that tap.
+        if (find.text('0.75x').evaluate().isNotEmpty) {
+          Navigator.of(t.element(find.text('0.75x').first)).pop();
+          await wait(1000);
+        }
+      }),
+    );
+    await step(
+      'transcript',
+      () => beforePlay('transcript', () async {
+        await tapText('Transcript');
+        await shot('14-transcript', waitMs: 2500);
+        if (find.text('Tap a word or a line').evaluate().isEmpty) throw StateError('the transcript did not open');
+        await tapText('Hide');
+      }),
+    );
+    await step('play', () async {
+      if (blocked || cantPlayShown()) {
+        blocked = true;
+        throw StateError('BLOCKED: ${blockReason()}, before it played');
       }
       await showControls('Play');
       await tapLabel('Play');
-      if (!await waitFor(playing, ms: 20000)) {
+      // A refusal (the app swaps the player for its "video unavailable" page or its
+      // can't-play line) ends the wait as soon as it shows.
+      Future<Never> refused() async {
+        blocked = true;
+        await shot('10-player-blocked');
+        // The earlier notes about this player were caused by the refusal too.
+        for (var i = 0; i < failures.length; i++) {
+          if (failures[i].startsWith('player:') || failures[i].startsWith('play:')) failures[i] = 'BLOCKED ${failures[i]}';
+        }
+        throw StateError('BLOCKED: the video did not play (YouTube state ${state()}): ${blockReason()}');
+      }
+
+      await waitFor(() => playing() || cantPlayShown(), ms: 20000);
+      if (!playing()) {
+        if (cantPlayShown()) await refused();
         failures.add(
-          "player: a tap on the app's Play button did not start playback (YouTube state ${state()}); started it through the controller",
+          "play: a tap on the app's Play button did not start playback (YouTube state ${state()}); started it through the controller",
         );
         if (playerFinder.evaluate().isNotEmpty) controller().playVideo();
-        if (!await waitFor(() => playing() || cantPlayShown(), ms: 20000) || cantPlayShown()) {
-          if (cantPlayShown()) {
-            blocked = true;
-            await shot('10-player-blocked');
-            // The earlier notes about this player were caused by the refusal too.
-            for (var i = 0; i < failures.length; i++) {
-              if (failures[i].startsWith('player:')) failures[i] = 'BLOCKED ${failures[i]}';
-            }
-            throw StateError('BLOCKED: the video did not play (YouTube state ${state()}); YouTube refused this runner');
-          }
-          throw StateError('the video did not play (YouTube state ${state()})');
-        }
+        await waitFor(() => playing() || cantPlayShown(), ms: 20000);
+        if (cantPlayShown()) await refused();
+        if (!playing()) throw StateError('the video did not play (YouTube state ${state()})');
       }
       // A subtitle line under the video.
       await waitFor(
@@ -280,20 +380,9 @@ void main() {
         await shot('11-word-sheet', waitMs: 2500);
         await tapText('Save word');
         await shot('12-word-saved');
-        await tapBarrier(const Offset(200, 60));
-        if (find.byType(WordSheet).evaluate().isNotEmpty) throw StateError('the word sheet did not close');
+        await closeWordSheet('word sheet');
       }),
     );
-    await step('speed', () async {
-      await tapLabel('Playback speed');
-      await shot('13-speed-sheet');
-      await tapBarrier(const Offset(200, 60));
-    });
-    await step('transcript', () async {
-      await tapText('Transcript');
-      await shot('14-transcript', waitMs: 2500);
-      await tapText('Hide');
-    });
     await step(
       'fullscreen',
       () => needsPlayback('fullscreen', () async {
@@ -309,7 +398,7 @@ void main() {
         await waitFor(() => overlayLine.evaluate().isNotEmpty, ms: 15000);
         if (await tapWord(overlayLine)) {
           await shot('16b-fullscreen-word-sheet', waitMs: 2000);
-          await tapBarrier(Offset(screen().width * 0.15, screen().height / 2));
+          await closeWordSheet('fullscreen');
         } else {
           failures.add('fullscreen: a tap on a subtitle word did not open the word panel');
         }
@@ -326,15 +415,26 @@ void main() {
         controller().exitFullScreen();
         await wait(2500);
       }
-      await tapLabel('Back');
-      await wait(2000);
-      if (playerFinder.evaluate().isNotEmpty || location().startsWith('/watch')) {
-        failures.add(
-          "back home: a tap on the player's Back button did not leave the player (the button is under the video overlay); went back through the router",
+      bool onPlayer() => playerFinder.evaluate().isNotEmpty || pageReplaced() || location().startsWith('/watch');
+      if (playerFinder.evaluate().isNotEmpty && (state() == PlayerState.unknown || state() == PlayerState.unStarted)) {
+        // Natively YouTube's loading cover (the plugin's, drawn above the screen)
+        // hides the player's controls and their Back while the video isn't cued
+        // (here: YouTube's player never loaded): the way back is the system Back.
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/navigation',
+          const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute')),
+          (_) {},
         );
-        GoRouter.of(t.element(playerFinder.evaluate().isNotEmpty ? playerFinder.first : find.byType(Scaffold).last))
-            .pop();
         await wait(2000);
+        if (onPlayer()) throw StateError("the system Back did not leave the player while YouTube's player was loading");
+      } else {
+        await tapLabel('Back');
+        await wait(2000);
+        if (onPlayer()) {
+          failures.add("back home: a tap on the player's Back button did not leave the player; went back through the router");
+          GoRouter.of(t.element(playerFinder.evaluate().isNotEmpty ? playerFinder.first : find.byType(Scaffold).last)).pop();
+          await wait(2000);
+        }
       }
       await shot('17-home-continue-bar', waitMs: 2500);
     });
