@@ -95,6 +95,7 @@ func (s *Store) ExplainCachedSentences(ctx context.Context, videoID, lang, versi
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close() // a Scan error returns early: the connection must go back to the pool
 	out := map[int]string{}
 	for rows.Next() {
 		var id int
