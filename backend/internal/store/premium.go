@@ -94,11 +94,9 @@ type SaveResult struct {
 // unixEpoch is the stored state_signed_at of a state without a signing time.
 var unixEpoch = time.Unix(0, 0).UTC()
 
-// older reports whether the store state (at, signed) is older than the stored one.
+// older reports whether the store state (at, signed) is older than the stored one
+// (saveSubscription has replaced a zero signed by unixEpoch, as stored).
 func older(at, signed, storedAt, storedSigned time.Time) bool {
-	if signed.IsZero() {
-		signed = unixEpoch
-	}
 	return at.Before(storedAt) || (at.Equal(storedAt) && signed.Before(storedSigned))
 }
 
