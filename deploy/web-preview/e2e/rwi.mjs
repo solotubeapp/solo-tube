@@ -26,11 +26,11 @@ export class TimeoutError extends Error {}
 // The socket launchd_sim creates for webinspectord inside the booted simulator.
 export function findSocket(timeoutMs = 20000) {
   return new Promise((resolve, reject) => {
-    execFile('/bin/sh', ['-c', 'lsof -aUc launchd_sim 2>/dev/null | grep -o "/[^ ]*com.apple.webinspectord_sim.socket" | head -n 1'],
-      { timeout: timeoutMs }, (err, out) => {
-        const p = String(out || '').trim();
-        if (p) resolve(p); else reject(new Error(`webinspectord_sim.socket not found${err ? `: ${err.message}` : ''}`));
-      });
+    // lsof directly (no shell pipe), so the time limit kills the process that runs.
+    execFile('lsof', ['-aUc', 'launchd_sim', '-F', 'n'], { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 << 20 }, (err, out) => {
+      const m = /(\/\S*com\.apple\.webinspectord_sim\.socket)/.exec(String(out || ''));
+      if (m) resolve(m[1]); else reject(new Error(`webinspectord_sim.socket not found${err ? `: ${err.message}` : ''}`));
+    });
   });
 }
 
@@ -92,7 +92,11 @@ export class Inspector {
   // Resolves when fn() returns truthy, re-checked after every inspector message.
   until(fn, ms, what) {
     const v = fn(); if (v) return Promise.resolve(v);
-    return this.within(new Promise((res) => this.waiters.push({ fn, res })), ms, what);
+    const w = { fn, res: null };
+    const p = new Promise((res) => { w.res = res; this.waiters.push(w); });
+    // Re-check every second too: a quiet inspector sends no message to wake us.
+    const tick = setInterval(() => this.poke(), 1000);
+    return this.within(p, ms, what).finally(() => { clearInterval(tick); this.waiters = this.waiters.filter((x) => x !== w); });
   }
   poke() {
     this.waiters = this.waiters.filter((w) => { const v = w.fn(); if (v) { w.res(v); return false; } return true; });
@@ -245,17 +249,20 @@ export class Inspector {
 
   // The execution context of the YouTube embed frame: in the page target (same
   // process), or in a frame target of its own (WebKit site isolation).
-  async youtubeContext(ms = 8000) {
+  async youtubeContext(ms = 8000, videoId = '') {
     const deadline = Date.now() + ms;
+    const want = new RegExp(`^https://www\\.youtube(-nocookie)?\\.com/embed/${videoId ? `(${videoId.replace(/[^\w-]/g, '')})?` : ''}`);
     for (;;) {
       for (const [targetId, t] of this.targets) {
         if (t.provisional) continue;
         // Contexts of every frame are reported on the page target (Page + Runtime
-        // enabled); frame targets have no Runtime domain on iOS 26.
-        for (const c of this.contextsOf(targetId)) {
+        // enabled); frame targets have no Runtime domain on iOS 26. Newest first:
+        // an older context may belong to a frame that has since been replaced.
+        for (const c of this.contextsOf(targetId).sort((x, y) => y.id - x.id)) {
+          if (Date.now() > deadline) break;
           let href = null;
           try { href = await this.evaluate('return location.href', { targetId, contextId: c.id, ms: 4000 }); } catch (_) { continue; }
-          if (/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(href || '')) return { targetId, contextId: c.id, href };
+          if (want.test(href || '')) return { targetId, contextId: c.id, href };
         }
       }
       if (Date.now() > deadline) {

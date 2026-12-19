@@ -114,7 +114,11 @@ let ytCtx = null;
 async function connect() {
   if (insp) insp.close();
   ytCtx = null;
-  const sock = await findSocket();
+  let sock = null;
+  // The socket appears once the simulator's webinspectord is up (slow runners).
+  for (let i = 0; !sock; i++) {
+    try { sock = await findSocket(); } catch (e) { if (i >= 12) throw e; log(`${e.message.slice(0, 120)}; waiting`); await sleep(5000); }
+  }
   insp = new Inspector(sock, log);
   await insp.connect();
   const page = await insp.attach(`${BASE}/?v=${VIDEO}`, 90000);
@@ -127,7 +131,7 @@ async function js(expr, { yt = false, ms = 15000 } = {}) {
     try {
       let opts = { ms };
       if (yt) {
-        if (!ytCtx) ytCtx = await insp.youtubeContext(8000);
+        if (!ytCtx) ytCtx = await insp.youtubeContext(8000, VIDEO);
         if (!ytCtx) throw new Error('YouTube frame not found by the inspector');
         opts = { ms, targetId: ytCtx.targetId, contextId: ytCtx.contextId };
       }
@@ -136,6 +140,8 @@ async function js(expr, { yt = false, ms = 15000 } = {}) {
       return v;
     } catch (e) {
       if (yt) ytCtx = null; // the frame may have been replaced: look it up again
+      const stale = yt && /Missing injected script|Cannot find context|frame not found/i.test(e.message);
+      if (stale && attempt < 2) { log(`YouTube frame context changed (${e.message.slice(0, 80)}): looking it up again`); continue; }
       const dead = e instanceof TimeoutError || /connection|no page target/.test(e.message);
       if (attempt >= 2 || !dead) throw e;
       if (++stuck >= 2) { log(`inspector stuck (${e.message}): reconnecting`); await connect(); stuck = 0; }
@@ -156,13 +162,17 @@ const time = () => player('Math.round(player.getCurrentTime()*10)/10');
 const ytBox = () => soft(js(`const f = ${HOST}; if (!f) return null;
   const o = f.getBoundingClientRect(); const inner = f.contentDocument.querySelector('iframe');
   const r = inner ? inner.getBoundingClientRect() : { left: 0, top: 0, width: o.width, height: o.height };
-  return { x: o.left + r.left, y: o.top + r.top, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight };`));
-const hideIframe = (h) => js(`const f = ${HOST}; if (f) f.style.visibility = ${h ? "'hidden'" : "''"}; return 1;`);
+  return { x: o.left + r.left, y: o.top + r.top, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,
+    vis: inner ? getComputedStyle(inner).visibility : getComputedStyle(f).visibility };`));
+// Hides or shows the YouTube iframe itself (not the app's own layers) and
+// returns the visibility it now has.
+const setYtVisible = (show) => js(`const f = ${HOST}; const i = f && f.contentDocument.querySelector('iframe'); if (!i) return null;
+  i.style.visibility = ${show ? "''" : "'hidden'"}; return getComputedStyle(i).visibility;`);
 
 // Runs inside the YouTube embed frame: YouTube UI elements it is showing now.
 const SHOWN_UI = `
   const vw = innerWidth, vh = innerHeight, out = [];
-  const skip = /ytp-(gradient|spinner|tooltip|contextmenu|popup|settings-menu|storyboard|bezel|player-content|chrome-controls|svg-shadow)/;
+  const skip = /ytp-(gradient|spinner|tooltip|contextmenu|popup|settings-menu|storyboard|player-content|chrome-controls|svg-shadow)/;
   for (const el of document.querySelectorAll('[class*="ytp-"], [class*="ytm"], [class*="ytSpec"], a, button')) {
     const cls = typeof el.className === 'string' ? el.className : (el.className && el.className.baseVal) || '';
     if (skip.test(cls)) continue;
@@ -205,7 +215,7 @@ function diffInBox(a, b, box, cal) {
       sum += d; n++; if (d > 24) changed++;
     }
   }
-  return n ? { mean: sum / n, changedFrac: changed / n } : { mean: 0, changedFrac: 0 };
+  return n ? { mean: sum / n, changedFrac: changed / n, changed } : { mean: 0, changedFrac: 0, changed: 0 };
 }
 
 // Where the page sits on the (upright) simulator screen: a magenta square at
@@ -235,10 +245,10 @@ async function calibrate() {
     const img = rotate(raw, deg);
     const f = findMarker(img);
     // The page's (0,0) is near the top-left of the upright screen.
-    if (f && f.x0 < img.width / 2 && f.y0 < img.height / 2) { ROT = deg; m = f; break; }
+    if (f && f.x0 < img.width / 2 && f.y0 < img.height / 2) { ROT = deg; m = { ...f, uw: img.width, uh: img.height }; break; }
   }
   if (!m) { printShot('calibration-no-marker', raw); throw new Error('calibration marker not found on the simulator screen'); }
-  const cal = { ox: m.x0, oy: m.y0, s: (m.x1 - m.x0 + 1) / 40, sy: (m.y1 - m.y0 + 1) / 40, dev: page.dpr, rot: ROT, page };
+  const cal = { ox: m.x0, oy: m.y0, s: (m.x1 - m.x0 + 1) / 40, sy: (m.y1 - m.y0 + 1) / 40, dev: page.dpr, rot: ROT, page, uw: m.uw, uh: m.uh };
   if (Math.abs(cal.s - cal.sy) > 0.1) throw new Error(`calibration is not square: ${JSON.stringify(cal)}`);
   if (Math.abs(cal.s - cal.dev) > 0.15) log(`note: ${cal.s} screen px per CSS px but devicePixelRatio ${cal.dev} (page zoom?)`);
   return cal;
@@ -279,15 +289,29 @@ async function main() {
   const tap = async (fx, fy) => {
     const b = (await ytBox()) || b0;
     const x = b.x + b.w * fx, y = b.y + b.h * fy;
-    const px = Math.round((cal.ox + x * cal.s) / cal.dev), py = Math.round((cal.oy + y * cal.s) / cal.dev);
-    log(`touch tap at page ${Math.round(x)},${Math.round(y)} = screen point ${px},${py} (${fx},${fy} of the video)`);
-    await run('axe', ['tap', '-x', String(px), '-y', String(py), '--udid', UDID], 20000);
+    // Upright screen point, then AXe's point: AXe takes points in the device's
+    // native (portrait) frame, so a turned screen needs the inverse turn
+    // (measured on CI: iPad, rotate left, capture turned 90°).
+    const ux = (cal.ox + x * cal.s) / cal.dev, uy = (cal.oy + y * cal.s) / cal.dev;
+    const uw = cal.uw / cal.dev, uh = cal.uh / cal.dev; // upright screen size in points
+    const [px, py] = ROT === 90 ? [uy, uw - ux] : ROT === 270 ? [uh - uy, ux] : [ux, uy];
+    log(`touch tap at page ${Math.round(x)},${Math.round(y)} = upright point ${Math.round(ux)},${Math.round(uy)} = device point ${Math.round(px)},${Math.round(py)} (${fx},${fy} of the video)`);
+    await run('axe', ['tap', '-x', String(Math.round(px)), '-y', String(Math.round(py)), '--udid', UDID], 20000);
+    lastTap = { x, y };
   };
+  let lastTap = null;
+  // The touch the page saw must land where the gate aimed (proves the
+  // page -> screen -> AXe point mapping, also in landscape).
+  const landed = (r) => !!(lastTap && r && r.ev.some((e) => {
+    const m = /^touchend@(-?\d+),(-?\d+)(?! UNTRUSTED)/.exec(e);
+    return m && !e.includes('UNTRUSTED') && Math.abs(m[1] - lastTap.x) <= 12 && Math.abs(m[2] - lastTap.y) <= 12;
+  }));
 
   // Records what a tap does: the touch/pointer events the page receives, and the
   // player calls the app makes (with the page's user-activation state).
   await js(`const f = ${HOST}; const w = f.contentWindow;
     window.__e2eEv = []; w.__e2eCalls = [];
+    for (const t of ['touchend', 'pointerup', 'click']) window.addEventListener(t, () => { window.__e2eInGesture = true; setTimeout(() => { window.__e2eInGesture = false; }, 0); }, true);
     for (const t of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'click']) window.addEventListener(t, (e) => {
       const p = (e.changedTouches && e.changedTouches[0]) || e;
       window.__e2eEv.push(t + (e.pointerType ? '/' + e.pointerType : '') + '@' + Math.round(p.clientX) + ',' + Math.round(p.clientY) + (e.isTrusted ? '' : ' UNTRUSTED') + ' on ' + ((e.target && e.target.tagName) || '?').toLowerCase());
@@ -295,7 +319,7 @@ async function main() {
     const act = (x) => (x.navigator.userActivation ? (x.navigator.userActivation.isActive ? 'active' : 'inactive') : 'n/a');
     for (const m of ['playVideo', 'pauseVideo', 'seekTo', 'loadVideoById', 'cueVideoById', 'mute', 'unMute']) {
       const o = w.player[m]; if (typeof o !== 'function') continue;
-      w.player[m] = function () { w.__e2eCalls.push(m + '(' + [...arguments].join(',').slice(0, 30) + ') top ' + act(window) + ', frame ' + act(w)); return o.apply(this, arguments); };
+      w.player[m] = function () { w.__e2eCalls.push(m + '(' + [...arguments].join(',').slice(0, 30) + ') top ' + act(window) + ', frame ' + act(w) + (window.__e2eInGesture ? ', inside the touch handler' : ', after the touch handler')); return o.apply(this, arguments); };
     }
     return true;`);
   const tapReport = async (what) => {
@@ -309,36 +333,66 @@ async function main() {
   async function check(label) {
     const name = `${VIDEO}-${String(++shot).padStart(2, '0')}-${label}`;
     const t0 = Date.now();
-    let ui = null;
-    try { ui = await js(SHOWN_UI, { yt: true }); } catch (e) { log(`${name}: YouTube frame check failed: ${String(e.message).slice(0, 200)}`); }
+    const listUi = async () => { try { return await js(SHOWN_UI, { yt: true }); } catch (e) { log(`${name}: YouTube frame check failed: ${String(e.message).slice(0, 200)}`); return null; } };
+    const ui = await listUi();
     const fb = await ytBox();
     const aPng = await simPng();
     fs.writeFileSync(`${OUT}/${name}.png`, aPng);
+    // YouTube's controls can appear between the listing and the capture (a tap
+    // wakes them): list again right after the capture and check both lists.
+    const ui2 = await listUi();
     const st = await state(), t = await time();
-    if (!ui) fail(`${name}: could not inspect the YouTube frame, so this checkpoint is not verified`);
-    if (ui && ui.ad) adsSeen.push(`${name} (${ui.adCls})`);
-    if (ui && /not a bot|sign in to confirm/i.test(ui.err || '')) botCheck = ui.err;
-    const els = ui ? ui.els : [];
+    if (!ui || !ui2) fail(`${name}: could not inspect the YouTube frame, so this checkpoint is not verified`);
+    for (const u of [ui, ui2]) {
+      if (u && u.ad) adsSeen.push(`${name} (${u.adCls})`);
+      if (u && /not a bot|sign in to confirm/i.test(u.err || '')) botCheck = u.err;
+    }
+    const els = [...(ui ? ui.els : []), ...(ui2 ? ui2.els : [])];
+    const fw = (ui || ui2 || {}).vw, fh = (ui || ui2 || {}).vh;
+    if (els.length && !fb) fail(`${name}: YouTube shows ${els.length} elements but the video box could not be measured`);
+    if (fb && fw && (Math.abs(fw - fb.w) > 2 || Math.abs(fh - fb.h) > 2)) fail(`${name}: the inspected YouTube frame is ${fw}x${fh} but the video box is ${Math.round(fb.w)}x${Math.round(fb.h)}: wrong frame inspected`);
+    if (fb && fb.vis !== 'visible') fail(`${name}: the YouTube iframe is ${fb.vis}, so this checkpoint cannot see what the user sees`);
     const leakSet = new Set();
     if (els.length && fb) {
-      await hideIframe(true);
-      let bPng;
-      try { await sleep(250); bPng = await simPng(); } finally { await soft(hideIframe(false)); }
-      const a = upright(aPng), b = upright(bPng);
-      els.forEach((el, i) => {
-        const d = diffInBox(a, b, { x: fb.x + el.x, y: fb.y + el.y, w: el.w, h: el.h }, cal);
-        if (d.changedFrac > 0.15 && d.mean > 6) leakSet.add(i);
-        el.diff = Math.round(d.changedFrac * 100);
-      });
+      // Second capture with only the YouTube iframe hidden. The control: the
+      // video box as a whole must differ between the two captures, otherwise the
+      // hide was not on screen yet and every element would wrongly look masked.
+      let bPng = null, a = upright(aPng), b = null, control = null;
+      try {
+        for (let tries = 1; tries <= 2; tries++) {
+          const v = await setYtVisible(false);
+          if (v !== 'hidden') throw new Error(`could not hide the YouTube iframe (${v})`);
+          await sleep(400 * tries);
+          bPng = await simPng(); b = upright(bPng);
+          control = diffInBox(a, b, { x: fb.x, y: fb.y, w: fb.w, h: fb.h }, cal);
+          if (control.changedFrac > 0.01) break;
+        }
+      } finally {
+        let v = null;
+        for (let k = 0; k < 2 && v !== 'visible'; k++) v = await soft(setYtVisible(true));
+        if (v !== 'visible') fail(`${name}: could not show the YouTube iframe again (${v}); later checkpoints would be blind`);
+      }
+      if (!control || control.changedFrac <= 0.01) fail(`${name}: hiding the YouTube iframe changed nothing on screen (${control ? Math.round(control.changedFrac * 1000) / 10 : '?'}%), so the leak check could not run`);
+      else {
+        // A leak: a real share of the element's box (15%), or a clearly visible
+        // patch of it (32x32 CSS px of strong change) on a large element.
+        const minPatch = 32 * 32 * cal.s * cal.s;
+        els.forEach((el, i) => {
+          const sx = fb.w / fw, sy = fb.h / fh; // frame px -> page px (1:1 unless scaled)
+          const d = diffInBox(a, b, { x: fb.x + el.x * sx, y: fb.y + el.y * sy, w: el.w * sx, h: el.h * sy }, cal);
+          if ((d.changedFrac > 0.15 && d.mean > 6) || d.changed >= minPatch) leakSet.add(i);
+          el.diff = Math.round(d.changedFrac * 100);
+        });
+      }
     }
     // Rects as a fraction of the YouTube video box: [left, top, width, height].
-    const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: [R3(el.x / ui.vw), R3(el.y / ui.vh), R3(el.w / ui.vw), R3(el.h / ui.vh)], diff: el.diff, leak: leakSet.has(i) }));
-    console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, frame: ui ? [ui.vw, ui.vh] : null, box: fb, els: rows })}`);
-    const leaks = rows.filter((r) => r.leak).map((r) => `${r.c || r.t} @${JSON.stringify(r.r)} (${r.diff}%)`);
-    log(`${name}: state ${st}, t=${t}, ad=${ui ? ui.ad : '?'}${ui && ui.err ? `, YouTube error: "${ui.err}"` : ''}, ${els.length} YouTube elements shown, ${leaks.length} visible through the mask (${Date.now() - t0} ms)`);
-    summary.push({ name, st, t, ad: ui ? ui.ad : null, n: els.length, leaks: leaks.length, frame: !!ui });
+    const rows = els.map((el, i) => ({ c: el.cls.split(' ')[0] || el.tag, t: el.text, r: [R3(el.x / fw), R3(el.y / fh), R3(el.w / fw), R3(el.h / fh)], diff: el.diff, leak: leakSet.has(i) }));
+    console.log(`E2E_UI ${JSON.stringify({ name, state: st, t, ad: ui ? ui.ad : null, err: ui ? ui.err : null, frame: fw ? [fw, fh] : null, box: fb, els: rows })}`);
+    const leaks = [...new Set(rows.filter((r) => r.leak).map((r) => `${r.c || r.t} @${JSON.stringify(r.r)} (${r.diff}%)`))];
+    log(`${name}: state ${st}, t=${t}, ad=${ui ? ui.ad : '?'}${ui && ui.err ? `, YouTube error: "${ui.err}"` : ''}, ${els.length} YouTube elements listed, ${leaks.length} visible through the mask (${Date.now() - t0} ms)`);
+    summary.push({ name, st, t, ad: ui ? ui.ad : null, n: els.length, leaks: leaks.length, frame: !!(ui && ui2) });
     if (leaks.length) {
-      fail(`${name}: YouTube UI visible: ${[...new Set(leaks)].slice(0, 8).join('; ')}`);
+      fail(`${name}: YouTube UI visible: ${leaks.slice(0, 8).join('; ')}`);
       printShot(`${name}-LEAK`, aPng, shotBottom);
     } else if (KEY_SHOTS.test(label)) printShot(name, aPng, shotBottom);
     return st;
@@ -349,9 +403,11 @@ async function main() {
   await tap(0.5, 0.5); // the app's play button, a real touch
   await at('start', 1200, 4500);
   let started = false;
-  for (let i = 0; i < 10 && !started; i++) {
-    const st = await state(), t = Number(await time()) || 0;
-    started = st === 1 || t > 0.5;
+  // Playing = state 1 and the clock moving (a cued video can sit at a resume point).
+  for (let i = 0, prev = null; i < 12 && !started; i++) {
+    const st = await state(), t = Number(await time());
+    started = st === 1 && prev != null && Number.isFinite(t) && t > prev;
+    prev = Number.isFinite(t) ? t : null;
     if (!started) await sleep(1000);
   }
   const tr = await tapReport('tap on the play button');
@@ -361,7 +417,7 @@ async function main() {
     if (u && /not a bot|sign in to confirm/i.test(u.err || '')) botCheck = u.err;
   }
   if (!started) {
-    const touched = !!(tr && tr.ev.some((e) => e.startsWith('touchend') && !e.includes('UNTRUSTED')));
+    const touched = landed(tr);
     const called = !!(tr && tr.calls.some((c) => c.startsWith('playVideo(') && c.includes('top active')));
     if (botCheck) {
       // Quoc (2026-12-19): YouTube's bot check on a CI machine is not an app bug.
@@ -370,7 +426,7 @@ async function main() {
       // app asked YouTube to play inside that touch, and no YouTube UI showed.
       playbackSkipped = botCheck;
       log(`PLAYBACK SKIPPED: YouTube blocked this test machine ("${botCheck}")`);
-      if (!touched) fail('the touch tap on the play button never reached the app');
+      if (!touched) fail(`the touch tap on the play button did not land where aimed (${JSON.stringify(lastTap)}; page got ${tr && tr.ev.length ? tr.ev.join(' | ') : 'nothing'})`);
       if (!called) fail(`the app did not call playVideo() during the tap's user gesture (app called ${tr && tr.calls.length ? tr.calls.join(' | ') : 'nothing'})`);
       await at('blocked', 3000);
       return;
@@ -382,7 +438,7 @@ async function main() {
   await at('playing', 6000);
   await tap(0.2, 0.5); // the iPhone bug: a tap on the playing video
   await at('tap-while-playing', 300, 800, 2500);
-  await tapReport('tap on the video');
+  { const r = await tapReport('tap on the video'); if (!landed(r)) fail(`the tap on the playing video did not land where aimed (${JSON.stringify(lastTap)})`); }
   await tap(0.8, 0.25);
   await at('tap2-while-playing', 300, 2000);
   await tapReport('second tap on the video');

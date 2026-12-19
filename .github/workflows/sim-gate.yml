@@ -83,23 +83,39 @@ jobs:
         uses: actions/download-artifact@v4
         with: {name: site, path: deploy/web-preview/public, run-id: "${{ env.SITE_RUN_ID }}", github-token: "${{ github.token }}"}
       # AXe builds from source (~4 min on these runners): keep the built keg.
+      # Saved right after a fresh install, whatever the gate's result.
       - name: Cached AXe
         id: axe
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /usr/local/Cellar/axe
           key: axe-2.3.0-${{ runner.os }}-${{ runner.arch }}
       - name: Install AXe (simulator touches) and the gate
+        id: axe-install
         timeout-minutes: 10
         working-directory: deploy/web-preview/e2e
         env: {HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1", HOMEBREW_NO_ENV_HINTS: "1"}
         run: |
-          if [ "${{ steps.axe.outputs.cache-hit }}" = true ] && ls -d /usr/local/Cellar/axe/*/bin >/dev/null 2>&1; then
-            dirname "$(ls /usr/local/Cellar/axe/*/bin/axe | head -n 1)" >> "$GITHUB_PATH"
-          else
-            brew install cameroncooke/axe/axe
+          fresh=true
+          if [ "${{ steps.axe.outputs.cache-hit }}" = true ]; then
+            bin=$(ls /usr/local/Cellar/axe/*/bin/axe 2>/dev/null | head -n 1)
+            if [ -n "$bin" ] && perl -e 'alarm shift; exec @ARGV' 60 "$bin" --version; then
+              dirname "$bin" >> "$GITHUB_PATH"; fresh=false
+            fi
           fi
+          if [ "$fresh" = true ]; then
+            brew install cameroncooke/axe/axe
+            axe --version
+          fi
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
           npm install --no-audit --no-fund --omit=optional
+      - name: Save AXe
+        if: steps.axe-install.outputs.fresh == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/Cellar/axe
+          key: axe-2.3.0-${{ runner.os }}-${{ runner.arch }}
       - name: Wait for the simulator
         timeout-minutes: 8
         run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b >/dev/null
