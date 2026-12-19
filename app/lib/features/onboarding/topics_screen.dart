@@ -17,7 +17,6 @@ const topicIcons = <int, IconData>{
   4: Icons.wb_sunny_outlined,
   5: Icons.flight_takeoff_rounded,
   6: Icons.restaurant_rounded,
-  7: Icons.tv_rounded,
   8: Icons.movie_outlined,
   9: Icons.account_balance_outlined,
   10: Icons.celebration_outlined,
@@ -53,7 +52,7 @@ class _TopicsScreenState extends ConsumerState<TopicsScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final ready = _picked.length >= 3;
+    final ready = _picked.length >= Topic.minPicked;
     return Scaffold(
       body: SafeArea(
         child: Padding(

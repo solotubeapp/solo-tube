@@ -122,14 +122,21 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.Topics != nil {
+		// A retired topic (an app that still has "TV Shows" saved) is dropped, not an
+		// error: the rest of the choice still holds. Unknown ids are still rejected.
 		seen := map[int16]bool{}
+		kept := make([]int16, 0, len(b.Topics))
 		for _, t := range b.Topics {
-			if t < 1 || t > 10 || seen[t] {
+			if t < 1 || t > store.MaxTopicID || seen[t] {
 				writeErr(w, http.StatusBadRequest, "bad_topics", "unknown or duplicate topic")
 				return
 			}
 			seen[t] = true
+			if store.ActiveTopic(t) {
+				kept = append(kept, t)
+			}
 		}
+		b.Topics = kept
 		if len(b.Topics) < 3 {
 			writeErr(w, http.StatusBadRequest, "bad_topics", "pick at least 3 topics")
 			return

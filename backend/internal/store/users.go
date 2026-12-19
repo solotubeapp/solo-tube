@@ -157,6 +157,7 @@ func (s *Store) UpdateProfile(ctx context.Context, id uuid.UUID, p ProfileUpdate
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO user_topics (user_id, topic_id, weight)
 				SELECT $1, t, 1 FROM unnest($2::smallint[]) AS t
+				WHERE EXISTS (SELECT 1 FROM topics WHERE id = t AND retired_at IS NULL) -- retired topics are dropped
 				ON CONFLICT DO NOTHING`, id, p.Topics); err != nil {
 				return err
 			}

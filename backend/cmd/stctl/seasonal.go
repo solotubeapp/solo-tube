@@ -334,7 +334,7 @@ func approveSuggestion(ctx context.Context, d *app.Deps, args []string) error {
 	fs := flag.NewFlagSet("channel-vote approve", flag.ExitOnError)
 	channel := fs.String("channel", "", "YouTube channel id (UC...) when the suggestion has none")
 	title := fs.String("title", "", "title (default: from YouTube)")
-	topic := fs.Int("topic", 0, "topic id (1-10)")
+	topic := fs.Int("topic", 0, "topic id (1-10, not 7: TV Shows is retired)")
 	level := fs.String("level", "", `level label shown on the board, e.g. "A2–B1"`)
 	if len(args) < 1 {
 		usage()
@@ -344,6 +344,10 @@ func approveSuggestion(ctx context.Context, d *app.Deps, args []string) error {
 		return err
 	}
 	_ = fs.Parse(args[1:])
+	topicID, err := topicFlag(*topic)
+	if err != nil {
+		return err
+	}
 	cur, err := d.Store.GetChannelSuggestion(ctx, id)
 	if err != nil {
 		return err
@@ -355,11 +359,7 @@ func approveSuggestion(ctx context.Context, d *app.Deps, args []string) error {
 	if ref == "" {
 		ref = cur.Input
 	}
-	r := store.ResolvedChannel{Title: *title, LevelLabel: *level}
-	if *topic > 0 {
-		t := int16(*topic)
-		r.TopicID = &t
-	}
+	r := store.ResolvedChannel{Title: *title, LevelLabel: *level, TopicID: topicID}
 	if d.Cfg.YouTubeAPIKey != "" {
 		ch, vet, err := d.Pipeline.YT.VetChannel(ctx, ref)
 		if err != nil {
@@ -456,4 +456,17 @@ func markWinner(ctx context.Context, d *app.Deps, args []string) error {
 	}
 	fmt.Printf("added %s to the catalog and queued a backfill crawl\n", ch.ID)
 	return nil
+}
+
+// topicFlag turns a -topic flag into a topic id: 0 means not given (nil); anything else
+// must be an active topic (a retired one, such as 7 TV Shows, is refused).
+func topicFlag(n int) (*int16, error) {
+	if n == 0 {
+		return nil, nil
+	}
+	if n < 1 || n > store.MaxTopicID || !store.ActiveTopic(int16(n)) {
+		return nil, fmt.Errorf("-topic %d is not an active topic", n)
+	}
+	t := int16(n)
+	return &t, nil
 }

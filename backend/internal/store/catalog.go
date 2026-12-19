@@ -13,16 +13,32 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
-// Topic is one of the 10 user-facing topics.
+// Topic is one of the user-facing topics.
 type Topic struct {
 	ID   int16  `json:"id"`
 	Slug string `json:"slug"`
 	Name string `json:"name"`
 }
 
-// Topics lists topics in display order.
+// MaxTopicID is the highest topic id ever assigned (migration 00001). Ids are never
+// reused: a dropped topic is retired (topics.retired_at), not deleted.
+const MaxTopicID = 10
+
+// RetiredTopicTV is "TV Shows", retired by migration 00016.
+const RetiredTopicTV int16 = 7
+
+// retiredTopics mirrors topics.retired_at (a test checks they agree), so handlers can
+// validate topic ids without a query.
+var retiredTopics = map[int16]bool{RetiredTopicTV: true}
+
+// ActiveTopic reports whether id names a topic that is offered today: known and not retired.
+func ActiveTopic(id int16) bool {
+	return id >= 1 && id <= MaxTopicID && !retiredTopics[id]
+}
+
+// Topics lists the active topics in display order (retired ones are left out).
 func (s *Store) Topics(ctx context.Context) ([]Topic, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id, slug, name FROM topics ORDER BY sort_order`)
+	rows, err := s.Pool.Query(ctx, `SELECT id, slug, name FROM topics WHERE retired_at IS NULL ORDER BY sort_order`)
 	if err != nil {
 		return nil, err
 	}

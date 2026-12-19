@@ -436,6 +436,13 @@ String normalizeWord(String s) {
   return w;
 }
 
+/// A snapshot's topic weights without retired topics (a snapshot exported before
+/// "TV Shows" was retired may still carry 7), so ranking and topic search ignore them.
+Map<int, double> _activeTopicWeights(Object? raw) => {
+  for (final e in ((raw as Map?) ?? const {}).entries)
+    if (int.tryParse('${e.key}') case final id? when Topic.isActive(id)) id: (e.value as num).toDouble(),
+};
+
 class _Video {
   _Video(Map<String, dynamic> j)
     : card = VideoCard.fromJson(j),
@@ -443,7 +450,7 @@ class _Video {
       channelDescription = j['channel_description'] as String? ?? '',
       channelSubscribers = (j['channel_subscribers'] as num?)?.toInt() ?? 0,
       popularity = (j['popularity'] as num?)?.toDouble() ?? 0,
-      topics = {for (final e in ((j['topic_weights'] as Map?) ?? const {}).entries) int.parse('${e.key}'): (e.value as num).toDouble()};
+      topics = _activeTopicWeights(j['topic_weights']);
 
   final VideoCard card;
   final String description;

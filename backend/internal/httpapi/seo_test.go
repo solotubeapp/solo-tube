@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 )
 
@@ -84,7 +85,7 @@ func TestPublicSEOEndpoints(t *testing.T) {
 	if code := e.do("GET", "/v1/public/sitemap", "", nil, &sm); code != 200 {
 		t.Fatalf("sitemap: %d", code)
 	}
-	if len(sm.Videos) != 3 || len(sm.Channels) != 1 || len(sm.Topics) != 10 || sm.Topics[0] != "business" {
+	if len(sm.Videos) != 3 || len(sm.Channels) != 1 || len(sm.Topics) != 9 || sm.Topics[0] != "business" || slices.Contains(sm.Topics, "tv") {
 		t.Fatalf("sitemap body: %+v", sm)
 	}
 	if n, _ := e.rdb.Exists(ctx, sitemapCacheKey).Result(); n != 1 {

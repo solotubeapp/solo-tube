@@ -142,6 +142,9 @@ void main() {
     expect(find.text('Recent searches'), findsOneWidget);
     expect(find.text('street food'), findsOneWidget);
     expect(find.text('Browse topics'), findsOneWidget);
+    // The 9 topics: TV Shows was retired.
+    expect(find.text('Entertainment'), findsOneWidget);
+    expect(find.text('TV Shows'), findsNothing);
 
     await t.enterText(find.byType(TextField), 'walk');
     await t.testTextInput.receiveAction(TextInputAction.search);

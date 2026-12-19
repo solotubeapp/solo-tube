@@ -3,7 +3,7 @@
 //
 //	stctl migrate
 //	stctl maintenance          (partition indexes, search backfill: resumable, runs to the end)
-//	stctl import-channels -csv channels.csv -top 20
+//	stctl import-channels -csv channels.csv [-top 10]   (TV rows are skipped: topic retired)
 //	stctl crawl [-backfill] <channel_id>|all
 //	stctl add-video <video_id>
 //	stctl import-transcript <video_id> <groq_verbose.json>
@@ -112,7 +112,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: stctl migrate | maintenance | import-channels -csv FILE -top N | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi] | theme status|off|on|effects on|off|force PACK [-for D]|auto|playlist PACK list|add|remove|clear|export-static -out FILE | channel-vote board|pending|approve ID|reject ID -reason R|winner [-week D] [-id N]")
+	fmt.Fprintln(os.Stderr, "usage: stctl migrate | maintenance | import-channels -csv FILE [-top 10] | crawl [-backfill] ID|all | add-video ID | import-transcript ID FILE | process ID | status | clips ID|all | export-static -out DIR | import-pronunciation -tips FILE [-manifest FILE -base-url URL] | explain-batch -video ID|-all [-lang vi] | explain-static -subs DIR -out DIR [-lang vi] | theme status|off|on|effects on|off|force PACK [-for D]|auto|playlist PACK list|add|remove|clear|export-static -out FILE | channel-vote board|pending|approve ID|reject ID -reason R|winner [-week D] [-id N]")
 	os.Exit(2)
 }
 
@@ -128,33 +128,45 @@ var topicIDs = []struct {
 	id     int16
 }{
 	{"business", 1}, {"tech", 2}, {"science", 3}, {"daily", 4}, {"travel", 5},
-	{"food", 6}, {"tv", 7}, {"movie", 8}, {"history", 9}, {"entertain", 10},
+	{"food", 6}, {"movie", 8}, {"history", 9}, {"entertain", 10},
 }
 
-func topicID(name string) (int16, bool) {
+// skippedSheetTopics are research-sheet topics that are not imported: "TV" (topic 7,
+// TV Shows) was retired by migration 00016.
+var skippedSheetTopics = []string{"tv"}
+
+// defaultChannelsPerTopic is how many channels of each topic are seeded (by rank).
+// The owner raises it when more channels are wanted.
+const defaultChannelsPerTopic = 10
+
+// topicID maps a sheet topic name to its topic id. skip is true for a retired topic,
+// ok is false for a name that matches no topic.
+func topicID(name string) (id int16, skip, ok bool) {
 	n := strings.ToLower(strings.TrimSpace(name))
-	for _, t := range topicIDs {
-		if strings.HasPrefix(n, t.prefix) {
-			return t.id, true
+	for _, p := range skippedSheetTopics {
+		if strings.HasPrefix(n, p) {
+			return 0, true, true
 		}
 	}
-	return 0, false
+	for _, t := range topicIDs {
+		if strings.HasPrefix(n, t.prefix) {
+			return t.id, false, true
+		}
+	}
+	return 0, false, false
 }
 
-func importChannels(ctx context.Context, d *app.Deps, args []string) error {
-	fs := flag.NewFlagSet("import-channels", flag.ExitOnError)
-	path := fs.String("csv", "", "channel sheet (topic,rank,channel,handle,...,channel_id)")
-	top := fs.Int("top", 20, "channels per topic (by rank)")
-	_ = fs.Parse(args)
-	f, err := os.Open(*path)
-	if err != nil {
-		return err
+// readChannelSheet reads the research sheet (topic,rank,channel,handle,...,channel_id)
+// and returns the channels ranked 1..top of each imported topic, in sheet order, and
+// how many of those ranks belonged to a skipped (retired) topic.
+func readChannelSheet(src io.Reader, top int) (chans []store.Channel, skipped int, err error) {
+	if top < 1 {
+		return nil, 0, fmt.Errorf("-top must be at least 1, got %d", top)
 	}
-	defer f.Close()
-	r := csv.NewReader(f)
+	r := csv.NewReader(src)
 	head, err := r.Read()
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	col := map[string]int{}
 	for i, h := range head {
@@ -162,40 +174,63 @@ func importChannels(ctx context.Context, d *app.Deps, args []string) error {
 	}
 	for _, need := range []string{"topic", "rank", "channel", "handle", "channel_id"} {
 		if _, ok := col[need]; !ok {
-			return fmt.Errorf("csv is missing column %q", need)
+			return nil, 0, fmt.Errorf("csv is missing column %q", need)
 		}
 	}
-	n := 0
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
-		rank, _ := strconv.Atoi(rec[col["rank"]])
-		if rank < 1 || rank > *top {
+		rank, _ := strconv.Atoi(strings.TrimSpace(rec[col["rank"]]))
+		if rank < 1 || rank > top {
 			continue
 		}
-		tid, ok := topicID(rec[col["topic"]])
+		tid, skip, ok := topicID(rec[col["topic"]])
 		if !ok {
-			return fmt.Errorf("unknown topic %q", rec[col["topic"]])
+			return nil, 0, fmt.Errorf("unknown topic %q", rec[col["topic"]])
+		}
+		if skip {
+			skipped++
+			continue
 		}
 		id := strings.TrimSpace(rec[col["channel_id"]])
 		if !strings.HasPrefix(id, "UC") {
-			return fmt.Errorf("row %q has no channel id", rec[col["channel"]])
+			return nil, 0, fmt.Errorf("row %q has no channel id", rec[col["channel"]])
 		}
 		var handle *string
 		if h := strings.TrimSpace(rec[col["handle"]]); h != "" {
 			handle = &h
 		}
-		if err := d.Store.UpsertChannel(ctx, store.Channel{ID: id, Handle: handle, Title: rec[col["channel"]], DefaultTopicID: &tid}); err != nil {
-			return fmt.Errorf("channel %s: %w", id, err)
-		}
-		n++
+		chans = append(chans, store.Channel{ID: id, Handle: handle, Title: rec[col["channel"]], DefaultTopicID: &tid})
 	}
-	fmt.Printf("imported %d channels (top %d per topic); run `stctl crawl all` to fetch their videos\n", n, *top)
+	return chans, skipped, nil
+}
+
+func importChannels(ctx context.Context, d *app.Deps, args []string) error {
+	fs := flag.NewFlagSet("import-channels", flag.ExitOnError)
+	path := fs.String("csv", "", "channel sheet (topic,rank,channel,handle,...,channel_id)")
+	top := fs.Int("top", defaultChannelsPerTopic, "channels per topic (by rank)")
+	_ = fs.Parse(args)
+	f, err := os.Open(*path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	chans, skipped, err := readChannelSheet(f, *top)
+	if err != nil {
+		return err
+	}
+	for _, c := range chans {
+		if err := d.Store.UpsertChannel(ctx, c); err != nil {
+			return fmt.Errorf("channel %s: %w", c.ID, err)
+		}
+	}
+	fmt.Printf("imported %d channels (top %d per topic, %d rows of retired topics skipped); run `stctl crawl all` to fetch their videos\n",
+		len(chans), *top, skipped)
 	return nil
 }
 

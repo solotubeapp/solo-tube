@@ -9,6 +9,8 @@ class Topic {
   final int id;
   final String slug, name;
 
+  /// The topics offered today, in display order. Ids match the server's and are never
+  /// reused: 7 ("TV Shows") was retired (backend migration 00016) and is left out.
   static const all = <Topic>[
     Topic(1, 'business', 'Business & Startup'),
     Topic(2, 'tech', 'Tech & AI'),
@@ -16,12 +18,28 @@ class Topic {
     Topic(4, 'daily', 'Daily Life & Vlog'),
     Topic(5, 'travel', 'Travel'),
     Topic(6, 'food', 'Food & Cooking'),
-    Topic(7, 'tv', 'TV Shows'),
     Topic(8, 'movies', 'Movie Reviews'),
     Topic(9, 'history', 'History'),
     Topic(10, 'fun', 'Entertainment'),
   ];
 
+  /// The fewest topics a learner picks (onboarding and Settings); the server asks the same.
+  static const minPicked = 3;
+
+  /// Whether [id] is a topic offered today (a retired or unknown id is not).
+  static bool isActive(int id) => all.any((t) => t.id == id);
+
+  /// [ids] without retired or unknown topics and repeats, order kept: a choice saved
+  /// before a topic was retired still loads.
+  static List<int> activeOnly(Iterable<int> ids) {
+    final seen = <int>{};
+    return [
+      for (final id in ids)
+        if (isActive(id) && seen.add(id)) id,
+    ];
+  }
+
+  /// The topic's name, or '' for a retired or unknown id (callers then leave it out).
   static String nameOf(int id) => all.firstWhere((t) => t.id == id, orElse: () => const Topic(0, '', '')).name;
 }
 
@@ -59,7 +77,9 @@ class VideoCard {
   final bool completed;
 
   String get cefr => cefrOf(level);
-  String get topicName => topicIds.isEmpty ? '' : Topic.nameOf(topicIds.first);
+
+  /// The strongest topic still offered ('' when none: a video only tagged with a retired topic).
+  String get topicName => topicIds.map(Topic.nameOf).firstWhere((n) => n.isNotEmpty, orElse: () => '');
 
   factory VideoCard.fromJson(Map<String, dynamic> j) => VideoCard(
     id: j['id'] as String,

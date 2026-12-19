@@ -17,11 +17,20 @@ edge: yt-dlp audio -> 16 kHz mono Opus -> Whisper large-v3 (word timestamps)   -
 worker: cut cues (≤84 chars, 1–7 s, sentence-aware) -> QA
         -> translate (Gemini 3.1 Flash-Lite, prompt E: 50-cue chunks, full transcript as context,
            English echo check against shifted lines, fill pass, editor/meaning pass) -> QA
-        -> level (CEFR + speech rate), 1–3 topics with weights, tags, embedding (768-d)
+        -> level (CEFR + speech rate), 1–3 of the 9 topics with weights, tags, embedding (768-d)
         -> dictionary prefill for every word -> ready | needs_review (QA < 0.8)
 ```
 
 Audio and video are never stored. Playback is the official embedded player.
+
+Topics: 9 (Business, Tech, Science, Daily Life, Travel, Food, Movie Reviews, History,
+Entertainment). "TV Shows" (id 7) was retired by migration 00016: the row stays with
+`topics.retired_at` set, nothing lists or accepts it, and a trigger refuses new rows on it.
+Channels are seeded from the research sheet, 10 per topic for now (TV rows are skipped):
+
+```sh
+go run ./cmd/stctl import-channels -csv channels.csv          # -top N to seed more per topic
+```
 
 ## Run locally
 

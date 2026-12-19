@@ -11,10 +11,10 @@ import (
 // Public, user-independent catalog reads for the web site (server-rendered SEO pages and
 // the sitemap). They pass uuid.Nil as the user, so progress and follow fields are zero.
 
-// TopicBySlug loads one topic by its URL slug.
+// TopicBySlug loads one active topic by its URL slug (a retired topic is not found).
 func (s *Store) TopicBySlug(ctx context.Context, slug string) (Topic, error) {
 	var t Topic
-	err := s.Pool.QueryRow(ctx, `SELECT id, slug, name FROM topics WHERE slug = $1`, slug).Scan(&t.ID, &t.Slug, &t.Name)
+	err := s.Pool.QueryRow(ctx, `SELECT id, slug, name FROM topics WHERE slug = $1 AND retired_at IS NULL`, slug).Scan(&t.ID, &t.Slug, &t.Name)
 	return t, notFound(err)
 }
 

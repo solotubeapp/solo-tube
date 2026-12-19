@@ -56,8 +56,9 @@ class ProfileNotifier extends Notifier<Profile> {
   }
 
   Future<void> setTopics(List<int> v) async {
-    await _l.setTopics(v);
-    state = state.copyWith(topics: v);
+    final topics = Topic.activeOnly(v);
+    await _l.setTopics(topics);
+    state = state.copyWith(topics: topics);
   }
 
   /// Finishes onboarding: creates the guest identity and syncs the answers.
@@ -73,7 +74,10 @@ class ProfileNotifier extends Notifier<Profile> {
     try {
       await ref.read(authServiceProvider).ensureGuest();
       final repo = ref.read(repositoryProvider);
-      await repo.updateProfile(nativeLang: state.nativeLang, level: state.level, topics: state.topics, onboarded: true);
+      // Fewer than 3 topics (one was retired since they were picked): send the rest of the
+      // profile and leave the server's topics alone, or the whole update would be refused.
+      final topics = state.topics.length >= Topic.minPicked ? state.topics : null;
+      await repo.updateProfile(nativeLang: state.nativeLang, level: state.level, topics: topics, onboarded: true);
     } catch (_) {
       // Offline or server down: local answers stay and are sent next time.
     }
@@ -84,8 +88,10 @@ class ProfileNotifier extends Notifier<Profile> {
     if (!p.onboarded) return syncToServer();
     await _l.setNativeLang(p.nativeLang);
     await _l.setLevel(p.level);
-    if (p.topics.length >= 3) await _l.setTopics(p.topics);
-    state = state.copyWith(nativeLang: p.nativeLang, level: p.level, topics: p.topics.length >= 3 ? p.topics : null);
+    final topics = Topic.activeOnly(p.topics);
+    final keep = topics.length >= Topic.minPicked;
+    if (keep) await _l.setTopics(topics);
+    state = state.copyWith(nativeLang: p.nativeLang, level: p.level, topics: keep ? topics : null);
   }
 
   Future<void> reset() async {

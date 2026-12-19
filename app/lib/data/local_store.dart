@@ -50,7 +50,10 @@ class LocalStore {
   Future<void> setNativeLang(String v) => _p.setString('native_lang', v);
   double get level => _p.getDouble('level') ?? 5;
   Future<void> setLevel(double v) => _p.setDouble('level', v);
-  List<int> get topics => [for (final s in _p.getStringList('topics') ?? const <String>[]) int.parse(s)];
+
+  /// The learner's topics. A retired topic (7, TV Shows) or an unreadable entry saved
+  /// by an older build is dropped here, so nothing downstream ever sees it.
+  List<int> get topics => Topic.activeOnly([for (final s in _p.getStringList('topics') ?? const <String>[]) ?int.tryParse(s)]);
   Future<void> setTopics(List<int> v) => _p.setStringList('topics', [for (final t in v) '$t']);
 
   /// The guest of builds without Firebase: this install's (never in backups on Android).
