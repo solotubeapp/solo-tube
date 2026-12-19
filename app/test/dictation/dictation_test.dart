@@ -277,6 +277,36 @@ void main() {
         expect(focused(), isFalse);
       });
 
+      testWidgets('the field is the same in both layouts, and focus lost in the turn comes back (QA round 8 Android M2)', (tester) async {
+        await pumpScreen(tester, videoId: 'vid00000001', size: const Size(412, 915));
+        final input = find.byKey(const ValueKey('dictation-input'));
+        TextField field() => tester.widget<TextField>(input);
+        final upright = (field().minLines, field().maxLines);
+        await tester.tap(input);
+        await tester.enterText(input, 'history first');
+        await tester.pump();
+        tester.view.physicalSize = const Size(915, 412) * 3;
+        await tester.pumpAndSettle();
+        expect((field().minLines, field().maxLines), upright, reason: 'a field whose settings change is made again on the web, unfocused');
+        bool focused() => tester.widget<EditableText>(find.descendant(of: input, matching: find.byType(EditableText))).focusNode.hasFocus;
+        // The browser dropped the focus in the turn (the web engine): it is asked for again.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        expect(focused(), isFalse);
+        (tester.state(find.byType(DictationScreen)) as dynamic).refocusAfterTurn();
+        await tester.pump();
+        expect(focused(), isTrue);
+        expect(find.text('history first'), findsOneWidget);
+        // A tap in the box under the two lines types in the field too.
+        FocusManager.instance.primaryFocus?.unfocus();
+        tester.view.physicalSize = const Size(412, 915) * 3;
+        await tester.pumpAndSettle();
+        final box = tester.getRect(find.ancestor(of: input, matching: find.byType(GestureDetector)).first);
+        await tester.tapAt(Offset(box.center.dx, box.bottom - 4));
+        await tester.pump();
+        expect(focused(), isTrue);
+      });
+
       testWidgets('turning the phone moves the card (and its hidden player), it is not built again', (tester) async {
         await pumpScreen(tester, videoId: 'vid00000001');
         final player = tester.element(find.byKey(const ValueKey('dictation-video')));

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -155,6 +156,38 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
       _backTrap.arm(() => unawaited(_leave()));
     } else if (!_unchecked && _backTrap.armed) {
       _backTrap.release();
+    }
+  }
+
+  Orientation? _orientation;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Turning the phone moves the answer field to the other layout. On the web the
+    // browser's text field is made again there and the keyboard closes (QA round 8
+    // Android M2): if it was being typed in, it is focused again once the new
+    // layout is on screen.
+    final o = MediaQuery.orientationOf(context);
+    final was = _orientation;
+    _orientation = o;
+    if (was == null || was == o || !_focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => refocusAfterTurn());
+  }
+
+  /// See [didChangeDependencies].
+  @visibleForTesting
+  void refocusAfterTurn() {
+    if (!mounted || _result != null || _fieldKey.currentContext == null) return;
+    if (_focus.hasFocus) {
+      if (!kIsWeb) return; // natively the moved field keeps its focus and keyboard
+      // Flutter still has the focus; the browser's field may not: hand it over again.
+      _focus.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _fieldKey.currentContext != null) _focus.requestFocus();
+      });
+    } else {
+      _focus.requestFocus();
     }
   }
 
@@ -497,8 +530,15 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   /// [short]: a short window (a phone held sideways) gets a two-line field.
   Widget _answerField(DictationItem item, {bool short = false}) {
     final p = context.pal;
-    return Container(
+    // The same field in both layouts (only the box around it changes height): a
+    // field whose settings change is made again by the web engine, which drops
+    // the focus. A tap anywhere in the box types in it.
+    return GestureDetector(
       key: _fieldKey,
+      behavior: HitTestBehavior.translucent,
+      excludeFromSemantics: true,
+      onTap: _focus.requestFocus,
+      child: Container(
       constraints: BoxConstraints(minHeight: short ? 64 : 92),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
@@ -510,7 +550,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         key: const ValueKey('dictation-input'),
         controller: _input,
         focusNode: _focus,
-        minLines: short ? 2 : 3,
+        minLines: 2,
         maxLines: 6,
         autocorrect: false,
         enableSuggestions: false,
@@ -526,6 +566,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
           hintText: 'Type what you hear',
           hintStyle: TextStyle(fontSize: 17, color: p.muted),
         ),
+      ),
       ),
     );
   }
