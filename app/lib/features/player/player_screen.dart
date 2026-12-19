@@ -473,25 +473,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 // for a page, so the video stays full-width, subtitles sit just below it
                 // and turning the device sideways switches to the landscape layout.
                 if (immersive && !_landscape(context)) ...[
-                  Positioned(
-                    left: 24,
-                    right: 24,
-                    top: 24,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.screen_rotation_rounded, color: StColors.muted, size: 18),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Turn your ${FrameInfo.of(context).tablet ? 'tablet' : 'phone'} sideways for a bigger picture',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: StColors.muted, fontSize: 13),
+                  // Only a phone or tablet can be turned sideways (not a computer's
+                  // tall window, QA 2026-12-19).
+                  if (_canRotate)
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      top: 24,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.screen_rotation_rounded, color: StColors.muted, size: 18),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Turn your ${FrameInfo.of(context).tablet ? 'tablet' : 'phone'} sideways for a bigger picture',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: StColors.muted, fontSize: 13),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                   if (cue != null && !s.adShowing)
                     Positioned(
                       left: 16,
@@ -684,6 +687,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 }
 
+/// Whether the device can be turned sideways: a phone or tablet (also in its
+/// browser), not a computer.
+bool get _canRotate => defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android;
+
 /// Whether the video takes the whole screen: the web fullscreen, and a phone held
 /// sideways, where the page under a full-width video would be off screen (QA
 /// round 5 H1). Native fullscreen is the player's own (see [YoutubePlayer]).
@@ -700,13 +707,22 @@ bool compactFullscreenTools(double row, double minTarget) => row >= 6 * minTarge
 /// wide window (an iPad in landscape, a computer).
 const maxVideoShare = 0.45;
 
+/// The room the page keeps under the video outside fullscreen: the subtitle band,
+/// the progress bar, the title row and the learning controls, and a word sheet
+/// opened under the subtitle band (QA round 5/6 iPad).
+const belowVideoRoom = 360.0;
+
 /// The height of the video box for a page of [width] x [height]: 16:9 at the full
-/// width, up to [maxVideoShare] of the height (the video is then letterboxed).
+/// width, as long as [belowVideoRoom] is left under it, and never capped below
+/// [share] of the height. A capped video is narrower than the page, with black
+/// bars at its sides, so the cap only applies when the page is really short (a
+/// wide window, Quoc 2026-12-19: bars on a laptop read as the video being covered).
 /// [immersive]: the whole height.
 @visibleForTesting
 double videoHeightFor(double width, double height, {required bool immersive, double share = maxVideoShare}) {
   if (immersive) return math.min(width * 9 / 16, height);
-  return math.min(width * 9 / 16, height * share);
+  final cap = share < maxVideoShare ? height * share : math.max(height * share, height - belowVideoRoom);
+  return math.min(width * 9 / 16, cap);
 }
 
 /// The video's share of a wide window's height while the transcript is open.

@@ -430,7 +430,7 @@ void main() {
       await t.pump();
       await h.at(5);
       final video = _video(t);
-      expect(video.height, closeTo(820 * maxVideoShare, 0.01));
+      expect(video.height, closeTo(820 - belowVideoRoom, 0.01), reason: 'as big as the room under it allows');
       expect(video.center.dx, 590);
       expect(_band, findsOneWidget);
       expect(find.text('Transcript'), findsOneWidget);
@@ -450,7 +450,7 @@ void main() {
       expect(t.element(find.byType(YoutubePlayer)), same(player), reason: 'the same player, not reloaded');
       await t.tap(find.text('Hide'));
       await t.pumpAndSettle();
-      expect(_video(t).height, closeTo(820 * maxVideoShare, 0.01));
+      expect(_video(t).height, closeTo(820 - belowVideoRoom, 0.01));
       await closePlayer(t);
     });
 
@@ -512,7 +512,9 @@ void main() {
 
   test('videoHeightFor: 16:9, capped to a share of the page outside fullscreen', () {
     expect(videoHeightFor(390, 800, immersive: false), 390 * 9 / 16);
-    expect(videoHeightFor(840, 800, immersive: false), 800 * maxVideoShare);
+    expect(videoHeightFor(840, 800, immersive: false), 800 - belowVideoRoom, reason: 'a wide window: as big as the room under it allows');
+    expect(videoHeightFor(837, 840, immersive: false), 837 * 9 / 16, reason: 'a laptop window: full width, no side bars (Quoc 2026-12-19)');
+    expect(videoHeightFor(840, 600, immersive: false), 600 * maxVideoShare, reason: 'a short window keeps the floor share');
     expect(videoHeightFor(1180, 820, immersive: false, share: transcriptVideoShare), 820 * transcriptVideoShare);
     expect(videoHeightFor(844, 390, immersive: true), 390);
     expect(videoHeightFor(390, 844, immersive: true), 390 * 9 / 16);
