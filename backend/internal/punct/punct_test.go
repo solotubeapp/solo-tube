@@ -2,6 +2,8 @@ package punct
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/solotubeapp/solo-tube/backend/internal/llm"
@@ -68,5 +70,28 @@ func TestRestoreAcceptsSmallFixes(t *testing.T) {
 	got, _, _ := Restore(context.Background(), f, "m", []segment.Segment{{Text: text, S: 0, E: 20}})
 	if len(got) != 1 || got[0].Text != fixed {
 		t.Fatalf("small fixes rejected: %+v", got)
+	}
+}
+
+func TestGroupsAndWordMatchEdges(t *testing.T) {
+	long := strings.Repeat("word ", groupWords)
+	g := groups([]segment.Segment{{Text: long}, {Text: "tail"}, {Text: long}})
+	if len(g) != 2 || len(g[0]) != 1 || len(g[1]) != 2 {
+		t.Fatalf("groups %d", len(g))
+	}
+	if m := wordMatch("", " "); m != 1 {
+		t.Fatalf("two empty texts match fully: %v", m)
+	}
+}
+
+type failing struct{ *fake }
+
+func (failing) Generate(context.Context, llm.Request) (llm.Response, error) {
+	return llm.Response{}, errors.New("model down")
+}
+
+func TestRestoreModelError(t *testing.T) {
+	if _, _, err := Restore(context.Background(), failing{}, "m", []segment.Segment{{Text: bare}}); err == nil || !strings.Contains(err.Error(), "punctuate: model down") {
+		t.Fatalf("err %v", err)
 	}
 }

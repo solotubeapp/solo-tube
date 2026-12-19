@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,12 +78,15 @@ func TestOpenFailures(t *testing.T) {
 		{"migrate", map[string]string{"DATABASE_URL": "postgres://nobody@127.0.0.1:1/x?sslmode=disable&connect_timeout=1"}, "migrate"},
 		{"redis url", map[string]string{"REDIS_URL": "nope://x"}, "parse redis url"},
 		{"redis down", map[string]string{"REDIS_URL": "redis://127.0.0.1:1/0"}, "redis"},
+		// go-redis reads an empty path as database 0, asynq insists on a number.
+		{"queue url", map[string]string{"REDIS_URL": "%REDIS_HOST%/"}, "database number"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			setEnv(t, env)
 			for k, v := range c.env {
-				t.Setenv(k, v)
+				u, _ := url.Parse(env.RedisURL)
+				t.Setenv(k, strings.ReplaceAll(v, "%REDIS_HOST%", "redis://"+u.Host))
 			}
 			_, err := Open(ctx, "test", c.name == "migrate")
 			if err == nil || !strings.Contains(err.Error(), c.want) {
