@@ -75,6 +75,7 @@ export function WordsView({ library }: { library: Library }) {
   const phone = useMedia('(max-width: 699px)');
   const words = useLearner(selectWords);
   const minutes = useLearner((s) => s.minutes);
+  const practiced = useLearner((s) => s.practiced);
   const now = useClock();
   const when = useWhen();
   const { dict, retry } = useFullDict();
@@ -100,7 +101,7 @@ export function WordsView({ library }: { library: Library }) {
   const list = useMemo(() => listWords(words, { filter, query, sort, now, dict: d }), [words, filter, query, sort, now, d]);
   const videos = useMemo(() => new Map(library.videos.map((v) => [v.id, v])), [library.videos]);
   const videoCount = new Set(words.map((w) => w.videoId).filter((id) => id)).size;
-  const days = streak({ minutes } as LearnerState, now);
+  const days = streak({ minutes, practiced }, now);
   const upcoming = nextDue(words);
   const preview = words.find((w) => tagOf(w, now) !== null) ?? words[0];
 

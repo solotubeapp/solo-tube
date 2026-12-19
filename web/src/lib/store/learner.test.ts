@@ -1,5 +1,8 @@
 import {
   addWatched,
+  completeDictation,
+  dictationLeft,
+  dictationUsed,
   continueWatching,
   countLookup,
   dayOf,
@@ -172,5 +175,35 @@ describe('lists, progress, minutes', () => {
       s = r.state;
     }
     expect(spendAiExplain(s)).toEqual({ state: s, ok: false });
+  });
+
+  it('counts dictation sentences per day, once each, and the day joins the streak', () => {
+    let s = emptyState();
+    expect([dictationUsed(s, NOW), dictationLeft(s, NOW)]).toEqual([0, FREE.dictationPerDay]);
+    let r = completeDictation(s, 'v:1', NOW);
+    expect(r.counted).toBe(true);
+    s = r.state;
+    r = completeDictation(s, 'v:2', NOW);
+    s = r.state;
+    r = completeDictation(s, 'v:1', NOW);
+    expect(r.counted).toBe(false);
+    s = r.state;
+    expect(s.dictation.recent).toEqual(['v:2', 'v:1']);
+    expect(dictationUsed(s, NOW)).toBe(2);
+    expect(streak(s, NOW)).toBe(1);
+    expect(s.practiced).toEqual([dayOf(NOW)]);
+    // a new day: the count starts again
+    const tomorrow = NOW + 86_400_000;
+    expect(dictationUsed(s, tomorrow)).toBe(0);
+    s = completeDictation(s, 'v:1', tomorrow).state;
+    expect([dictationUsed(s, tomorrow), s.practiced.length]).toEqual([1, 2]);
+    for (let i = 0; i < 6; i++) s = completeDictation(s, `w:${i}`, tomorrow).state;
+    expect(dictationLeft(s, tomorrow)).toBe(0);
+    // kept through storage, damaged values dropped
+    expect(parseState(JSON.stringify(s)).dictation).toEqual(s.dictation);
+    expect(parseState(JSON.stringify({ dictation: { keys: [1, 'a'] }, practiced: 'x' }))).toMatchObject({
+      dictation: { day: '', keys: ['a'], recent: [] },
+      practiced: [],
+    });
   });
 });

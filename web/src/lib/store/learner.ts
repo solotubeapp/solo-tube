@@ -9,7 +9,7 @@ import { freshCard, scheduler, type CardState, type FsrsCard, type Rating } from
  * can never break a page.
  */
 
-export const FREE = { lookupsPerDay: 20, savedWords: 50, aiExplains: 5, dailyGoalMin: 15 } as const;
+export const FREE = { lookupsPerDay: 20, savedWords: 50, aiExplains: 5, dailyGoalMin: 15, dictationPerDay: 5 } as const;
 
 export interface Settings {
   level: Level;
@@ -53,6 +53,10 @@ export interface LearnerState {
   savedVideos: string[];
   /** Seconds watched per local day ("2026-12-19"). */
   minutes: Record<string, number>;
+  /** Dictation: sentences (videoId:cue) done today, and the ones done lately, newest last. */
+  dictation: { day: string; keys: string[]; recent: string[] };
+  /** Local days with practice that isn't watching (dictation), for the streak. */
+  practiced: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -76,6 +80,8 @@ export const emptyState = (): LearnerState => ({
   savedClips: [],
   savedVideos: [],
   minutes: {},
+  dictation: { day: '', keys: [], recent: [] },
+  practiced: [],
 });
 
 type Raw = Record<string, unknown>;
@@ -138,6 +144,7 @@ export function parseState(text: string | null): LearnerState {
   const minutes: Record<string, number> = {};
   for (const [k, v] of Object.entries(obj(r.minutes))) if (typeof v === 'number' && v > 0) minutes[k] = v;
   const l = obj(r.lookups);
+  const dict = obj(r.dictation);
   return {
     settings: {
       level: parseLevel(s.level) ?? d.level,
@@ -157,6 +164,8 @@ export function parseState(text: string | null): LearnerState {
     savedClips: strs(r.savedClips),
     savedVideos: strs(r.savedVideos),
     minutes,
+    dictation: { day: str(dict.day), keys: strs(dict.keys), recent: strs(dict.recent) },
+    practiced: strs(r.practiced),
   };
 }
 
@@ -236,9 +245,9 @@ export function addWatched(s: LearnerState, seconds: number, now: number): Learn
 
 export const minutesToday = (s: LearnerState, now: number) => Math.floor((s.minutes[dayOf(now)] ?? 0) / 60);
 
-/** Days in a row with at least one minute of watching, ending today (or yesterday, until today counts). */
-export function streak(s: LearnerState, now: number): number {
-  const active = (ms: number) => (s.minutes[dayOf(ms)] ?? 0) >= 60;
+/** Days in a row with at least one minute of watching (or a dictation sentence), ending today (or yesterday, until today counts). */
+export function streak(s: Pick<LearnerState, 'minutes' | 'practiced'>, now: number): number {
+  const active = (ms: number) => (s.minutes[dayOf(ms)] ?? 0) >= 60 || s.practiced.includes(dayOf(ms));
   const DAY = 86_400_000;
   let t = active(now) ? now : now - DAY;
   let n = 0;
@@ -255,4 +264,28 @@ export const setSettings = (s: LearnerState, patch: Partial<Settings>): LearnerS
 export function spendAiExplain(s: LearnerState): { state: LearnerState; ok: boolean } {
   if (s.aiUsed >= FREE.aiExplains) return { state: s, ok: false };
   return { state: { ...s, aiUsed: s.aiUsed + 1 }, ok: true };
+}
+
+const RECENT_DICTATION = 300;
+const PRACTICED_DAYS = 400;
+
+/** Dictation sentences done today. */
+export function dictationUsed(s: Pick<LearnerState, 'dictation'>, now: number): number {
+  return s.dictation.day === dayOf(now) ? s.dictation.keys.length : 0;
+}
+
+export const dictationLeft = (s: Pick<LearnerState, 'dictation'>, now: number) => Math.max(0, FREE.dictationPerDay - dictationUsed(s, now));
+
+/**
+ * Records a checked dictation sentence. The same sentence again the same day is not
+ * counted twice (`counted` false). It moves to the end of the recent list either way,
+ * and the day counts for the streak.
+ */
+export function completeDictation(s: LearnerState, key: string, now: number): { state: LearnerState; counted: boolean } {
+  const day = dayOf(now);
+  const keys = s.dictation.day === day ? s.dictation.keys : [];
+  const counted = !keys.includes(key);
+  const recent = [...s.dictation.recent.filter((k) => k !== key), key].slice(-RECENT_DICTATION);
+  const practiced = s.practiced.includes(day) ? s.practiced : [...s.practiced, day].slice(-PRACTICED_DAYS);
+  return { state: { ...s, dictation: { day, keys: counted ? [...keys, key] : keys, recent }, practiced }, counted };
 }

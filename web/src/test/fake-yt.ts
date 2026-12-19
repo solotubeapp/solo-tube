@@ -60,6 +60,11 @@ export class FakeYtPlayer implements YtPlayer {
   unMute() {
     this.calls.push('unmute');
   }
+  cueVideoById(o: { videoId: string; startSeconds: number }) {
+    this.calls.push(`cue:${o.videoId}@${o.startSeconds}`);
+    this.videoId = o.videoId;
+    this.t = o.startSeconds;
+  }
   unloadModule() {}
   getVideoData() {
     return { video_id: this.videoId };

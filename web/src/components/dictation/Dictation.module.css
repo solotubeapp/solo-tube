@@ -1,0 +1,332 @@
+/* Dictation: one sentence at a time, centred like the flashcards. */
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.title {
+  font-size: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.counter {
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  border: 0;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: end;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.skel {
+  height: 280px;
+  margin-top: 24px;
+  border-radius: 22px;
+}
+
+/* Sound card: the YouTube player sits hidden behind it. */
+.audio {
+  position: relative;
+  margin-top: 16px;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.yt {
+  position: absolute;
+  inset: 24px;
+  pointer-events: none;
+}
+.yt iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  border: 0;
+}
+.face {
+  position: relative;
+  border-radius: 22px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.play {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--btn);
+  color: var(--btnt);
+  cursor: pointer;
+}
+.play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.on {
+  background: var(--green);
+  color: #0b2614;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.chips :global(.chip) {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+.hint {
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+.from {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* Answer */
+.label {
+  display: block;
+  margin-top: 20px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t2);
+}
+.input {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line2);
+  background: var(--s1);
+  color: var(--t1);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--t1);
+}
+.input::placeholder {
+  color: var(--t3);
+}
+.keys {
+  margin-top: 6px;
+}
+@media (hover: none) {
+  .keys {
+    display: none;
+  }
+}
+.result {
+  min-height: 96px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line2);
+  background: var(--s1);
+}
+.line {
+  margin-top: 2px;
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.wrong {
+  color: #f2555a;
+  text-decoration: line-through;
+}
+.green {
+  color: var(--green);
+  font-weight: 700;
+}
+.miss {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.slip {
+  text-decoration: underline wavy var(--gold);
+  text-underline-offset: 3px;
+}
+.gap {
+  color: var(--t3);
+}
+.key {
+  margin-top: 10px;
+  line-height: 1.4;
+}
+
+/* Feedback */
+.feedback {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--t2);
+}
+.feedback b {
+  color: var(--t1);
+}
+.feedback > :global(svg) {
+  flex: none;
+  margin-top: 2px;
+}
+.good {
+  background: var(--gsoft);
+  border-color: transparent;
+}
+.good > :global(svg) {
+  color: var(--green);
+}
+.missed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+.missedIc {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--s2);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.clamp {
+  font-size: 13px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.actions {
+  margin-top: 20px;
+  display: flex;
+}
+.actions :global(.btn) {
+  flex: 1;
+}
+@media (max-width: 599px) {
+  .page {
+    padding: 12px 16px 96px;
+  }
+  /* Check / Next stay in reach above the keyboard and the tab bar. */
+  .actions {
+    position: sticky;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    padding: 8px 0;
+    background: var(--bg);
+  }
+}
+
+/* Messages and dialogs */
+.msg {
+  margin-top: 24px;
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.msgIc,
+.limitIc {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--s2);
+  display: grid;
+  place-items: center;
+}
+.limitIc {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.msgT {
+  font-size: 20px;
+  font-weight: 700;
+}
+.dlgT {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--s2);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 0;
+  background: var(--s2);
+  color: var(--t1);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.primary {
+  background: var(--btn);
+  color: var(--btnt);
+}
+.primary :global(.cap) {
+  color: inherit;
+  opacity: 0.75;
+}

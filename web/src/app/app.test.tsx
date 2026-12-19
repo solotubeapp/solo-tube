@@ -21,6 +21,8 @@ import Words, { metadata as wordsMeta } from './(en)/words/page';
 import WordsVi, { metadata as wordsMetaVi } from './(vi)/vi/words/page';
 import Review, { metadata as reviewMeta } from './(en)/words/review/page';
 import ReviewVi, { metadata as reviewMetaVi } from './(vi)/vi/words/review/page';
+import Dictation, { metadata as dictationMeta } from './(en)/words/dictation/page';
+import DictationVi, { metadata as dictationMetaVi } from './(vi)/vi/words/dictation/page';
 
 /** Pages return async server components; resolve them the way React would. */
 async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
@@ -126,9 +128,11 @@ describe('app routes', () => {
       'fetch',
       vi.fn(() => new Promise(() => {})),
     );
-    for (const m of [wordsMeta, wordsMetaVi, reviewMeta, reviewMetaVi]) expect(m.robots).toMatchObject({ index: false });
+    for (const m of [wordsMeta, wordsMetaVi, reviewMeta, reviewMetaVi, dictationMeta, dictationMetaVi]) expect(m.robots).toMatchObject({ index: false });
     expect(wordsMeta.title).toBe('Words');
-    for (const P of [Words, WordsVi, Review, ReviewVi]) render(await resolve(P())).unmount();
+    expect(dictationMeta).toMatchObject({ title: 'Dictation', description: expect.stringContaining('Listen') });
+    expect(dictationMetaVi.title).toBe('Nghe chép');
+    for (const P of [Words, WordsVi, Review, ReviewVi, Dictation, DictationVi]) render(await resolve(P())).unmount();
     vi.unstubAllGlobals();
   });
 
