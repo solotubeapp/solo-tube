@@ -374,31 +374,53 @@ async function main() {
       // has been painted (two animation frames) plus a margin for the
       // simulator's compositor. If the app covers the whole video (its poster,
       // its own error line), the two captures are equal: that is fully masked.
-      let a = upright(aPng), b = null, control = null;
-      try {
-        const v = await setYtVisible(false);
-        if (v !== 'hidden') throw new Error(`could not hide the YouTube iframe (${v})`);
-        if (!(await painted())) throw new Error('the page never painted the hidden YouTube iframe');
-        await sleep(300);
-        b = upright(await simPng());
-        control = diffInBox(a, b, { x: fb.x, y: fb.y, w: fb.w, h: fb.h }, cal);
-      } finally {
-        let v = null;
-        for (let k = 0; k < 2 && v !== 'visible'; k++) v = await soft(setYtVisible(true));
-        if (v !== 'visible') fail(`${name}: could not show the YouTube iframe again (${v}); later checkpoints would be blind`);
-        else await painted();
-      }
-      log(`${name}: hiding the YouTube iframe changed ${Math.round(control.changedFrac * 1000) / 10}% of the video box`);
-      {
-        // A leak: a real share of the element's box (15%), or a clearly visible
-        // patch of it (32x32 CSS px of strong change) on a large element.
-        const minPatch = 32 * 32 * cal.s * cal.s;
+      // Captures the box with the YouTube iframe shown (a) and hidden (b).
+      const pair = async (aRaw) => {
+        const a = upright(aRaw);
+        let b = null, control = null;
+        try {
+          const v = await setYtVisible(false);
+          if (v !== 'hidden') throw new Error(`could not hide the YouTube iframe (${v})`);
+          if (!(await painted())) throw new Error('the page never painted the hidden YouTube iframe');
+          await sleep(300);
+          b = upright(await simPng());
+          control = diffInBox(a, b, { x: fb.x, y: fb.y, w: fb.w, h: fb.h }, cal);
+        } finally {
+          let v = null;
+          for (let k = 0; k < 2 && v !== 'visible'; k++) v = await soft(setYtVisible(true));
+          if (v !== 'visible') fail(`${name}: could not show the YouTube iframe again (${v}); later checkpoints would be blind`);
+          else await painted();
+        }
+        return { a, b, control };
+      };
+      // A leak: a real share of the element's box (15%), or a clearly visible
+      // patch of it (32x32 CSS px of strong change) on a large element.
+      const minPatch = 32 * 32 * cal.s * cal.s;
+      const leaksIn = ({ a, b }) => {
+        const out = new Set();
         els.forEach((el, i) => {
           const sx = fb.w / fw, sy = fb.h / fh; // frame px -> page px (1:1 unless scaled)
           const d = diffInBox(a, b, { x: fb.x + el.x * sx, y: fb.y + el.y * sy, w: el.w * sx, h: el.h * sy }, cal);
-          if ((d.changedFrac > 0.15 && d.mean > 6) || d.changed >= minPatch) leakSet.add(i);
-          el.diff = Math.round(d.changedFrac * 100);
+          if ((d.changedFrac > 0.15 && d.mean > 6) || d.changed >= minPatch) out.add(i);
+          el.diff = Math.max(el.diff || 0, Math.round(d.changedFrac * 100));
         });
+        return out;
+      };
+      const first = await pair(aPng);
+      log(`${name}: hiding the YouTube iframe changed ${Math.round(first.control.changedFrac * 1000) / 10}% of the video box`);
+      const found = leaksIn(first);
+      if (found.size) {
+        // The app's own UI can change between the two captures (its play button
+        // turning into a spinner as YouTube answers), which also shows up as a
+        // difference. YouTube's chrome stays up for seconds, so a real leak is
+        // still there in a second, fresh pair: only what leaks in both counts.
+        const again = await simPng();
+        const second = await pair(again);
+        log(`${name}: rechecking ${found.size} suspect element(s): hiding the iframe now changed ${Math.round(second.control.changedFrac * 1000) / 10}% of the video box`);
+        for (const el of els) el.diff = 0;
+        const confirm = leaksIn(second);
+        for (const i of found) if (confirm.has(i)) leakSet.add(i);
+        if (leakSet.size < found.size) printShot(`${name}-recheck`, again, shotBottom);
       }
     }
     // Rects as a fraction of the YouTube video box: [left, top, width, height].
