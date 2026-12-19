@@ -352,6 +352,43 @@ void main() {
       expect(tester.widget<TextField>(field).controller!.text, 'youtube.com/@shorts', reason: 'kept to fix');
     });
 
+    testWidgets('your suggestions with their status; an empty vote; Enter sends; winners open their channel', (tester) async {
+      final repo = CommunityRepo(
+        board: makeBoard(
+          candidates: const [],
+          mine: const [
+            ChannelSuggestion(id: 30, title: '', input: '@waiting', status: 'pending_review'),
+            ChannelSuggestion(id: 31, title: 'Kids Songs', status: 'rejected', statusReason: 'made_for_kids'),
+            ChannelSuggestion(id: 32, title: '', handle: '@admin', status: 'rejected', statusReason: 'Duplicate of another channel'),
+            ChannelSuggestion(id: 33, title: 'Plain No', status: 'rejected'),
+          ],
+        ),
+      );
+      repo.onSuggest = (input) => SuggestResult(suggestion: const ChannelSuggestion(id: 40, title: 'Typed'));
+      await pumpScreen(tester, voteScreen, repo: repo);
+      expect(find.text('No channels in the vote yet. Suggest one below.'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Plain No'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Your suggestions'), findsOneWidget);
+      expect(find.text('@waiting'), findsOneWidget);
+      expect(find.text('Waiting for review'), findsOneWidget);
+      expect(find.text('Not added · made for kids'), findsOneWidget);
+      expect(find.text('@admin'), findsOneWidget);
+      expect(find.text('Not added · Duplicate of another channel'), findsOneWidget, reason: 'an admin reason as written');
+      expect(find.text('Not added'), findsOneWidget);
+
+      final field = find.byType(TextField);
+      await tester.scrollUntilVisible(field, -200, scrollable: find.byType(Scrollable).first);
+      await tester.enterText(field, '@typed');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(repo.suggestions, ['@typed']);
+
+      await tester.scrollUntilVisible(find.text('Morning Walks London'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Morning Walks London'));
+      await tester.pumpAndSettle();
+      expect(find.text('route:channel UC9'), findsOneWidget);
+    });
+
     testWidgets('offline: a message with Try again', (tester) async {
       final repo = CommunityRepo()..boardError = offlineError();
       await pumpScreen(tester, voteScreen, repo: repo);

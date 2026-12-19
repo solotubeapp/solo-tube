@@ -131,6 +131,7 @@ Future<PlayerHarness> pumpPlayer(
   List<Override> overrides = const [],
   bool ready = true,
   bool cued = true,
+  PlayerRepo? repo,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = view;
@@ -160,6 +161,10 @@ Future<PlayerHarness> pumpPlayer(
         path: '/watch/:id',
         builder: (_, s) => PlayerScreen(key: ValueKey(s.pathParameters['id']), videoId: s.pathParameters['id']!),
       ),
+      GoRoute(
+        path: '/channel/:id',
+        builder: (_, s) => Scaffold(body: Center(child: Text('route:channel ${s.pathParameters['id']}'))),
+      ),
     ],
   );
   addTearDown(router.dispose);
@@ -167,7 +172,7 @@ Future<PlayerHarness> pumpPlayer(
     ProviderScope(
       overrides: [
         localStoreProvider.overrideWithValue(local),
-        repositoryProvider.overrideWithValue(PlayerRepo()),
+        repositoryProvider.overrideWithValue(repo ?? PlayerRepo()),
         pronouncerProvider.overrideWithValue(FakePronouncer()),
         webFullscreenProvider.overrideWithValue(web),
         ...overrides,
