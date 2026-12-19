@@ -39,4 +39,11 @@ abstract final class AppConfig {
 
   /// The Android application id (Google Play subscription management links).
   static const androidPackage = String.fromEnvironment('ANDROID_PACKAGE', defaultValue: 'com.solotube.solo_tube');
+
+  /// The app's store pages, for the web's "Get Premium in the app" sheet. Empty until
+  /// the app is published (the buttons then say "Coming soon"); pass e.g.
+  /// `--dart-define=APP_STORE_URL=https://apps.apple.com/app/id123` and
+  /// `--dart-define=PLAY_STORE_URL=https://play.google.com/store/apps/details?id=com.solotube.solo_tube`.
+  static const appStoreUrl = String.fromEnvironment('APP_STORE_URL');
+  static const playStoreUrl = String.fromEnvironment('PLAY_STORE_URL');
 }

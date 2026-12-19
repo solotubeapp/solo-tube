@@ -429,6 +429,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('premium-in-app-sheet')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('premium-in-app-sheet')), matching: find.text('Get Premium in the app')), findsOneWidget);
+      // The stores, not yet published in this build: shown, disabled, "Coming soon".
+      expect(find.descendant(of: find.byKey(const ValueKey('premium-in-app-sheet')), matching: find.byType(StoreButtons)), findsOneWidget);
+      expect(find.text('Coming soon'), findsNWidgets(2));
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 
