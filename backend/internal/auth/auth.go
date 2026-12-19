@@ -45,10 +45,8 @@ func NewFirebase(ctx context.Context, projectID string, withCredentials bool) (*
 	if !withCredentials {
 		opts = append(opts, option.WithoutAuthentication())
 	}
-	app, err := firebase.NewApp(ctx, &firebase.Config{ProjectID: projectID}, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("firebase app: %w", err)
-	}
+	// NewApp only fails when it has to read the config file, i.e. for a nil config.
+	app, _ := firebase.NewApp(ctx, &firebase.Config{ProjectID: projectID}, opts...)
 	c, err := app.Auth(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("firebase auth: %w", err)
