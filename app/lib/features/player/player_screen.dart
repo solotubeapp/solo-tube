@@ -781,7 +781,7 @@ class _PlayPause extends StatelessWidget {
     onTap: session.togglePlay,
     size: size,
     // Opaque where YouTube's own centre control may sit under it (web).
-    opacity: session.playing && !session.youtubeCentreUp ? 0.5 : 0.85,
+    opacity: !session.playing ? 0.85 : session.youtubeCentreUp ? 1.0 : 0.5,
   );
 }
 
