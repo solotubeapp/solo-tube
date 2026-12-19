@@ -175,10 +175,13 @@ class JustAudioClipPlayer implements ClipPlayer {
     @visibleForTesting this._configureSession = true,
     @visibleForTesting bool? web,
     @visibleForTesting this.startGrace = const Duration(milliseconds: 300),
+    @visibleForTesting Future<AudioSession> Function()? audioSession,
   }) : _create = createPlayer ?? AudioPlayer.new,
+       _audioSession = audioSession ?? (() => AudioSession.instance),
        _web = web ?? AppPlatform.isWeb;
 
   final AudioPlayer Function() _create;
+  final Future<AudioSession> Function() _audioSession;
   final bool _configureSession, _web;
 
   /// Web: how long playback must run without the browser refusing it before the
@@ -199,7 +202,7 @@ class JustAudioClipPlayer implements ClipPlayer {
   Future<void> _configure() => _session ??= () async {
     if (!_configureSession) return;
     try {
-      final s = await AudioSession.instance;
+      final s = await _audioSession();
       await s.configure(
         const AudioSessionConfiguration.speech().copyWith(
           avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.duckOthers,
@@ -216,7 +219,7 @@ class JustAudioClipPlayer implements ClipPlayer {
   Future<void> _release() async {
     if (_web || !_configureSession) return;
     try {
-      await (await AudioSession.instance).setActive(false);
+      await (await _audioSession()).setActive(false);
     } catch (_) {}
   }
 
