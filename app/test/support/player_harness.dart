@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/features/player/cropped_player.dart';
 import 'package:solo_tube/core/app_frame.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
@@ -117,7 +118,8 @@ class PlayerHarness {
   }
 }
 
-const _playerPage = 'packages/youtube_player_iframe/assets/player.html';
+/// The player page the app loads (see CroppedYoutubePlayerController).
+const _playerPage = playerPageAsset;
 
 /// Pumps the player for [playerVideoId] in the app's frame: a [view] sized window
 /// on a screen whose shortest side is [screen] (a phone by default).
