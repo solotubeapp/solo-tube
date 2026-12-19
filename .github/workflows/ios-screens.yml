@@ -5,6 +5,8 @@ name: ios-screens
 # "ui-screens-<run id>-ipad-portrait" / "-ipad-landscape" for the iPad.
 on:
   workflow_dispatch:
+    inputs:
+      lane: {description: "iphone = only the iPhone lane; empty = all lanes", type: string, default: ""}
   push:
     branches: ["claude/**"]
     paths: ["app/integration_test/**", ".github/workflows/ios-screens.yml"]
@@ -18,19 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - lane: iphone
-            device: 'iPhone \d+ Pro'
-            orientation: ''
-            tag_suffix: ''
-          - lane: ipad-portrait
-            device: 'iPad Pro 13-inch.*'
-            orientation: portrait
-            tag_suffix: '-ipad-portrait'
-          - lane: ipad-landscape
-            device: 'iPad Pro 13-inch.*'
-            orientation: landscape
-            tag_suffix: '-ipad-landscape'
+        # A manual run can ask for the iPhone lane only (input lane: iphone).
+        include: >-
+          ${{ fromJSON(inputs.lane == 'iphone' && '[{"lane": "iphone", "device": "iPhone \\d+ Pro", "orientation": "", "tag_suffix": ""}]' || '[{"lane": "iphone", "device": "iPhone \\d+ Pro", "orientation": "", "tag_suffix": ""}, {"lane": "ipad-portrait", "device": "iPad Pro 13-inch.*", "orientation": "portrait", "tag_suffix": "-ipad-portrait"}, {"lane": "ipad-landscape", "device": "iPad Pro 13-inch.*", "orientation": "landscape", "tag_suffix": "-ipad-landscape"}]') }}
     defaults:
       run: {working-directory: app}
     steps:
