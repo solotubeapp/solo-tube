@@ -3,31 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "Solo Tube web app: watch YouTube videos with English + Vietnamese subtitles and learn from them.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:e2e": "playwright test"
+    "start": "next start"
   },
   "engines": {
     "node": ">=20.9"
   },
   "dependencies": {
+    "@solotube/ui": "*",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
-    "@types/node": "^22.20.8",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.5.3",
-    "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
+    "eslint-config-next": "^16.5.3"
   }
 }

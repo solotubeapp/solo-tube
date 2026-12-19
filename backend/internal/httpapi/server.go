@@ -93,6 +93,8 @@ func (s *Server) Router() http.Handler {
 			r.Use(s.rateLimitIP("subs", 600, time.Minute), s.optionalAuth)
 			r.Get("/videos/{id}/subtitles", s.getSubtitles)
 		})
+		// Landing site "Notify me at launch" (waitlist.go): no account, 20 a day per IP.
+		r.With(s.rateLimitIP("waitlist", 20, 24*time.Hour)).Post("/public/launch-notify", s.launchNotify)
 		// Email one-time code (no Firebase token yet).
 		r.Group(func(r chi.Router) {
 			r.Use(s.rateLimitIP("otp", 20, time.Hour))

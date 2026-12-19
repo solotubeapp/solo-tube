@@ -1,0 +1,143 @@
+import { render, screen, within } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { en, vi as viCopy } from '@/content/landing';
+import { Footer } from './Footer';
+import { Hero } from './Hero';
+import { LandingPage, landingJsonLd, landingMetadata } from './LandingPage';
+import { LegalPage } from './LegalPage';
+import { NotFoundView } from './NotFoundView';
+import { PageShell } from './PageShell';
+import { RootShell } from './RootShell';
+import { Download, Library } from './Sections';
+import { PhoneShot, WatchShot } from './Shots';
+
+describe('LandingPage', () => {
+  it('renders every section in English', async () => {
+    render(await LandingPage({ locale: 'en' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(en.hero.title);
+    for (const id of ['features', 'how', 'levels', 'pricing', 'faq', 'download']) expect(document.getElementById(id)).toBeInTheDocument();
+    // library numbers come from the data
+    const lib = screen.getByRole('heading', { name: en.library.kicker }).closest('section')!;
+    expect(lib).toHaveTextContent('2,095');
+    expect(lib).toHaveTextContent('1,858');
+    expect(lib).toHaveTextContent('December 2026');
+    // both plans, the 12-month plan picked
+    expect(screen.getByRole('radio', { name: /12 months/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /6 months/ })).not.toBeChecked();
+    // the first FAQ answer is open
+    const faq = document.querySelectorAll('#faq details');
+    expect(faq[0]).toHaveAttribute('open');
+    expect(faq[1]).not.toHaveAttribute('open');
+    // two notify forms (pricing + download), store badges say coming soon
+    expect(screen.getAllByRole('button', { name: en.notify.submit })).toHaveLength(2);
+    expect(screen.getByLabelText(`App Store: ${en.download.soon}`)).toBeInTheDocument();
+    // product shots are pictures with a description
+    expect(screen.getByRole('img', { name: en.hero.shotAlt })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: en.hero.phoneAlt, hidden: true })).toBeInTheDocument(); // shown on phones
+    expect(document.querySelector('script[type="application/ld+json"]')!.innerHTML).toContain('"WebApplication"');
+  });
+
+  it('renders the Vietnamese page without the English subtitle line', async () => {
+    render(await LandingPage({ locale: 'vi' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(viCopy.hero.title);
+    expect(document.querySelector('.dispVi')).toBeNull();
+    expect(screen.getAllByText('Câu 11 / 171').length).toBeGreaterThan(0);
+  });
+
+  it('builds metadata and JSON-LD per language', () => {
+    expect(landingMetadata('en')).toMatchObject({ alternates: { canonical: '/' }, title: { absolute: en.meta.title } });
+    expect(landingMetadata('vi')).toMatchObject({ alternates: { canonical: '/vi', languages: { vi: '/vi', en: '/' } } });
+    expect(landingJsonLd('vi')).toMatchObject({ inLanguage: 'vi', offers: { price: '0' } });
+  });
+});
+
+describe('sections', () => {
+  it('library hides the note when the export date is unknown', () => {
+    render(<Library t={en} stats={{ videos: 1, clips: 2, lines: 3, words: 4, exportedAt: '' }} />);
+    expect(screen.queryByText(/Counted from/)).not.toBeInTheDocument();
+  });
+
+  it('download links the stores once they are live', () => {
+    render(<Download t={en} apiBase="" stores={{ ios: 'https://apps.apple.com/x', android: 'https://play.google.com/x' }} />);
+    expect(screen.getByRole('link', { name: /App Store/ })).toHaveAttribute('href', 'https://apps.apple.com/x');
+    expect(screen.getByRole('link', { name: /Google Play/ })).toHaveTextContent('Get it on');
+    expect(screen.getByRole('link', { name: /App Store/ })).toHaveTextContent('Download on the');
+  });
+
+  it('hero survives an app URL that is not a URL', () => {
+    render(<Hero t={en} appBase="not a url" />);
+    expect(screen.getByRole('link', { name: /Open Solo Tube/ })).toHaveAttribute('href', 'not a url');
+    expect(document.querySelector('.url')).toHaveTextContent('not a url/watch');
+  });
+
+  it('footer points the Vietnamese page anchors at /vi', () => {
+    render(<Footer t={viCopy} appBase="https://app.test" supportEmail="a@b.co" />);
+    expect(screen.getByRole('link', { name: viCopy.footer.links.pricing })).toHaveAttribute('href', '/vi#pricing');
+    expect(screen.getByRole('link', { name: viCopy.footer.links.contact })).toHaveAttribute('href', 'mailto:a@b.co');
+  });
+
+  it('footer points the English page anchors at /', () => {
+    render(<Footer t={en} appBase="https://app.test" supportEmail="a@b.co" />);
+    expect(screen.getByRole('link', { name: en.footer.links.faq })).toHaveAttribute('href', '/#faq');
+  });
+
+  it('shots render framed and unframed phones', () => {
+    const { container } = render(
+      <>
+        <PhoneShot t={en} alt="framed" />
+        <PhoneShot t={en} alt="bare" framed={false} />
+        <WatchShot t={en} alt="watch" host="app.test" />
+      </>,
+    );
+    expect(container.querySelector('.phone')).toBeInTheDocument();
+    expect(container.querySelector('.mshot')).toBeInTheDocument();
+    expect(within(screen.getByRole('img', { name: 'watch' })).queryAllByRole('button')).toHaveLength(0);
+  });
+});
+
+describe('shells', () => {
+  it('RootShell sets the language and dark theme before paint', () => {
+    const html = renderToStaticMarkup(<RootShell lang="vi">x</RootShell>);
+    expect(html).toContain('lang="vi"');
+    expect(html).toContain('t-dark');
+    expect(html).toContain('solotube.theme');
+  });
+
+  it('PageShell wraps content in nav, main and footer', () => {
+    render(<PageShell locale="vi">hello</PageShell>);
+    expect(screen.getByRole('main')).toHaveTextContent('hello');
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(viCopy.footer.tagline);
+  });
+
+  it('PageShell defaults to English', () => {
+    render(<PageShell>hi</PageShell>);
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(en.footer.tagline);
+  });
+
+  it('NotFoundView offers a way home', () => {
+    render(<NotFoundView />);
+    expect(screen.getByRole('heading', { name: /isn’t here/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to the homepage' })).toHaveAttribute('href', '/');
+  });
+
+  it('LegalPage shows the date, intro and table of contents', () => {
+    render(
+      <LegalPage eyebrow="Legal" title="Privacy" intro={<p>intro</p>} toc={[{ id: 'a', label: 'A' }]}>
+        body
+      </LegalPage>,
+    );
+    expect(screen.getByText(/Last updated/)).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'On this page' })).toBeInTheDocument();
+    expect(screen.getByText('intro')).toBeInTheDocument();
+  });
+
+  it('LegalPage without extras', () => {
+    render(
+      <LegalPage eyebrow="Legal" title="Plain" updated={null}>
+        body
+      </LegalPage>,
+    );
+    expect(screen.queryByText(/Last updated/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).not.toBeInTheDocument();
+  });
+});

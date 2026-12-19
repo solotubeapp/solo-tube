@@ -1,0 +1,80 @@
+/* Solo Tube design system (web v2, approved 2026-12-19). Shared by the web app and the landing site. */
+*{box-sizing:border-box;margin:0;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+input{font:inherit;color:inherit}
+html,body{font-family:var(--font-inter),Inter,-apple-system,"Segoe UI",Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01"}
+:root,.t-dark{color-scheme:dark;--bg:#212121;--s1:#2B2B2B;--s2:#303030;--s3:#3A3A3A;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--t1:#FAFAFA;--t2:#B0B0B0;--t3:#616161;--green:#21CA59;--gt:#21CA59;--gsoft:rgba(33,202,89,.14);--gold:#F2D06B;--btn:#FAFAFA;--btnt:#212121;--scrim:rgba(0,0,0,.6);--shadow:0 24px 64px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.3);--chip:#303030;--input:#181818;--focus:#FAFAFA}
+.t-light{color-scheme:light;--bg:#FFFFFF;--s1:#F4F4F4;--s2:#ECECEC;--s3:#E2E2E2;--line:rgba(33,33,33,.10);--line2:rgba(33,33,33,.16);--t1:#212121;--t2:#616161;--t3:#B0B0B0;--green:#21CA59;--gt:#13893C;--gsoft:rgba(33,202,89,.13);--gold:#8A6100;--btn:#212121;--btnt:#FAFAFA;--scrim:rgba(33,33,33,.45);--shadow:0 24px 64px rgba(33,33,33,.18),0 2px 8px rgba(33,33,33,.08);--chip:#F0F0F0;--input:#FFFFFF;--focus:#13893C}
+.theater{--focus:#FAFAFA;--s1:#2B2B2B;--s2:#303030;--s3:#3A3A3A;--line:rgba(255,255,255,.08);--t1:#FAFAFA;--t2:#B0B0B0;--t3:#616161;--gold:#F2D06B;--gt:#21CA59;color:#FAFAFA}
+body{background:var(--bg);color:var(--t1);font-size:14px;line-height:1.43}
+a{color:inherit;text-decoration:none}
+/* a11y: one visible focus ring everywhere (keyboard focus). */
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--focus)!important;outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* hit areas: visual can be smaller, target is >= 40px desktop / 44px touch */
+.chip,.btn.sm{position:relative}
+.chip::after,.btn.sm::after{content:"";position:absolute;left:-2px;right:-2px;top:-2px;bottom:-2px}
+.ic{flex:none;display:block}
+.vi{color:var(--gold)}
+.wordmark{display:inline-flex;align-items:center;font-weight:800;letter-spacing:-.4px;color:var(--t1);white-space:nowrap}
+.wordmark svg{flex:none}
+.row{display:flex;align-items:center}
+.col{display:flex;flex-direction:column}
+.grow{flex:1;min-width:0}
+.muted{color:var(--t2)}
+.dim{color:var(--t3)}
+.clamp1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tnum{font-variant-numeric:tabular-nums}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:999px;font-weight:600;font-size:14px;border:0;white-space:nowrap;font-family:inherit}
+.btn.lg{height:48px;padding:0 24px;font-size:16px}
+.btn.sm{height:36px;padding:0 14px;font-size:13px}
+.btn.primary{background:var(--btn);color:var(--btnt)}
+.btn.tonal{background:var(--s2);color:var(--t1)}
+.btn.ghost{background:transparent;color:var(--t1);box-shadow:inset 0 0 0 1px var(--line2)}
+.btn.green{background:var(--green);color:#0B2614}
+.ibtn{width:40px;height:40px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;color:var(--t1);flex:none}
+.ibtn.s{width:40px;height:40px}
+.ibtn.tonal{background:var(--s2)}
+/* chips */
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:10px;background:var(--chip);color:var(--t1);font-weight:500;font-size:14px;white-space:nowrap;flex:none}
+.chip.on{background:var(--t1);color:var(--bg)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+/* avatars */
+.av{border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;flex:none;letter-spacing:-.2px}
+.av.user{background:linear-gradient(135deg,#21CA59,#0F7A35);color:#fff}
+/* level */
+.lvl{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:6px;background:var(--gsoft);color:var(--gt);font-size:12px;font-weight:700;letter-spacing:.2px;flex:none}
+/* level fit: text only (no dots). "At your level" in green, the other two in secondary text. The CEFR badge lives on the thumbnail. */
+.fit{display:inline-flex;align-items:center;font-size:13px;font-weight:500;color:var(--t2);white-space:nowrap}
+.fit.fit-fit{color:var(--gt);font-weight:600}
+/* thumbnails */
+.thumb{position:relative;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#111}
+.thumb svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tbadge{position:absolute;height:22px;padding:0 7px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;font-weight:600;display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.tbadge.br{right:8px;bottom:8px}
+.tbadge.tl{left:8px;top:8px;color:#5CEB93;font-weight:700;font-size:12px}
+.tbadge.bl{left:8px;bottom:8px}
+.tph{position:absolute;right:8px;top:8px;font-size:10px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:#fff;opacity:.55;background:rgba(0,0,0,.28);padding:2px 5px;border-radius:4px}
+.tprog{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.3)}
+.tprog i{display:block;height:100%;background:var(--green);border-radius:0 2px 2px 0}
+/* text */
+.h1{font-size:28px;font-weight:700;letter-spacing:-.5px;line-height:1.2}
+.h2{font-size:20px;font-weight:700;letter-spacing:-.3px;line-height:1.3}
+.h3{font-size:16px;font-weight:600;line-height:1.4}
+.cap{font-size:12px;color:var(--t2)}
+.over{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--t2)}
+.divider{height:1px;background:var(--line)}
+.card{background:var(--s1);border-radius:16px}
+.toggle{width:36px;height:20px;border-radius:999px;background:var(--s3);position:relative;flex:none}
+.toggle::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#FAFAFA;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.toggle.on{background:var(--green)} .toggle.on::after{left:18px}
+/* Touch sizes (44 px targets) on touch screens and up to 1180 px wide. */
+@media (max-width:1180px),(pointer:coarse){
+.chip::after,.btn.sm::after{top:-4px;bottom:-4px}
+.btn{height:44px}.btn.sm{height:36px}.btn.lg{height:48px}
+.ibtn{width:44px;height:44px}
+}

@@ -1,0 +1,78 @@
+# Solo Tube websites (npm workspaces): the landing site (landing/), the web app (web/)
+# and their design system (packages/ui). Every push runs lint, typecheck and the unit
+# tests with the 100 % coverage gate (Quoc, 2026-12-19), then builds the static sites
+# and deploys them to their own Firebase Hosting sites (solotube-landing, solotube-web)
+# in project solotube-app. Auth is keyless (Workload Identity Federation, see
+# web-preview.yml). Deploys only from this branch; other branches only test.
+name: websites
+on:
+  workflow_dispatch:
+  push:
+    paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json", "deploy/websites/**", ".github/workflows/websites.yml"]
+  pull_request:
+    paths: ["packages/**", "landing/**", "web/**", "package.json", "package-lock.json"]
+permissions:
+  contents: read
+  id-token: write
+  statuses: write
+concurrency: {group: "websites-${{ github.ref_name }}", cancel-in-progress: true}
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - name: Build the landing site
+        working-directory: landing
+        env:
+          SITE_BASE: https://solotube-landing.web.app
+          APP_BASE: https://solotube-web.web.app
+        run: npx next build
+      - uses: actions/upload-artifact@v4
+        with: {name: landing, path: landing/out, retention-days: 3}
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref_name == 'claude/project-thread-3fwwwf'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: landing, path: landing/out}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
+          service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
+      - name: Make sure the hosting sites exist
+        working-directory: deploy/websites
+        run: |
+          for site in solotube-landing solotube-web; do
+            npx --yes firebase-tools@16 hosting:sites:get "$site" --project solotube-app --non-interactive >/dev/null 2>&1 \
+              || npx --yes firebase-tools@16 hosting:sites:create "$site" --project solotube-app --non-interactive
+          done
+      - name: Deploy the landing site
+        working-directory: deploy/websites
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          npx --yes firebase-tools@16 deploy --only hosting:landing --project solotube-app --non-interactive
+          gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" -f state=success -f context=websites/landing \
+            -f target_url=https://solotube-landing.web.app -f description="landing deployed"

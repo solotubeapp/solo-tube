@@ -1,0 +1,76 @@
+/* Landing site globals: the shared design system plus a few page-level helpers. */
+@import '@solotube/ui/base.css';
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+body {
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+ul,
+ol {
+  list-style: none;
+}
+img {
+  max-width: 100%;
+}
+.btn {
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Legal pages */
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+@media (max-width: 699px) {
+  .container {
+    padding: 0 20px;
+  }
+}
+.eyebrow {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--gt);
+}
+
+/* "Click" with a mouse, "Tap" on touch screens (components/Pointer.tsx). */
+.pt-touch {
+  display: none !important;
+}
+@media (hover: none), (pointer: coarse) {
+  .pt-mouse {
+    display: none !important;
+  }
+  .pt-touch {
+    display: revert !important;
+  }
+}
+
+/* Short labels on phones. */
+.show-phone {
+  display: none;
+}
+@media (max-width: 699px) {
+  .hide-phone {
+    display: none;
+  }
+  .show-phone {
+    display: inline;
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "projects": { "default": "solotube-app" },
+  "targets": { "solotube-app": { "hosting": { "landing": ["solotube-landing"], "web": ["solotube-web"] } } }
+}

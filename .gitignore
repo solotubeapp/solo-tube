@@ -20,3 +20,8 @@ app/**/GoogleService-Info.plist.bak
 deploy/web-preview/public/
 deploy/web-preview/e2e/node_modules/
 deploy/web-preview/e2e/out/
+node_modules/
+coverage/
+.next/
+out/
+*.tsbuildinfo

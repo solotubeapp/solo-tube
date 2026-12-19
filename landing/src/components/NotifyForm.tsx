@@ -1,0 +1,74 @@
+'use client';
+
+import { Icon } from '@solotube/ui';
+import { useId, useState, type FormEvent } from 'react';
+import type { Landing, Locale } from '@/content/landing';
+import { submitNotify, type NotifyResult, type NotifySource } from '@/lib/notify';
+import l from './Landing.module.css';
+
+/** "Notify me at launch": one email, sent to the Go API (nothing is sent on the preview site). */
+export function NotifyForm({
+  t,
+  locale,
+  source,
+  apiBase,
+  dark = false,
+  className,
+}: {
+  t: Landing['notify'];
+  locale: Locale;
+  source: NotifySource;
+  apiBase: string;
+  /** On the always-dark download card. */
+  dark?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<NotifyResult | null>(null);
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const r = await submitNotify(email, { apiBase, locale, source });
+    setBusy(false);
+    setResult(r);
+    if (r === 'done') setEmail('');
+  };
+
+  const message = result === null ? '' : t[result === 'done' ? 'done' : result];
+  const ok = result === 'done';
+  return (
+    <form className={`${dark ? l.dark : ''} ${className ?? ''}`} onSubmit={onSubmit} noValidate>
+      <div className={l.notify}>
+        <label className={l.field} htmlFor={id}>
+          <Icon name="mail" size={17} />
+          <span className="sr">{t.label}</span>
+          <input
+            id={id}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder={t.placeholder}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (result !== null && result !== 'done') setResult(null);
+            }}
+            aria-invalid={result === 'invalid' || undefined}
+            aria-describedby={message ? `${id}-msg` : undefined}
+            required
+          />
+        </label>
+        <button type="submit" className={`btn lg ${dark ? l.lightBtn : 'primary'}`} disabled={busy}>
+          {busy ? t.sending : t.submit}
+        </button>
+      </div>
+      <p id={`${id}-msg`} role="status" className={`${l.notifyMsg} ${ok ? l.notifyOk : l.notifyErr}`}>
+        {message}
+      </p>
+    </form>
+  );
+}
