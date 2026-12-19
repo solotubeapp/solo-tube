@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      /* Solo Tube: YouTube's own UI (title bar, avatar, "More videos", logo, paid
+         promotion label, pause shelf) is anchored to the player's top and bottom
+         edges, the video is centred and letterboxed in the player. So the player is
+         made taller than the video by --st-crop above and below, and only the
+         video's own 16:9 rectangle is shown (.embed-container clips): YouTube's
+         UI is drawn outside the visible area instead of being covered.
+         html.st-uncrop (set during ads) shows the whole player, so the ad's Skip
+         button can be reached. No transform on the clipping box: WebKit lets
+         video layers escape transform + overflow clips. */
+      html {
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        pointer-events: <<pointerEvents>>;
+      }
+
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        pointer-events: inherit;
+      }
+
+      .embed-container {
+        --st-w: min(100vw, calc(100vh * 16 / 9));
+        --st-h: min(100vh, calc(100vw * 9 / 16));
+        position: absolute;
+        left: calc((100vw - var(--st-w)) / 2);
+        top: calc((100vh - var(--st-h)) / 2);
+        width: var(--st-w);
+        height: var(--st-h);
+        overflow: hidden;
+        isolation: isolate;
+        pointer-events: inherit;
+      }
+
+      .embed-container iframe,
+      .embed-container object,
+      .embed-container embed {
+        --st-crop: max(72px, calc(var(--st-h) * 0.3));
+        position: absolute;
+        top: calc(var(--st-crop) * -1);
+        left: 0;
+        width: 100% !important;
+        height: calc(100% + var(--st-crop) * 2) !important;
+        border: 0;
+        pointer-events: inherit;
+      }
+
+      html.st-uncrop .embed-container {
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      html.st-uncrop .embed-container iframe,
+      html.st-uncrop .embed-container object,
+      html.st-uncrop .embed-container embed {
+        top: 0;
+        height: 100% !important;
+      }
+    </style>
+    <title>Youtube Player</title>
+  </head>
+
+  <body>
+    <div class="embed-container">
+      <div id="<<playerId>>"></div>
+    </div>
+
+    <script>
+      var tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      var firstScriptTag = document.getElementsByTagName("script")[0];
+      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+      var platform = "<<platform>>";
+      var isMobile = platform === 'android' || platform === 'ios';
+      var host = "<<host>>";
+      var player;
+      var timerId;
+
+      function onYouTubeIframeAPIReady() {
+        player = new YT.Player("<<playerId>>", {
+          host: host,
+          playerVars: <<playerVars>>,
+          events: {
+            onReady: function (event) {
+              if (isMobile) handleFullScreenForMobilePlatform();
+              sendMessage('Ready', event);
+            },
+            onStateChange: function (event) {
+              clearInterval(timerId);
+              sendMessage('StateChange', event.data);
+              if (event.data == 1) {
+                timerId = setInterval(function () {
+                  var state = {
+                    'currentTime': player.getCurrentTime(),
+                    'loadedFraction': player.getVideoLoadedFraction()
+                  };
+
+                  sendMessage('VideoState', JSON.stringify(state));
+                }, <<videoStateUpdateInterval>>);
+              }
+            },
+            onPlaybackQualityChange: function (event) {
+              sendMessage('PlaybackQualityChange', event.data);
+            },
+            onPlaybackRateChange: function (event) {
+              sendMessage('PlaybackRateChange', event.data);
+            },
+            onApiChange: function (event) {
+              sendMessage('ApiChange', event.data);
+            },
+            onError: function (event) {
+              sendMessage('PlayerError', event.data);
+            },
+            onAutoplayBlocked: function (event) {
+              sendMessage('AutoplayBlocked', event.data);
+            },
+          },
+        });
+        stFit();
+      }
+
+      // Solo Tube: crop on (true) or off (false, during ads). See the style above.
+      function stSetCrop(on) {
+        document.documentElement.classList.toggle('st-uncrop', !on);
+        stFit();
+      }
+
+      // Tells the player its real size (native webviews size it from setSize).
+      function stFit() {
+        if (!player || platform === 'web' || !player.setSize) return;
+        var f = document.querySelector('.embed-container iframe');
+        if (f) player.setSize(f.clientWidth, f.clientHeight);
+      }
+
+      window.addEventListener('message', (event) => {
+        try {
+          var data = JSON.parse(event.data);
+
+          if(data.function){
+            var rawFunction = data.function.replaceAll('<<quote>>', '"');
+            var result = _safeCall(rawFunction);
+
+            if(data.key) {
+              var message = {}
+              message[data.key] = result
+              var messageString = JSON.stringify(message);
+
+              event.source.postMessage(messageString , '*');
+            }
+          }
+        } catch (e) { }
+      }, false);
+
+      function _safeCall(rawFunction) {
+        var playerMatch = rawFunction.match(/^player\.(\w+)\(([\s\S]*)\);?$/);
+        if (playerMatch) {
+          var fn = playerMatch[1];
+          var argsStr = playerMatch[2].trim();
+          if (typeof player[fn] !== 'function') throw new Error('Unknown player method: ' + fn);
+          return argsStr ? player[fn](JSON.parse(argsStr)) : player[fn]();
+        }
+        var globalAllowlist = { getVideoData: getVideoData, getPlaylist: getPlaylist, getAvailablePlaybackRates: getAvailablePlaybackRates };
+        var globalMatch = rawFunction.match(/^(\w+)\(\);?$/);
+        if (globalMatch && globalMatch[1] in globalAllowlist) {
+          return globalAllowlist[globalMatch[1]]();
+        }
+        throw new Error('Disallowed function: ' + rawFunction);
+      }
+
+      window.onresize = stFit;
+
+      function sendPlatformMessage(message) {
+        switch(platform) {
+           case 'android':
+             <<playerId>>.postMessage(message);
+             break;
+           case 'ios':
+           case 'macos':
+             <<playerId>>.postMessage(message, '*');
+             break;
+           case 'web':
+             window.parent.postMessage(message, '*');
+             break;
+         }
+      }
+
+      function sendMessage(key, data) {
+         var message = {};
+         message[key] = data;
+         message['playerId'] = '<<playerId>>';
+         var messageString = JSON.stringify(message);
+
+         sendPlatformMessage(messageString);
+      }
+
+      function getVideoData() {
+        return prepareDataForPlatform(player.getVideoData());
+      }
+
+      function getPlaylist() {
+        return prepareDataForPlatform(player.getPlaylist());
+      }
+
+      function getAvailablePlaybackRates(){
+        return prepareDataForPlatform(player.getAvailablePlaybackRates());
+      }
+
+      function prepareDataForPlatform(data) {
+        if(platform == 'android') return data;
+
+        return JSON.stringify(data);
+      }
+
+      function handleFullScreenForMobilePlatform() {
+        try {
+          var ytFrame = document.getElementsByTagName('iframe')[0].contentWindow.document;
+
+          ytFrame.addEventListener('click', function(e) {
+            if (e.target.closest('.fullscreen-icon')) {
+              e.stopPropagation();
+              e.preventDefault();
+              sendMessage('FullscreenButtonPressed', '');
+            }
+          }, true);
+        } catch (e) {
+          console.warn('youtube_player: fullscreen button setup failed', e);
+        }
+      }
+    </script>
+  </body>
+</html>

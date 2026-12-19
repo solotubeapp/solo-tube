@@ -163,7 +163,12 @@ const time = () => player('Math.round(player.getCurrentTime()*10)/10');
 const ytBox = () => soft(js(`const f = ${HOST}; if (!f) return null;
   const o = f.getBoundingClientRect(); const inner = f.contentDocument.querySelector('iframe');
   const r = inner ? inner.getBoundingClientRect() : { left: 0, top: 0, width: o.width, height: o.height };
+  // The visible video: the player page clips the (taller) YouTube iframe to its
+  // .embed-container (YouTube's UI lies outside it). Taps aim inside it (c*).
+  const el = f.contentDocument.querySelector('.embed-container');
+  const c = el ? el.getBoundingClientRect() : r;
   return { x: o.left + r.left, y: o.top + r.top, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,
+    cx: o.left + c.left, cy: o.top + c.top, cw: c.width, ch: c.height,
     vis: inner ? getComputedStyle(inner).visibility : getComputedStyle(f).visibility };`));
 // Hides or shows the YouTube iframe itself (not the app's own layers) and
 // returns the visibility it now has.
@@ -301,7 +306,7 @@ async function main() {
   // A real finger tap: AXe sends a touch to the simulator, in iOS points.
   const tap = async (fx, fy) => {
     const b = (await ytBox()) || b0;
-    const x = b.x + b.w * fx, y = b.y + b.h * fy;
+    const x = b.cx + b.cw * fx, y = b.cy + b.ch * fy;
     // Upright screen point, then AXe's point: AXe takes points in the device's
     // native (portrait) frame, so a turned screen needs the inverse turn
     // (measured on CI: iPad, rotate left, capture turned 90°).

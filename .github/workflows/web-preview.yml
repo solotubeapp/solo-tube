@@ -48,6 +48,8 @@ jobs:
   # Simulator), one parallel job per video. Nothing deploys if it fails.
   gate:
     needs: build
+    # A manual run that only fills a preview channel for a hand check skips it.
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy || inputs.channel == ''
     uses: ./.github/workflows/sim-gate.yml
 
   # Feature gate (WebKit, iPhone profile): what the sim gate does not cover.
