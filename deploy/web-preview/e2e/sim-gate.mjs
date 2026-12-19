@@ -97,6 +97,7 @@ async function simShot(name, bottomPx) {
 // Turns the simulator to landscape (AXe, like Simulator's Rotate menu) and waits
 // until Safari's page is wider than tall.
 async function toLandscape() {
+  if (await soft(js('return innerWidth > innerHeight'))) { log('already landscape'); return; }
   for (let i = 1; i <= 3; i++) {
     try { await run('axe', ['rotate', 'left', '--udid', UDID], 40000); } catch (e) { log(`rotate attempt ${i}: ${e.message.slice(0, 200)}`); }
     for (let k = 0; k < 15; k++) {

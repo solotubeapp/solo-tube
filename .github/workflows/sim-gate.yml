@@ -16,7 +16,7 @@
 #     with: {site-artifact: site}          # optional; videos: '["id1","id2"]'
 # and make the deploy job need it. The caller needs `actions: read`.
 # Devices: iPhone (portrait), iPad portrait, iPad landscape; every video on every
-# device is its own job, all in parallel.
+# device is its own job (videos run one after another on it), devices in parallel.
 # A push to the gate's own branch runs it against the site built by run
 # SITE_RUN_ID, to work on the gate without rebuilding or deploying anything.
 name: sim-gate
@@ -35,13 +35,12 @@ env:
   SITE_RUN_ID: "50433951632"
 jobs:
   safari:
-    name: ${{ matrix.target }} Safari ${{ matrix.video }}
+    name: ${{ matrix.target }} Safari
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        video: ${{ fromJSON(inputs.videos || '["m4sSThxGQL4","FbSNfj2S6Pw"]') }}
         target: [iphone-portrait, ipad-portrait, ipad-landscape]
     steps:
       - uses: actions/checkout@v4
@@ -120,9 +119,10 @@ jobs:
         timeout-minutes: 8
         run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b >/dev/null
       - name: Tap starts the video, no YouTube UI over the player
-        timeout-minutes: 15
+        timeout-minutes: 30
         working-directory: deploy/web-preview/e2e
         env:
+          VIDEOS: ${{ inputs.videos || '["m4sSThxGQL4","FbSNfj2S6Pw"]' }}
           SIM_UDID: "${{ steps.sim.outputs.udid }}"
           E2E_DEVICE: "${{ startsWith(matrix.target, 'ipad') && 'ipad' || 'iphone' }}"
           E2E_ORIENTATION: "${{ endsWith(matrix.target, 'landscape') && 'landscape' || 'portrait' }}"
@@ -131,8 +131,18 @@ jobs:
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
           # perl alarm = a hard time limit (macOS has no `timeout`)
-          perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "${{ matrix.video }}"
+          # The videos run one after another on this simulator (macOS runners are
+          # few, and each boot costs minutes); every one must pass.
+          status=0
+          for v in $(echo "$VIDEOS" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
+            echo "::group::$v"
+            # A fresh Safari for each video (the last one's player stops with it).
+            perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl terminate "$SIM_UDID" com.apple.mobilesafari 2>/dev/null || true
+            perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "$v" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
       - name: Keep gate screenshots
         if: always()
         uses: actions/upload-artifact@v4
-        with: {name: "sim-gate-${{ matrix.target }}-${{ matrix.video }}", path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
+        with: {name: "sim-gate-${{ matrix.target }}", path: deploy/web-preview/e2e/out, retention-days: 7, if-no-files-found: ignore}
