@@ -11,6 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy: {description: "Deploy to solotube-preview if the gate passes", type: boolean, default: false}
+      channel: {description: "Also deploy the build to this Firebase preview channel (not the live site) for a hand check, without waiting for the gate", type: string, default: ""}
   push:
     branches: ["claude/project-thread-pg79ng"]
     paths: ["app/**", "deploy/web-preview/**", ".github/workflows/web-preview.yml"]
@@ -117,3 +118,22 @@ jobs:
       - name: Deploy
         working-directory: deploy/web-preview
         run: npx --yes firebase-tools@16 deploy --only hosting:solotube-preview --project solotube-app --non-interactive
+
+  # A temporary preview URL (solotube-preview--<channel>-<hash>.web.app, 7 days) for
+  # checking a build by hand before it goes live; never touches the live site.
+  channel:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.channel != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: site, path: deploy/web-preview/public}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/281761731292/locations/global/workloadIdentityPools/github/providers/solo-tube-repo
+          service_account: github-web-deploy@solotube-app.iam.gserviceaccount.com
+      - name: Deploy to the preview channel
+        working-directory: deploy/web-preview
+        env: {CHANNEL: "${{ inputs.channel }}"}
+        run: npx --yes firebase-tools@16 hosting:channel:deploy "$CHANNEL" --only solotube-preview --expires 7d --project solotube-app --non-interactive
