@@ -65,7 +65,10 @@
       html.st-crop .embed-container iframe,
       html.st-crop .embed-container object,
       html.st-crop .embed-container embed {
-        --st-crop: max(72px, calc(var(--st-h) * 0.3));
+        /* 100px: YouTube's top bar is 52px, 104px with the "Includes paid
+           promotion" row under it (its text ends at 92px); the bottom row is
+           50px. 30% on large players, where the UI may scale up. */
+        --st-crop: max(100px, calc(var(--st-h) * 0.3));
         position: absolute;
         top: calc(var(--st-crop) * -1);
         left: 0;
