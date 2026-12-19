@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/events.dart';
 import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/features/clips/clip_player.dart';
+import 'package:solo_tube/features/player/ad_detector.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart' show PlayerState;
 import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/models/clip.dart';
 import 'package:solo_tube/models/models.dart';
@@ -175,6 +177,23 @@ class FakePlayback extends ClipPlayback {
 
   void tick(double t) => onTick(t);
   void fail() => onError();
+
+  /// The player reports an ad ([on]) or the clip's video again, read at [at].
+  void adReading(bool on, Duration at) => onAdSample(
+    AdSample(at: at, state: PlayerState.playing, time: on ? 1 : clip.startSec, duration: on ? 30 : clip.video.durationSec.toDouble(), videoId: on ? 'adVideo0001' : clip.videoId),
+  );
+
+  /// An ad starts (two readings, enough for the detector).
+  void startAd() {
+    adReading(true, const Duration(seconds: 100));
+    adReading(true, const Duration(seconds: 101));
+  }
+
+  /// The ad is over.
+  void endAd() => adReading(false, const Duration(seconds: 130));
+
+  @override
+  void playerSetAd(bool ad) => calls.add('ad $ad');
 
   @override
   Widget buildVideo(BuildContext context) => ColoredBox(color: Colors.black, key: ValueKey('video-${clip.id}'));

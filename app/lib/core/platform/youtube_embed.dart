@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../theme/colors.dart';
+import '../../features/player/ad_detector.dart';
 import '../../features/player/cropped_player.dart';
 import 'yt_direct.dart' as direct;
 
@@ -113,6 +114,14 @@ abstract interface class YoutubeEmbed {
   /// The video surface (16:9, black background).
   Widget view();
   Future<void> close();
+
+  /// One reading of the player for an [AdDetector], taken at [at]; null while the
+  /// player can't be read. Never throws.
+  Future<AdSample?> readPlayer(Duration at);
+
+  /// An ad plays ([ad] true): YouTube's UI shows (the crop is lifted) and taps
+  /// reach the player, so its Skip button works; false puts both back.
+  void setAd(bool ad);
 
   /// The player's page was loaded again, empty: its [view] was built anew in
   /// another place of the tree, which reloads the page (an iframe on the web).
@@ -345,6 +354,38 @@ class IframeYoutubeEmbed with ResilientEmbedCommands {
     _timers
       ..add(Timer(const Duration(milliseconds: 1500), run))
       ..add(Timer(const Duration(seconds: 4), run));
+  }
+
+  @override
+  Future<AdSample?> readPlayer(Duration at) async {
+    if (_closed) return null;
+    if (kIsWeb) {
+      final r = direct.ytDirectRead(_key);
+      if (r == null) return null;
+      return AdSample(at: at, state: PlayerState.fromCode(r.state), time: r.time, duration: r.duration, videoId: r.videoId);
+    }
+    try {
+      final result = await controller.webViewController.runJavaScriptReturningResult(nativeAdProbe).timeout(const Duration(seconds: 2));
+      return parseNativeAdProbe(at, result);
+    } catch (_) {
+      return null; // the page or the player isn't ready yet
+    }
+  }
+
+  @override
+  void setAd(bool ad) {
+    if (_closed) return;
+    if (kIsWeb) {
+      direct.ytSetInputLocked(_key, !ad);
+      direct.ytSetAd(_key, ad);
+      return;
+    }
+    // The player page sets pointer-events on <html> (the player's iframe inherits it).
+    unawaited(
+      controller.webViewController
+          .runJavaScript("document.documentElement.style.pointerEvents='${ad ? 'auto' : 'none'}';${adScript(ad)}")
+          .catchError((Object _) {}),
+    );
   }
 
   @override

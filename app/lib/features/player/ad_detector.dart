@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -233,4 +234,30 @@ class AdDetector {
       prev.state == PlayerState.playing &&
       s.at - prev.at <= maxGap &&
       (s.time - prev.time).abs() > 0.02;
+}
+
+/// One script for a native webview's player page: the same four readings as
+/// ytDirectRead (state, time, duration, video id), as a JSON string.
+const nativeAdProbe =
+    '(function(){try{var d=player.getVideoData()||{};return JSON.stringify({s:player.getPlayerState(),'
+    "t:player.getCurrentTime(),d:player.getDuration(),v:d.video_id||''});}catch(e){return '';}})()";
+
+/// Parses the native probe's result ([nativeAdProbe]): a JSON
+/// string, which Android's webview returns quoted once more. Null if unreadable.
+AdSample? parseNativeAdProbe(Duration at, Object? result) {
+  try {
+    Object? v = result;
+    if (v is String && v.startsWith('"')) v = jsonDecode(v);
+    if (v is! String || v.isEmpty) return null;
+    final m = jsonDecode(v) as Map<String, dynamic>;
+    return AdSample(
+      at: at,
+      state: PlayerState.fromCode((m['s'] as num?)?.toInt() ?? -2),
+      time: (m['t'] as num?)?.toDouble() ?? 0,
+      duration: (m['d'] as num?)?.toDouble() ?? 0,
+      videoId: m['v'] as String? ?? '',
+    );
+  } catch (_) {
+    return null;
+  }
 }

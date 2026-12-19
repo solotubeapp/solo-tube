@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solo_tube/features/player/ad_detector.dart';
-import 'package:solo_tube/features/player/player_session.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 const ours = 'm4sSThxGQL4';

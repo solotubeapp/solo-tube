@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
@@ -627,7 +626,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
       _probing = true;
       try {
         final result = await controller.webViewController
-            .runJavaScriptReturningResult(_nativeProbe)
+            .runJavaScriptReturningResult(nativeAdProbe)
             .timeout(const Duration(seconds: 2));
         sample = parseNativeAdProbe(at, result);
       } catch (_) {
@@ -640,10 +639,6 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     if (ads.add(sample)) _onAdChanged();
   }
 
-  /// One script for the native webview: the same four readings as ytDirectRead.
-  static const _nativeProbe =
-      '(function(){try{var d=player.getVideoData()||{};return JSON.stringify({s:player.getPlayerState(),'
-      "t:player.getCurrentTime(),d:player.getDuration(),v:d.video_id||''});}catch(e){return '';}})()";
 
   void _onAdChanged() {
     final ad = adShowing;
@@ -851,25 +846,5 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     unawaited(controller.close());
     positionListenable.dispose();
     super.dispose();
-  }
-}
-
-/// Parses the native probe's result (see PlayerSession._nativeProbe): a JSON
-/// string, which Android's webview returns quoted once more. Null if unreadable.
-AdSample? parseNativeAdProbe(Duration at, Object? result) {
-  try {
-    Object? v = result;
-    if (v is String && v.startsWith('"')) v = jsonDecode(v);
-    if (v is! String || v.isEmpty) return null;
-    final m = jsonDecode(v) as Map<String, dynamic>;
-    return AdSample(
-      at: at,
-      state: PlayerState.fromCode((m['s'] as num?)?.toInt() ?? -2),
-      time: (m['t'] as num?)?.toDouble() ?? 0,
-      duration: (m['d'] as num?)?.toDouble() ?? 0,
-      videoId: m['v'] as String? ?? '',
-    );
-  } catch (_) {
-    return null;
   }
 }

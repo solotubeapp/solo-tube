@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/platform/youtube_embed.dart';
+import 'package:solo_tube/features/player/ad_detector.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 /// A YouTube player in memory: records the commands it gets and lets a test drive
@@ -93,6 +94,24 @@ class FakeEmbed implements YoutubeEmbed {
 
   @override
   Widget view() => const ColoredBox(color: Colors.black);
+
+  /// What the player reports for the ad detector: the video it plays (empty:
+  /// not known yet) and its duration (0: not known).
+  String reportedVideoId = '';
+  double reportedDuration = 0;
+
+  /// The time of each reading (tests under fake time drive it); null: the caller's.
+  Duration Function()? now;
+  int readings = 0;
+
+  @override
+  Future<AdSample?> readPlayer(Duration at) async {
+    readings++;
+    return AdSample(at: now?.call() ?? at, state: state, time: position, duration: reportedDuration, videoId: reportedVideoId);
+  }
+
+  @override
+  void setAd(bool ad) => log.add('ad $ad');
 
   @override
   Future<void> close() async {
