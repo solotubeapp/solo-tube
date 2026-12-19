@@ -47,7 +47,7 @@ const fail = (m) => { failures.push(m); log(`FAIL ${m}`); };
 function run(cmd, args, ms) {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout: ms, killSignal: 'SIGKILL', maxBuffer: 64 << 20, encoding: 'buffer' }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`${cmd} ${args.slice(0, 3).join(' ')}: ${err.killed ? `killed after ${ms} ms` : err.message} ${String(stderr || '').slice(0, 300)}`));
+      if (err) reject(new Error(`${cmd} ${args.slice(0, 3).join(' ')}: ${err.killed ? `killed after ${ms} ms` : `exit ${err.code}`}; ${(String(stderr || '') + ' ' + String(stdout || '')).replace(/\s+/g, ' ').trim().slice(0, 400)}`));
       else resolve(stdout);
     });
   });
@@ -309,7 +309,10 @@ async function main() {
     const uw = cal.uw / cal.dev, uh = cal.uh / cal.dev; // upright screen size in points
     const [px, py] = ROT === 90 ? [uy, uw - ux] : ROT === 270 ? [uh - uy, ux] : [ux, uy];
     log(`touch tap at page ${Math.round(x)},${Math.round(y)} = upright point ${Math.round(ux)},${Math.round(uy)} = device point ${Math.round(px)},${Math.round(py)} (${fx},${fy} of the video)`);
-    await run('axe', ['tap', '-x', String(Math.round(px)), '-y', String(Math.round(py)), '--udid', UDID], 20000);
+    for (let i = 1; ; i++) {
+      try { await run('axe', ['tap', '-x', String(Math.round(px)), '-y', String(Math.round(py)), '--udid', UDID], 20000); break; }
+      catch (e) { if (i >= 3) throw e; log(`axe tap failed (${e.message.slice(0, 300)}), retrying`); await sleep(2000); }
+    }
     lastTap = { x, y };
   };
   let lastTap = null;
