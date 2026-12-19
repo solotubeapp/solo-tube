@@ -198,10 +198,7 @@ func (s *Server) subtitleTrack(ctx context.Context, id, lang string) ([]byte, er
 	for i, c := range cues {
 		doc.Cues[i] = SubtitleCue{ID: c.ID, Start: c.Start, End: c.End, EN: c.Text, TR: tr[c.ID]}
 	}
-	b, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
+	b, _ := json.Marshal(doc) // strings and finite numbers read from JSON: cannot fail
 	_ = s.Redis.Set(ctx, cacheKey, b, 10*time.Minute).Err()
 	return b, nil
 }
@@ -225,10 +222,7 @@ func (s *Server) subtitlePreview(ctx context.Context, id, lang string) ([]byte, 
 		n++
 	}
 	doc.Cues, doc.Preview = doc.Cues[:n], true
-	b, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
+	b, _ := json.Marshal(doc) // strings and finite numbers read from JSON: cannot fail
 	_ = s.Redis.Set(ctx, cacheKey, b, 10*time.Minute).Err()
 	return b, nil
 }

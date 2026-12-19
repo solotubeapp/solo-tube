@@ -290,11 +290,7 @@ func (s *Server) firstAnswer(w http.ResponseWriter, r *http.Request, in explain.
 		}
 		return nil, false
 	}
-	ab, err := json.Marshal(answer)
-	if err != nil {
-		s.internal(w, r, err)
-		return nil, false
-	}
+	ab, _ := json.Marshal(answer) // strings and slices of them: cannot fail
 	return ab, true
 }
 
@@ -412,11 +408,7 @@ func (s *Server) postExplainFollowup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "explain_unavailable", "AI explain is busy, try again in a moment")
 		return
 	}
-	ab, err := json.Marshal(fa)
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
+	ab, _ := json.Marshal(fa) // strings and slices of them: cannot fail
 	fus, err := s.Store.AppendExplainFollowup(ctx, uid, id, store.ExplainFollowup{Key: b.IdempotencyKey, Question: b.Question, Answer: ab, At: time.Now().UTC()}, limit)
 	if errors.Is(err, store.ErrFollowupLimit) {
 		writeErr(w, http.StatusForbidden, "followup_limit", "no follow-up questions left for this sentence")
