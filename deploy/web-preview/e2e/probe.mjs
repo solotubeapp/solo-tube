@@ -3,7 +3,7 @@ import { Inspector, findSocket } from './rwi.mjs';
 const BASE = process.argv[2], VIDEO = process.argv[3];
 const log = (m) => console.log(`PROBE ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const insp = new Inspector(await findSocket(), () => {});
+const insp = new Inspector(await findSocket(), (m) => { if (/setChildNodes|executionContext/.test(m)) log(m.slice(0, 1500)); });
 await insp.connect();
 await insp.attach(`${BASE}/?v=${VIDEO}`, 90000);
 await sleep(25000);
