@@ -269,11 +269,11 @@ func (r *Runner) Run(ctx context.Context) (Summary, error) {
 				delete(r.triedTranscribe, it.ID)
 			default:
 				r.Log.Warn("captions failed", "video", it.ID, "err", err)
-				var failed bool
-				r.Store.View(func(st *State) { failed = st.Videos[it.ID] != nil && st.Videos[it.ID].Stage == StageFailed })
-				if failed {
-					sum.Failed++
-				}
+				r.Store.View(func(st *State) {
+					if v := st.Videos[it.ID]; v != nil && v.NoCaptions {
+						delete(r.triedTranscribe, it.ID) // gave up on captions: Whisper may take it now
+					}
+				})
 			}
 			continue
 		}
@@ -568,9 +568,10 @@ func (r *Runner) fromCaptions(ctx context.Context, it Item) (err error) {
 				v.Stage = StageSkipped
 				st.Day(r.now()).Skipped++
 			default:
-				// Captions that fail to load are not worth retrying forever: Whisper next.
-				v.Attempts++
-				if v.Attempts >= MaxAttempts-1 {
+				// Captions that fail to load twice are not worth more tries: Whisper next,
+				// with its own attempts untouched.
+				v.CaptionFails++
+				if v.CaptionFails >= 2 {
 					v.NoCaptions = true
 				}
 			}
@@ -780,6 +781,12 @@ func (r *Runner) process(ctx context.Context, id string, it Item) (bool, error) 
 	for i, c := range cuts {
 		var cf cacheFile
 		if readJSON(cachePath(c.style), &cf) == nil && cf.Cues == len(c.cues) && len(cf.Result.Lines) == len(c.cues) {
+			cuts[i].res, cached[i] = cf.Result, true
+			continue
+		}
+		// Older builds cached the short cut as translation.json: still good if the cut matches.
+		if c.style == segment.Short && readJSON(filepath.Join(r.Paths.VideoDir(id), "translation.json"), &cf) == nil &&
+			cf.Cues == len(c.cues) && len(cf.Result.Lines) == len(c.cues) {
 			cuts[i].res, cached[i] = cf.Result, true
 			continue
 		}

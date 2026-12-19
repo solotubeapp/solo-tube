@@ -49,6 +49,7 @@ type VideoState struct {
 	AudioSec        float64   `json:"audio_sec,omitempty"`
 	Source          string    `json:"source,omitempty"`      // captions | whisper
 	NoCaptions      bool      `json:"no_captions,omitempty"` // creator captions tried, none in English
+	CaptionFails    int       `json:"caption_fails,omitempty"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
