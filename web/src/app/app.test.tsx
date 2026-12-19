@@ -25,6 +25,16 @@ import Dictation, { metadata as dictationMeta } from './(en)/words/dictation/pag
 import DictationVi, { metadata as dictationMetaVi } from './(vi)/vi/words/dictation/page';
 import Premium, { metadata as premiumMeta } from './(en)/premium/page';
 import PremiumVi, { metadata as premiumMetaVi } from './(vi)/vi/premium/page';
+import LibraryPage, { metadata as libraryMeta } from './(en)/library/page';
+import LibraryPageVi, { metadata as libraryMetaVi } from './(vi)/vi/library/page';
+import HistoryPage, { metadata as historyMeta } from './(en)/history/page';
+import HistoryPageVi, { metadata as historyMetaVi } from './(vi)/vi/history/page';
+import SavedPage, { metadata as savedMeta } from './(en)/saved/page';
+import SavedPageVi, { metadata as savedMetaVi } from './(vi)/vi/saved/page';
+import FollowingPage, { metadata as followingMeta } from './(en)/following/page';
+import FollowingPageVi, { metadata as followingMetaVi } from './(vi)/vi/following/page';
+import SettingsPage, { metadata as settingsMeta } from './(en)/settings/page';
+import SettingsPageVi, { metadata as settingsMetaVi } from './(vi)/vi/settings/page';
 
 /** Pages return async server components; resolve them the way React would. */
 async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
@@ -144,6 +154,44 @@ describe('app routes', () => {
     render(await resolve(PremiumVi())).unmount();
     render(await resolve(Premium()));
     expect(screen.getByRole('heading', { level: 1, name: 'Understand every word you hear' })).toBeInTheDocument();
+  });
+
+  it('renders the library pages and Settings, never indexed', async () => {
+    const metas = [
+      libraryMeta,
+      libraryMetaVi,
+      historyMeta,
+      historyMetaVi,
+      savedMeta,
+      savedMetaVi,
+      followingMeta,
+      followingMetaVi,
+      settingsMeta,
+      settingsMetaVi,
+    ];
+    for (const m of metas) expect(m.robots).toMatchObject({ index: false });
+    expect([libraryMeta.title, historyMeta.title, savedMeta.title, followingMeta.title, settingsMeta.title]).toEqual([
+      'Library',
+      'History',
+      'Saved',
+      'Following',
+      'Settings',
+    ]);
+    expect(settingsMetaVi.title).toBe('Cài đặt');
+    for (const P of [
+      LibraryPage,
+      LibraryPageVi,
+      HistoryPage,
+      HistoryPageVi,
+      SavedPage,
+      SavedPageVi,
+      FollowingPage,
+      FollowingPageVi,
+      SettingsPage,
+      SettingsPageVi,
+    ]) {
+      render(await resolve(P())).unmount();
+    }
   });
 
   it('layouts set the document language and Open Graph locale', () => {
