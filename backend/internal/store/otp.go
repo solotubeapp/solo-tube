@@ -11,7 +11,7 @@ import (
 
 // SaveOTP stores (or replaces) the hashed code for an email.
 func (s *Store) SaveOTP(ctx context.Context, email string, hash []byte, expires time.Time) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO email_otps (email, code_hash, expires_at) VALUES ($1, $2, $3)
 		ON CONFLICT (email) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at,
 			attempts = 0, created_at = now()`, email, hash, expires)
@@ -51,6 +51,6 @@ func (s *Store) CheckOTP(ctx context.Context, email string, hash []byte, maxAtte
 // FirebaseUIDByEmail finds the Firebase user that owns an email.
 func (s *Store) FirebaseUIDByEmail(ctx context.Context, email string) (string, error) {
 	var uid string
-	err := s.Pool.QueryRow(ctx, `SELECT firebase_uid FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`, email).Scan(&uid)
+	err := s.db.QueryRow(ctx, `SELECT firebase_uid FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`, email).Scan(&uid)
 	return uid, notFound(err)
 }

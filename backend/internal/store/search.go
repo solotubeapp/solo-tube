@@ -175,7 +175,7 @@ func (s *Store) SearchVideos(ctx context.Context, user uuid.UUID, p SearchParams
 		}
 		args = append(args, p.TSQuery, limit, searchWText, searchTranscriptWeight, searchWFit, searchWPop)
 	}
-	rows, err := s.Pool.Query(ctx, sql, args...)
+	rows, err := s.db.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func (s *Store) SearchChannels(ctx context.Context, user uuid.UUID, tsquery stri
 	if afterScore != nil {
 		as, aid = *afterScore, afterID
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		WITH q AS (SELECT to_tsquery('english_unaccent', $2) AS tsq),
 		hits AS (
 			SELECT c.id, (ts_rank(c.search_doc, q.tsq, 32) * (1 + ln(1 + c.subscriber_count) / 40))::float8 AS score
@@ -297,7 +297,7 @@ func (s *Store) Suggest(ctx context.Context, tsquery string, limit int) ([]Sugge
 	if tsquery == "" {
 		return []Suggestion{}, nil
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		WITH q AS (SELECT to_tsquery('english_unaccent', $1) AS tsq)
 		(SELECT 'channel', c.id, c.title FROM channels c, q
 		 WHERE c.search_doc @@ q.tsq AND c.status = 'active'

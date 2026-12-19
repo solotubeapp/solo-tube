@@ -21,7 +21,7 @@ type SeasonalConfig struct {
 // GetSeasonalConfig reads the switches. A missing row reads as the defaults.
 func (s *Store) GetSeasonalConfig(ctx context.Context) (SeasonalConfig, error) {
 	c := SeasonalConfig{Enabled: true, EffectsEnabled: true}
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT enabled, effects_enabled, force_pack, force_until, updated_at FROM seasonal_config WHERE id`).
 		Scan(&c.Enabled, &c.EffectsEnabled, &c.ForcePack, &c.ForceUntil, &c.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -53,18 +53,18 @@ func (s *Store) ForceSeasonalPack(ctx context.Context, pack string, until *time.
 }
 
 func (s *Store) updateSeasonal(ctx context.Context, set string, args ...any) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO seasonal_config (id) VALUES (true) ON CONFLICT DO NOTHING;`)
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, `UPDATE seasonal_config SET `+set+`, updated_at = now() WHERE id`, args...)
+	_, err = s.db.Exec(ctx, `UPDATE seasonal_config SET `+set+`, updated_at = now() WHERE id`, args...)
 	return err
 }
 
 // SeasonalPlaylistIDs returns a pack's curated video ids, in order.
 func (s *Store) SeasonalPlaylistIDs(ctx context.Context, pack string) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT video_id FROM seasonal_playlist_items WHERE pack_id = $1 ORDER BY position, added_at, video_id`, pack)
 	if err != nil {
 		return nil, err
@@ -75,7 +75,7 @@ func (s *Store) SeasonalPlaylistIDs(ctx context.Context, pack string) ([]string,
 // AddSeasonalPlaylistVideos appends videos to a pack's playlist (already listed ones
 // keep their place). Unknown video ids fail with a foreign-key error.
 func (s *Store) AddSeasonalPlaylistVideos(ctx context.Context, pack string, ids []string) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO seasonal_playlist_items (pack_id, video_id, position)
 		SELECT $1, x.id, COALESCE((SELECT max(position) FROM seasonal_playlist_items WHERE pack_id = $1), 0) + x.ord::int
 		FROM unnest($2::text[]) WITH ORDINALITY AS x(id, ord)
@@ -86,10 +86,10 @@ func (s *Store) AddSeasonalPlaylistVideos(ctx context.Context, pack string, ids 
 // RemoveSeasonalPlaylistVideos removes videos from a pack's playlist (all when ids is empty).
 func (s *Store) RemoveSeasonalPlaylistVideos(ctx context.Context, pack string, ids []string) error {
 	if len(ids) == 0 {
-		_, err := s.Pool.Exec(ctx, `DELETE FROM seasonal_playlist_items WHERE pack_id = $1`, pack)
+		_, err := s.db.Exec(ctx, `DELETE FROM seasonal_playlist_items WHERE pack_id = $1`, pack)
 		return err
 	}
-	_, err := s.Pool.Exec(ctx, `DELETE FROM seasonal_playlist_items WHERE pack_id = $1 AND video_id = ANY($2)`, pack, ids)
+	_, err := s.db.Exec(ctx, `DELETE FROM seasonal_playlist_items WHERE pack_id = $1 AND video_id = ANY($2)`, pack, ids)
 	return err
 }
 
@@ -99,7 +99,7 @@ func (s *Store) TaggedReadyVideoIDs(ctx context.Context, slugs []string, exclude
 	if len(slugs) == 0 || limit <= 0 {
 		return []string{}, nil
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT v.id FROM (
 			SELECT vt.video_id, max(vt.weight) AS w
 			FROM tags t JOIN video_tags vt ON vt.tag_id = t.id

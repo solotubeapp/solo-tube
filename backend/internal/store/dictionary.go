@@ -40,7 +40,7 @@ func (e DictEntry) AudioOnly() DictEntry {
 // LemmaOf resolves a surface form to its lemma (empty when unknown).
 func (s *Store) LemmaOf(ctx context.Context, form string) (string, error) {
 	var l string
-	err := s.Pool.QueryRow(ctx, `SELECT lemma FROM word_forms WHERE form = $1`, form).Scan(&l)
+	err := s.db.QueryRow(ctx, `SELECT lemma FROM word_forms WHERE form = $1`, form).Scan(&l)
 	if err != nil {
 		if notFound(err) == ErrNotFound {
 			return "", nil
@@ -53,7 +53,7 @@ func (s *Store) LemmaOf(ctx context.Context, form string) (string, error) {
 // GetDictEntry loads an entry by lemma and native language.
 func (s *Store) GetDictEntry(ctx context.Context, lemma, lang string) (DictEntry, error) {
 	var e DictEntry
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT lemma, lang, ipa_us, ipa_uk, pos, meaning, definition, tip, audio_us, audio_uk, source, quality, updated_at
 		FROM dictionary_entries WHERE lemma = $1 AND lang = $2`, lemma, lang).Scan(
 		&e.Lemma, &e.Lang, &e.IPAUS, &e.IPAUK, &e.POS, &e.Meaning, &e.Definition, &e.Tip, &e.AudioUS, &e.AudioUK,
@@ -92,7 +92,7 @@ func (s *Store) ImportPronunciation(ctx context.Context, lang string, rows []Pro
 			cols[i] = append(cols[i], v)
 		}
 	}
-	q, err := s.Pool.Query(ctx, `
+	q, err := s.db.Query(ctx, `
 		WITH u AS (
 			SELECT * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[])
 				AS u(lemma, tip, ipa_us, ipa_uk, audio_us, audio_uk, pos, meaning, definition)
@@ -168,7 +168,7 @@ func (s *Store) SaveDictEntry(ctx context.Context, e DictEntry, forms []string) 
 
 // MissingLemmas returns which of the given surface forms have no entry yet in lang.
 func (s *Store) MissingForms(ctx context.Context, forms []string, lang string) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT f FROM unnest($1::text[]) AS f
 		WHERE NOT EXISTS (
 			SELECT 1 FROM word_forms wf JOIN dictionary_entries d ON d.lemma = wf.lemma AND d.lang = $2 WHERE wf.form = f)

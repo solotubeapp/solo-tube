@@ -26,7 +26,7 @@ type PartitionIndex struct {
 // created after the parent index get their copy automatically. Idempotent; an index left
 // INVALID by an interrupted build is dropped and built again.
 func (s *Store) BuildPartitionIndexes(ctx context.Context, onBuilt func(PartitionIndex)) error {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT pc.relname, part.relname, pg_get_indexdef(pi.indexrelid), pi.indisunique
 		FROM pg_index pi
 		JOIN pg_class pc ON pc.oid = pi.indexrelid AND pc.relkind = 'I'
@@ -60,7 +60,7 @@ func (s *Store) BuildPartitionIndexes(ctx context.Context, onBuilt func(Partitio
 		}
 		name := partitionIndexName(t.parent, t.partition)
 		var valid *bool
-		err := s.Pool.QueryRow(ctx, `
+		err := s.db.QueryRow(ctx, `
 			SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 			WHERE c.relname = $1 AND c.relnamespace = current_schema()::regnamespace`, name).Scan(&valid)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -68,7 +68,7 @@ func (s *Store) BuildPartitionIndexes(ctx context.Context, onBuilt func(Partitio
 		}
 		idx, part := pgx.Identifier{name}.Sanitize(), pgx.Identifier{t.partition}.Sanitize()
 		if valid != nil && !*valid {
-			if _, err := s.Pool.Exec(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+idx); err != nil {
+			if _, err := s.db.Exec(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+idx); err != nil {
 				return err
 			}
 		}
@@ -76,10 +76,10 @@ func (s *Store) BuildPartitionIndexes(ctx context.Context, onBuilt func(Partitio
 		if t.unique {
 			create = "CREATE UNIQUE INDEX"
 		}
-		if _, err := s.Pool.Exec(ctx, create+` CONCURRENTLY IF NOT EXISTS `+idx+` ON `+part+t.def[i:]); err != nil {
+		if _, err := s.db.Exec(ctx, create+` CONCURRENTLY IF NOT EXISTS `+idx+` ON `+part+t.def[i:]); err != nil {
 			return fmt.Errorf("index partition %s: %w", t.partition, err)
 		}
-		if _, err := s.Pool.Exec(ctx, `ALTER INDEX `+pgx.Identifier{t.parent}.Sanitize()+` ATTACH PARTITION `+idx); err != nil {
+		if _, err := s.db.Exec(ctx, `ALTER INDEX `+pgx.Identifier{t.parent}.Sanitize()+` ATTACH PARTITION `+idx); err != nil {
 			return fmt.Errorf("attach %s: %w", name, err)
 		}
 		if onBuilt != nil {

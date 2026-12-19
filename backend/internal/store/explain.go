@@ -51,7 +51,7 @@ func scanExplainCached(r pgx.Row) (ExplainCached, error) {
 
 // GetExplainCache returns the shared answer for k.
 func (s *Store) GetExplainCache(ctx context.Context, k ExplainKey) (ExplainCached, error) {
-	return scanExplainCached(s.Pool.QueryRow(ctx, `SELECT `+explainCacheCols+` FROM explain_cache
+	return scanExplainCached(s.db.QueryRow(ctx, `SELECT `+explainCacheCols+` FROM explain_cache
 		WHERE video_id = $1 AND lang = $2 AND prompt_version = $3 AND cue_id = $4 AND focus = $5`,
 		k.VideoID, k.Lang, k.PromptVersion, k.CueID, k.Focus))
 }
@@ -63,7 +63,7 @@ func (s *Store) PutExplainCache(ctx context.Context, c ExplainCached) (ExplainCa
 	if c.Usage == nil {
 		c.Usage = json.RawMessage(`{}`)
 	}
-	got, err := scanExplainCached(s.Pool.QueryRow(ctx, `
+	got, err := scanExplainCached(s.db.QueryRow(ctx, `
 		INSERT INTO explain_cache (video_id, cue_id, focus, lang, prompt_version, sentence, answer, model, usage)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (video_id, lang, prompt_version, cue_id, focus) DO UPDATE SET
@@ -81,7 +81,7 @@ func (s *Store) PutExplainCache(ctx context.Context, c ExplainCached) (ExplainCa
 
 // DeleteExplainCache removes one shared answer (forced regeneration).
 func (s *Store) DeleteExplainCache(ctx context.Context, k ExplainKey) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM explain_cache
+	_, err := s.db.Exec(ctx, `DELETE FROM explain_cache
 		WHERE video_id = $1 AND lang = $2 AND prompt_version = $3 AND cue_id = $4 AND focus = $5`,
 		k.VideoID, k.Lang, k.PromptVersion, k.CueID, k.Focus)
 	return err
@@ -90,7 +90,7 @@ func (s *Store) DeleteExplainCache(ctx context.Context, k ExplainKey) error {
 // ExplainCachedSentences maps cue id -> English line of every shared sentence answer
 // (no focus word) of a video, for resumable batch generation.
 func (s *Store) ExplainCachedSentences(ctx context.Context, videoID, lang, version string) (map[int]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT cue_id, sentence FROM explain_cache
+	rows, err := s.db.Query(ctx, `SELECT cue_id, sentence FROM explain_cache
 		WHERE video_id = $1 AND lang = $2 AND prompt_version = $3 AND focus = ''`, videoID, lang, version)
 	if err != nil {
 		return nil, err
@@ -109,7 +109,7 @@ func (s *Store) ExplainCachedSentences(ctx context.Context, videoID, lang, versi
 
 // ExplainCacheForVideo returns every shared sentence answer of a video (static export).
 func (s *Store) ExplainCacheForVideo(ctx context.Context, videoID, lang, version string) ([]ExplainCached, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT `+explainCacheCols+` FROM explain_cache
+	rows, err := s.db.Query(ctx, `SELECT `+explainCacheCols+` FROM explain_cache
 		WHERE video_id = $1 AND lang = $2 AND prompt_version = $3 AND focus = '' ORDER BY cue_id`, videoID, lang, version)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func scanExplainSession(r pgx.Row) (ExplainSession, error) {
 // their earlier session on the same line (opening a line again, about any word, is
 // free).
 func (s *Store) FindExplainSession(ctx context.Context, user uuid.UUID, key, videoID string, cueID int, lang string) (ExplainSession, error) {
-	return findExplainSession(ctx, s.Pool, user, key, videoID, cueID, lang)
+	return findExplainSession(ctx, s.db, user, key, videoID, cueID, lang)
 }
 
 type querier interface {
@@ -180,7 +180,7 @@ func findExplainSession(ctx context.Context, q querier, user uuid.UUID, key, vid
 // use is charged for it), at most max words per session. A word already kept keeps
 // its first answer. Returns the updated session.
 func (s *Store) AddExplainFocus(ctx context.Context, user, id uuid.UUID, focus string, answer json.RawMessage, max int) (ExplainSession, error) {
-	e, err := scanExplainSession(s.Pool.QueryRow(ctx, `
+	e, err := scanExplainSession(s.db.QueryRow(ctx, `
 		UPDATE explain_sessions SET focus_answers = focus_answers || jsonb_build_object($3::text, $4::jsonb)
 		WHERE id = $1 AND user_id = $2 AND NOT focus_answers ? $3
 		  AND (SELECT count(*) FROM jsonb_object_keys(focus_answers)) < $5
@@ -200,7 +200,7 @@ func (s *Store) AddExplainFocus(ctx context.Context, user, id uuid.UUID, focus s
 
 // GetExplainSession loads a session owned by user.
 func (s *Store) GetExplainSession(ctx context.Context, user, id uuid.UUID) (ExplainSession, error) {
-	return scanExplainSession(s.Pool.QueryRow(ctx, `SELECT `+explainSessionCols+` FROM explain_sessions
+	return scanExplainSession(s.db.QueryRow(ctx, `SELECT `+explainSessionCols+` FROM explain_sessions
 		WHERE id = $1 AND user_id = $2`, id, user))
 }
 
@@ -250,14 +250,14 @@ func (s *Store) CreateExplainSession(ctx context.Context, e ExplainSession, free
 // ExplainFreeUsed returns how many lifetime Free uses the user has consumed.
 func (s *Store) ExplainFreeUsed(ctx context.Context, user uuid.UUID) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT COALESCE((SELECT free_used FROM explain_usage WHERE user_id = $1), 0)`, user).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT COALESCE((SELECT free_used FROM explain_usage WHERE user_id = $1), 0)`, user).Scan(&n)
 	return n, err
 }
 
 // ExplainSessionsSince counts the user's sessions created at or after since.
 func (s *Store) ExplainSessionsSince(ctx context.Context, user uuid.UUID, since time.Time) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM explain_sessions WHERE user_id = $1 AND created_at >= $2`, user, since).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM explain_sessions WHERE user_id = $1 AND created_at >= $2`, user, since).Scan(&n)
 	return n, err
 }
 
@@ -270,7 +270,7 @@ func (s *Store) AppendExplainFollowup(ctx context.Context, user, id uuid.UUID, f
 		return nil, err
 	}
 	var out []ExplainFollowup
-	err = s.Pool.QueryRow(ctx, `
+	err = s.db.QueryRow(ctx, `
 		UPDATE explain_sessions SET followups = followups || $3::jsonb
 		WHERE id = $1 AND user_id = $2 AND jsonb_array_length(followups) < $4
 		  AND NOT followups @> jsonb_build_array(jsonb_build_object('key', $5::text))

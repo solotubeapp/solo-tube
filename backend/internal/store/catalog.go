@@ -38,7 +38,7 @@ func ActiveTopic(id int16) bool {
 
 // Topics lists the active topics in display order (retired ones are left out).
 func (s *Store) Topics(ctx context.Context) ([]Topic, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id, slug, name FROM topics WHERE retired_at IS NULL ORDER BY sort_order`)
+	rows, err := s.db.Query(ctx, `SELECT id, slug, name FROM topics WHERE retired_at IS NULL ORDER BY sort_order`)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ type Channel struct {
 
 // UpsertChannel inserts or refreshes channel metadata (admin seeding / weekly refresh).
 func (s *Store) UpsertChannel(ctx context.Context, c Channel) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO channels (id, handle, title, description, thumbnail_url, uploads_playlist_id, subscriber_count,
 		                      video_count, default_topic_id, metadata_refreshed_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
@@ -82,7 +82,7 @@ func (s *Store) UpsertChannel(ctx context.Context, c Channel) error {
 // GetChannel loads one channel.
 func (s *Store) GetChannel(ctx context.Context, id string) (Channel, error) {
 	var c Channel
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT id, handle, title, description, thumbnail_url, uploads_playlist_id, subscriber_count, video_count,
 		       default_topic_id, max_duration_sec, backfill_limit, status, last_crawled_at
 		FROM channels WHERE id = $1`, id).Scan(&c.ID, &c.Handle, &c.Title, &c.Description, &c.ThumbnailURL,
@@ -93,7 +93,7 @@ func (s *Store) GetChannel(ctx context.Context, id string) (Channel, error) {
 
 // ActiveChannelIDs lists channels to crawl.
 func (s *Store) ActiveChannelIDs(ctx context.Context) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id FROM channels WHERE status = 'active' ORDER BY last_crawled_at NULLS FIRST`)
+	rows, err := s.db.Query(ctx, `SELECT id FROM channels WHERE status = 'active' ORDER BY last_crawled_at NULLS FIRST`)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (s *Store) ActiveChannelIDs(ctx context.Context) ([]string, error) {
 
 // MarkChannelCrawled stamps the crawl time.
 func (s *Store) MarkChannelCrawled(ctx context.Context, id string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE channels SET last_crawled_at = now() WHERE id = $1`, id)
+	_, err := s.db.Exec(ctx, `UPDATE channels SET last_crawled_at = now() WHERE id = $1`, id)
 	return err
 }
 
@@ -123,7 +123,7 @@ type VideoMeta struct {
 // set on insert; the pipeline owns status afterwards. Returns true when it was new.
 func (s *Store) UpsertVideoMeta(ctx context.Context, v VideoMeta, status, reason string) (bool, error) {
 	var inserted bool
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		INSERT INTO videos (id, channel_id, title, description, thumbnail_url, published_at, duration_sec,
 		                    view_count, like_count, status, status_reason)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -139,7 +139,7 @@ func (s *Store) UpsertVideoMeta(ctx context.Context, v VideoMeta, status, reason
 
 // SetVideoStatus moves a video to a new pipeline status.
 func (s *Store) SetVideoStatus(ctx context.Context, id, status, reason string) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		UPDATE videos SET status = $2, status_reason = $3, lease_owner = NULL, lease_expires_at = NULL,
 		       ready_at = CASE WHEN $2 = 'ready' THEN COALESCE(ready_at, now()) ELSE ready_at END,
 		       updated_at = now()
@@ -150,7 +150,7 @@ func (s *Store) SetVideoStatus(ctx context.Context, id, status, reason string) e
 // QueueBackfill marks the best N discovered videos of a channel for processing
 // (most viewed first, as the plan's backfill order says).
 func (s *Store) QueueBackfill(ctx context.Context, channelID string, n int) (int64, error) {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE videos SET status = 'queued_audio', priority = 10, updated_at = now()
 		WHERE id IN (
 			SELECT id FROM videos WHERE channel_id = $1 AND status = 'discovered'
@@ -162,7 +162,7 @@ func (s *Store) QueueBackfill(ctx context.Context, channelID string, n int) (int
 
 // QueueVideo puts one video in the audio queue with a priority (new uploads jump ahead).
 func (s *Store) QueueVideo(ctx context.Context, id string, priority int) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		UPDATE videos SET status = 'queued_audio', priority = $2, attempts = 0, updated_at = now()
 		WHERE id = $1 AND status IN ('discovered', 'failed', 'needs_review', 'queued_audio')`, id, priority)
 	return err
@@ -181,7 +181,7 @@ type LeasedVideo struct {
 // leases (agent crashed) become available again.
 func (s *Store) LeaseAudioJob(ctx context.Context, owner string, ttl time.Duration, maxAttempts int) (*LeasedVideo, error) {
 	var v LeasedVideo
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		UPDATE videos SET lease_owner = $1, lease_expires_at = now() + $2::interval, attempts = attempts + 1, updated_at = now()
 		WHERE id = (
 			SELECT id FROM videos
@@ -202,7 +202,7 @@ func (s *Store) LeaseAudioJob(ctx context.Context, owner string, ttl time.Durati
 
 // FailAudioJobs marks videos that used up all attempts as failed.
 func (s *Store) FailExhaustedAudioJobs(ctx context.Context, maxAttempts int) (int64, error) {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE videos SET status = 'failed', status_reason = 'audio/STT failed ' || attempts || ' times', updated_at = now()
 		WHERE status = 'queued_audio' AND attempts >= $1 AND (lease_expires_at IS NULL OR lease_expires_at < now())`, maxAttempts)
 	return tag.RowsAffected(), err
@@ -214,7 +214,7 @@ func (s *Store) ReleaseLease(ctx context.Context, id, owner, reason string, perm
 	if permanent {
 		status = "rejected"
 	}
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE videos SET status = $3, status_reason = $4, lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
 		WHERE id = $1 AND lease_owner = $2`, id, owner, status, reason)
 	if err == nil && tag.RowsAffected() == 0 {
@@ -266,7 +266,7 @@ type Transcript struct {
 // GetTranscript loads the raw transcript.
 func (s *Store) GetTranscript(ctx context.Context, videoID string) (Transcript, error) {
 	var t Transcript
-	err := s.Pool.QueryRow(ctx, `SELECT video_id, source, model, language, words, segments FROM transcripts WHERE video_id = $1`, videoID).
+	err := s.db.QueryRow(ctx, `SELECT video_id, source, model, language, words, segments FROM transcripts WHERE video_id = $1`, videoID).
 		Scan(&t.VideoID, &t.Source, &t.Model, &t.Language, &t.Words, &t.Segments)
 	return t, notFound(err)
 }
@@ -276,7 +276,7 @@ func (s *Store) GetTranscript(ctx context.Context, videoID string) (Transcript, 
 // reprocessed, and its new tracks replace the old ones only on success (see
 // PublishProcessed). wasReady reports which case applies.
 func (s *Store) ClaimForProcessing(ctx context.Context, id string, lease time.Duration) (claimed, wasReady bool, err error) {
-	err = s.Pool.QueryRow(ctx, `
+	err = s.db.QueryRow(ctx, `
 		UPDATE videos SET
 			status = CASE WHEN status = 'ready' THEN status ELSE 'processing' END,
 			process_lease_until = now() + $2::interval, updated_at = now()
@@ -291,14 +291,14 @@ func (s *Store) ClaimForProcessing(ctx context.Context, id string, lease time.Du
 
 // ReleaseProcessLease ends a processing run's lease.
 func (s *Store) ReleaseProcessLease(ctx context.Context, id string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE videos SET process_lease_until = NULL WHERE id = $1`, id)
+	_, err := s.db.Exec(ctx, `UPDATE videos SET process_lease_until = NULL WHERE id = $1`, id)
 	return err
 }
 
 // MarkProcessFailed records a failed processing run. A video that is already ready
 // keeps serving its previous subtitles.
 func (s *Store) MarkProcessFailed(ctx context.Context, id, reason string) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		UPDATE videos SET status = CASE WHEN status = 'ready' THEN status ELSE 'failed' END,
 		       status_reason = $2, process_lease_until = NULL, updated_at = now()
 		WHERE id = $1`, id, reason)
@@ -346,7 +346,7 @@ type Track struct {
 
 // SaveTrack upserts a subtitle track, bumping its revision.
 func (s *Store) SaveTrack(ctx context.Context, t Track) error {
-	return saveTrack(ctx, s.Pool, t)
+	return saveTrack(ctx, s.db, t)
 }
 
 type execer interface {
@@ -370,7 +370,7 @@ func saveTrack(ctx context.Context, db execer, t Track) error {
 
 // SetTrackStatus moves a track to draft / needs_review / published.
 func (s *Store) SetTrackStatus(ctx context.Context, videoID, lang, status string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE subtitle_tracks SET status = $3, updated_at = now() WHERE video_id = $1 AND lang = $2`,
+	_, err := s.db.Exec(ctx, `UPDATE subtitle_tracks SET status = $3, updated_at = now() WHERE video_id = $1 AND lang = $2`,
 		videoID, lang, status)
 	return err
 }
@@ -378,7 +378,7 @@ func (s *Store) SetTrackStatus(ctx context.Context, videoID, lang, status string
 // GetTrack loads one track.
 func (s *Store) GetTrack(ctx context.Context, videoID, lang string) (Track, error) {
 	var t Track
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT video_id, lang, kind, source, model_version, cues, cue_count, qa_score, qa_issues, status, revision, updated_at
 		FROM subtitle_tracks WHERE video_id = $1 AND lang = $2`, videoID, lang).Scan(
 		&t.VideoID, &t.Lang, &t.Kind, &t.Source, &t.ModelVersion, &t.Cues, &t.CueCount, &t.QAScore, &t.QAIssues,
@@ -461,7 +461,7 @@ type VideoForPipeline struct {
 // GetVideoForPipeline loads a video with its channel title.
 func (s *Store) GetVideoForPipeline(ctx context.Context, id string) (VideoForPipeline, error) {
 	var v VideoForPipeline
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT v.id, v.title, v.description, v.channel_id, c.title, v.duration_sec, c.default_topic_id
 		FROM videos v JOIN channels c ON c.id = v.channel_id WHERE v.id = $1`, id).Scan(
 		&v.ID, &v.Title, &v.Description, &v.ChannelID, &v.ChannelTitle, &v.DurationSec, &v.DefaultTopicID)
@@ -470,7 +470,7 @@ func (s *Store) GetVideoForPipeline(ctx context.Context, id string) (VideoForPip
 
 // VideoIDsByStatus lists video ids in a status (oldest first), for sweeps and admin tooling.
 func (s *Store) VideoIDsByStatus(ctx context.Context, status string, limit int) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id FROM videos WHERE status = $1 ORDER BY updated_at LIMIT $2`, status, limit)
+	rows, err := s.db.Query(ctx, `SELECT id FROM videos WHERE status = $1 ORDER BY updated_at LIMIT $2`, status, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +479,7 @@ func (s *Store) VideoIDsByStatus(ctx context.Context, status string, limit int) 
 
 // StuckProcessing returns videos left in 'processing' longer than d (worker crashed).
 func (s *Store) StuckProcessing(ctx context.Context, d time.Duration) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id FROM videos WHERE status IN ('processing', 'transcribed') AND updated_at < now() - $1::interval`,
+	rows, err := s.db.Query(ctx, `SELECT id FROM videos WHERE status IN ('processing', 'transcribed') AND updated_at < now() - $1::interval`,
 		fmt.Sprintf("%d seconds", int(d.Seconds())))
 	if err != nil {
 		return nil, err
@@ -490,7 +490,7 @@ func (s *Store) StuckProcessing(ctx context.Context, d time.Duration) ([]string,
 // RefreshPopularity recomputes the normalised popularity of ready videos from YouTube views
 // (log-scaled, relative to the catalog), used until the app has its own engagement data.
 func (s *Store) RefreshPopularity(ctx context.Context) error {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		WITH m AS (SELECT max(ln(1 + view_count)) AS mx FROM videos WHERE status = 'ready')
 		UPDATE videos v SET popularity = CASE WHEN m.mx > 0 THEN ln(1 + v.view_count) / m.mx ELSE 0 END
 		FROM m WHERE v.status = 'ready'`)
@@ -508,7 +508,7 @@ type StatusCount struct {
 
 // VideoStatusCounts summarises the pipeline (stctl status, ops dashboards).
 func (s *Store) VideoStatusCounts(ctx context.Context) ([]StatusCount, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT status, count(*) FROM videos GROUP BY status ORDER BY status`)
+	rows, err := s.db.Query(ctx, `SELECT status, count(*) FROM videos GROUP BY status ORDER BY status`)
 	if err != nil {
 		return nil, err
 	}
@@ -518,6 +518,6 @@ func (s *Store) VideoStatusCounts(ctx context.Context) ([]StatusCount, error) {
 // ChannelExists reports whether a channel is in the catalog.
 func (s *Store) ChannelExists(ctx context.Context, id string) (bool, error) {
 	var ok bool
-	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM channels WHERE id = $1)`, id).Scan(&ok)
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM channels WHERE id = $1)`, id).Scan(&ok)
 	return ok, err
 }

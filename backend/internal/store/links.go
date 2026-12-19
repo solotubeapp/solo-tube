@@ -73,7 +73,7 @@ func (s *Store) CreateShortLink(ctx context.Context, creator uuid.UUID, kind str
 		}
 		var l ShortLink
 		var raw []byte
-		err = s.Pool.QueryRow(ctx, `
+		err = s.db.QueryRow(ctx, `
 			INSERT INTO short_links (id, kind, target, preview, target_key, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (created_by, target_key) WHERE created_by IS NOT NULL DO UPDATE SET created_by = EXCLUDED.created_by
@@ -96,7 +96,7 @@ func (s *Store) CreateShortLink(ctx context.Context, creator uuid.UUID, kind str
 func (s *Store) GetShortLink(ctx context.Context, id string) (ShortLink, error) {
 	var l ShortLink
 	var raw []byte
-	err := s.Pool.QueryRow(ctx, `SELECT id, kind, target, preview, created_at FROM short_links WHERE id = $1`, id).
+	err := s.db.QueryRow(ctx, `SELECT id, kind, target, preview, created_at FROM short_links WHERE id = $1`, id).
 		Scan(&l.ID, &l.Kind, &l.Target, &raw, &l.CreatedAt)
 	if err != nil {
 		return l, notFound(err)
@@ -109,7 +109,7 @@ func (s *Store) AddLinkClicks(ctx context.Context, ids []string, n []int64) erro
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		UPDATE short_links l SET clicks = l.clicks + c.n, last_click_at = now()
 		FROM unnest($1::text[], $2::bigint[]) AS c(id, n) WHERE l.id = c.id`, ids, n)
 	return err
@@ -120,7 +120,7 @@ func (s *Store) AddInviteClicks(ctx context.Context, codes []string, n []int64) 
 	if len(codes) == 0 {
 		return nil
 	}
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		UPDATE referral_codes r SET clicks = r.clicks + c.n
 		FROM unnest($1::text[], $2::bigint[]) AS c(code, n) WHERE r.code = c.code`, codes, n)
 	return err
@@ -138,7 +138,7 @@ type ShareCue struct {
 // its translation in lang.
 func (s *Store) CueForShare(ctx context.Context, videoID string, cue int, lang string) (ShareCue, error) {
 	c := ShareCue{Index: cue}
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT (e.c->>'s')::float8, e.c->>'t',
 		       COALESCE((SELECT x->>'t' FROM subtitle_tracks tr, jsonb_array_elements(tr.cues) x
 		                 WHERE tr.video_id = $1 AND tr.lang = $3 AND tr.status = 'published' AND (x->>'i')::int = $2 LIMIT 1), '')

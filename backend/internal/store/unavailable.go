@@ -16,7 +16,7 @@ const UnavailableRecheckAfter = "30 minutes"
 // Vietnam. One report per learner and video (a new report updates the reason).
 // Returns whether the video was queued for a recheck.
 func (s *Store) ReportVideoUnavailable(ctx context.Context, user uuid.UUID, videoID, reason string) (bool, error) {
-	_, err := s.Pool.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO video_unavailable_reports (video_id, user_id, reason) VALUES ($1, $2, $3)
 		ON CONFLICT (video_id, user_id) DO UPDATE SET reason = EXCLUDED.reason, created_at = now()`, videoID, user, reason)
 	if err != nil {
@@ -25,7 +25,7 @@ func (s *Store) ReportVideoUnavailable(ctx context.Context, user uuid.UUID, vide
 		}
 		return false, err
 	}
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE videos SET metadata_refreshed_at = 'epoch'
 		WHERE id = $1 AND status NOT IN ('rejected', 'hidden')
 		  AND metadata_refreshed_at < now() - interval '`+UnavailableRecheckAfter+`'
@@ -39,6 +39,6 @@ func (s *Store) ReportVideoUnavailable(ctx context.Context, user uuid.UUID, vide
 // VideoUnavailableReports counts the learners who reported a video.
 func (s *Store) VideoUnavailableReports(ctx context.Context, videoID string) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM video_unavailable_reports WHERE video_id = $1`, videoID).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM video_unavailable_reports WHERE video_id = $1`, videoID).Scan(&n)
 	return n, err
 }

@@ -93,7 +93,7 @@ type ReferralCode struct {
 // Guests have none: an anonymous account gets ErrInviteSignIn.
 func (s *Store) EnsureReferralCode(ctx context.Context, user uuid.UUID) (ReferralCode, error) {
 	var rc ReferralCode
-	err := s.Pool.QueryRow(ctx, `SELECT code, joined, rewarded, pending, created_at FROM referral_codes WHERE user_id = $1`, user).
+	err := s.db.QueryRow(ctx, `SELECT code, joined, rewarded, pending, created_at FROM referral_codes WHERE user_id = $1`, user).
 		Scan(&rc.Code, &rc.Joined, &rc.Rewarded, &rc.Pending, &rc.CreatedAt)
 	if err == nil {
 		return rc, nil
@@ -102,7 +102,7 @@ func (s *Store) EnsureReferralCode(ctx context.Context, user uuid.UUID) (Referra
 		return rc, err
 	}
 	var anon bool
-	if err := s.Pool.QueryRow(ctx, `SELECT is_anonymous FROM users WHERE id = $1 AND deleted_at IS NULL`, user).Scan(&anon); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT is_anonymous FROM users WHERE id = $1 AND deleted_at IS NULL`, user).Scan(&anon); err != nil {
 		return rc, notFound(err)
 	}
 	if anon {
@@ -113,7 +113,7 @@ func (s *Store) EnsureReferralCode(ctx context.Context, user uuid.UUID) (Referra
 		if err != nil {
 			return rc, err
 		}
-		err = s.Pool.QueryRow(ctx, `
+		err = s.db.QueryRow(ctx, `
 			INSERT INTO referral_codes (user_id, code) VALUES ($1, $2)
 			ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id -- lost a race: read the winner's row
 			RETURNING code, joined, rewarded, pending, created_at`, user, code).Scan(&rc.Code, &rc.Joined, &rc.Rewarded, &rc.Pending, &rc.CreatedAt)
@@ -138,7 +138,7 @@ type InvitedFriend struct {
 // InvitedFriends lists the most recent accounts that joined with the user's invite.
 // Only a display name is shown (an initial when there is none), never an email.
 func (s *Store) InvitedFriends(ctx context.Context, inviter uuid.UUID, limit int) ([]InvitedFriend, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT COALESCE(NULLIF(u.display_name, ''), ''), r.created_at, r.inviter_bonus > 0,
 		       r.inviter_bonus > 0 AND r.inviter_paid_at IS NULL
 		FROM referral_redemptions r LEFT JOIN users u ON u.id = r.invitee_id
@@ -172,7 +172,7 @@ type Redemption struct {
 
 // RedemptionOf returns the invite the account claimed (ErrNotFound when none).
 func (s *Store) RedemptionOf(ctx context.Context, invitee uuid.UUID) (Redemption, error) {
-	return redemptionOf(ctx, s.Pool, invitee)
+	return redemptionOf(ctx, s.db, invitee)
 }
 
 // RedeemInvite lets a new account claim an invite: both accounts get ReferralBonus
@@ -350,7 +350,7 @@ const referralIPKeep = 48 * time.Hour
 
 // PruneReferralIPs forgets the IP hashes of claims older than referralIPKeep.
 func (s *Store) PruneReferralIPs(ctx context.Context, now time.Time) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE referral_redemptions SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < $1`,
+	_, err := s.db.Exec(ctx, `UPDATE referral_redemptions SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < $1`,
 		now.Add(-referralIPKeep))
 	return err
 }
@@ -362,7 +362,7 @@ func (s *Store) PruneReferralIPs(ctx context.Context, now time.Time) error {
 // most limit claims per call. Each claim is settled in its own short transaction, and
 // only once whatever runs concurrently.
 func (s *Store) ReleaseReferralRewards(ctx context.Context, inviter *uuid.UUID, now time.Time, limit int) (paid, expired int, err error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT r.id, r.created_at < $2 AS lapsed
 		FROM referral_redemptions r
 		WHERE r.inviter_bonus > 0 AND r.inviter_paid_at IS NULL AND ($1::uuid IS NULL OR r.inviter_id = $1)
@@ -446,7 +446,7 @@ func (s *Store) InviterByCode(ctx context.Context, code string) (ReferralInviter
 		return ReferralInviter{}, ErrNotFound
 	}
 	var ri ReferralInviter
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT rc.code, u.display_name FROM referral_codes rc JOIN users u ON u.id = rc.user_id AND u.deleted_at IS NULL
 		WHERE rc.code = $1`, code).Scan(&ri.Code, &ri.Name)
 	return ri, notFound(err)

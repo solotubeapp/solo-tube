@@ -95,7 +95,7 @@ func (s *Store) ClipCardsByIDs(ctx context.Context, user uuid.UUID, clipIDs []uu
 	if len(clipIDs) == 0 {
 		return []ClipCard{}, nil
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+clipColumns+`
 		FROM unnest($2::uuid[]) WITH ORDINALITY AS x(id, ord)
 		JOIN clips k ON k.id = x.id AND k.status = 'active'
@@ -111,7 +111,7 @@ func (s *Store) ClipCardsByIDs(ctx context.Context, user uuid.UUID, clipIDs []uu
 
 // ClipsForVideo lists a ready video's active clips in playback order.
 func (s *Store) ClipsForVideo(ctx context.Context, user uuid.UUID, videoID string) ([]ClipCard, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+clipColumns+`
 		FROM clips k
 		JOIN videos v ON v.id = k.video_id AND v.status = 'ready'
@@ -145,7 +145,7 @@ type ClipCandidate struct {
 // viewed recently are kept but flagged, so the ranker can push them to the end
 // instead of leaving a small catalog empty.
 func (s *Store) ClipCandidates(ctx context.Context, user uuid.UUID, level, band float32, limit int) ([]ClipCandidate, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		WITH ut AS (SELECT topic_id, weight FROM user_topics WHERE user_id = $1),
 		     blocked AS (
 		         SELECT v2.channel_id FROM video_feedback f JOIN videos v2 ON v2.id = f.video_id
@@ -214,7 +214,7 @@ func (s *Store) FollowingClips(ctx context.Context, user uuid.UUID, after ClipKe
 	if after.PublishedAt.IsZero() {
 		after = ClipKey{PublishedAt: time.Now().Add(24 * time.Hour)}
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+clipColumns+`
 		FROM follows f
 		JOIN videos v ON v.channel_id = f.channel_id AND v.status = 'ready'
@@ -235,7 +235,7 @@ func (s *Store) FollowingClips(ctx context.Context, user uuid.UUID, after ClipKe
 // SaveClip adds a clip to the learner's saved list (idempotent). ErrNotFound for an
 // unknown clip.
 func (s *Store) SaveClip(ctx context.Context, user, clipID uuid.UUID) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO saved_clips (user_id, clip_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, user, clipID)
+	_, err := s.db.Exec(ctx, `INSERT INTO saved_clips (user_id, clip_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, user, clipID)
 	if IsForeignKeyViolation(err) {
 		return ErrNotFound
 	}
@@ -244,7 +244,7 @@ func (s *Store) SaveClip(ctx context.Context, user, clipID uuid.UUID) error {
 
 // UnsaveClip removes a clip from the saved list (idempotent).
 func (s *Store) UnsaveClip(ctx context.Context, user, clipID uuid.UUID) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM saved_clips WHERE user_id = $1 AND clip_id = $2`, user, clipID)
+	_, err := s.db.Exec(ctx, `DELETE FROM saved_clips WHERE user_id = $1 AND clip_id = $2`, user, clipID)
 	return err
 }
 
@@ -256,7 +256,7 @@ func (s *Store) SavedClips(ctx context.Context, user uuid.UUID, beforeTS time.Ti
 		beforeTS = time.Now().Add(24 * time.Hour)
 		beforeID = uuid.Max
 	}
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+clipColumns+`, sc.created_at
 		FROM saved_clips sc
 		JOIN clips k ON k.id = sc.clip_id
@@ -328,7 +328,7 @@ type ExportClip struct {
 
 // ExportClips lists every active clip of a ready video for a static snapshot.
 func (s *Store) ExportClips(ctx context.Context) ([]ExportClip, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+clipColumns+`, (0.6 * k.popularity + 0.4 * v.popularity)::real,
 		       COALESCE((SELECT jsonb_object_agg(topic_id, weight) FROM video_topics WHERE video_id = v.id), '{}')
 		FROM clips k
