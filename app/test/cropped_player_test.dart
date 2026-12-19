@@ -36,7 +36,7 @@ void main() {
 
   test('out of reach, the player is taller than the visible video and clipped to it', () {
     expect(page, contains('overflow: hidden'));
-    expect(page, contains('--st-crop: max(72px'));
+    expect(page, contains('--st-crop: max(100px'));
     expect(page, contains('top: calc(var(--st-crop) * -1)'));
     expect(page, contains('height: calc(100% + var(--st-crop) * 2) !important'));
     // No transform on the clipping box (WebKit lets video escape such clips).
