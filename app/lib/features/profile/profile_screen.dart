@@ -88,7 +88,7 @@ class ProfileScreen extends ConsumerWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${info.cefr} ${info.title} · ${premium ? 'Premium' : 'Free plan'}',
-                          maxLines: 2, // a 320 pt phone wraps it beside Sign in (review #25)
+                          maxLines: 3, // a 320 pt phone wraps it beside Sign in (review #25), 3 lines at 130% text (QA round 5)
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 14, color: p.muted),
                         ),
@@ -96,13 +96,18 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                   ),
                   if (!authState.signedIn)
-                    SizedBox(
-                      height: 36,
-                      child: FilledButton(
-                        onPressed: () => context.push('/signin'),
-                        style: FilledButton.styleFrom(backgroundColor: p.primaryFill, foregroundColor: p.primaryInk, shape: const StadiumBorder()),
-                        child: const Text('Sign in', style: TextStyle(fontWeight: FontWeight.w700)),
+                    // 36 px to look at, a full-size touch target (QA round 5).
+                    FilledButton(
+                      onPressed: () => context.push('/signin'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.primaryFill,
+                        foregroundColor: p.primaryInk,
+                        shape: const StadiumBorder(),
+                        minimumSize: const Size(64, 36),
+                        fixedSize: const Size.fromHeight(36),
+                        tapTargetSize: MaterialTapTargetSize.padded,
                       ),
+                      child: const Text('Sign in', style: TextStyle(fontWeight: FontWeight.w700)),
                     ),
                 ],
               ),
@@ -346,73 +351,74 @@ class MinutesWatchedCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
               const Expanded(
                 child: Text('Minutes watched', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ),
+              const SizedBox(width: 8), // never runs into the range (QA round 5: 130% text)
               Text('Last 7 days', style: TextStyle(fontSize: 12, color: p.muted)),
             ],
           ),
           const SizedBox(height: 14),
-          Stack(
-            children: [
-              Semantics(
-                label: 'Minutes watched, last 7 days: $summary',
-                excludeSemantics: true,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (final d in days)
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              height: barMax,
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.easeOut,
-                                  width: 18,
-                                  height: maxMin == 0 ? barMin : (barMin + (barMax - barMin) * minutes(d) / maxMin),
-                                  key: ValueKey('watch-bar-${d.date.weekday}'),
-                                  decoration: BoxDecoration(
-                                    // Green only for time actually watched today: a 0-minute
-                                    // day is an empty stub, today included.
-                                    color: d.isToday && minutes(d) > 0
-                                        ? StColors.green
-                                        : (p.isDark ? (minutes(d) > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (minutes(d) > 0 ? p.faint : p.track)),
-                                    borderRadius: BorderRadius.circular(5),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _letters[d.date.weekday - 1],
-                              style: TextStyle(fontSize: 11, fontWeight: d.isToday ? FontWeight.w700 : FontWeight.w500, color: d.isToday ? p.text : p.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
+          // No time yet: say so instead of an empty chart (review #21). The note takes
+          // the room of the bars above the stubs, and grows with large text instead
+          // of covering the day letters (QA round 5 Android L2).
+          if (maxMin == 0)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: barMax - barMin),
+              child: Center(
+                child: Text(
+                  'Nothing yet. Watch a video and your minutes show up here.',
+                  key: const ValueKey('watch-empty'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, height: 1.4, color: p.text2),
                 ),
               ),
-              // No time yet: say so instead of an empty chart (review #21).
-              if (maxMin == 0)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 10,
-                  child: Text(
-                    'Nothing yet. Watch a video and your minutes show up here.',
-                    key: const ValueKey('watch-empty'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, height: 1.4, color: p.text2),
+            ),
+          Semantics(
+            label: 'Minutes watched, last 7 days: $summary',
+            excludeSemantics: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final d in days)
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          height: maxMin == 0 ? barMin : barMax,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeOut,
+                              width: 18,
+                              height: maxMin == 0 ? barMin : (barMin + (barMax - barMin) * minutes(d) / maxMin),
+                              key: ValueKey('watch-bar-${d.date.weekday}'),
+                              decoration: BoxDecoration(
+                                // Green only for time actually watched today: a 0-minute
+                                // day is an empty stub, today included.
+                                color: d.isToday && minutes(d) > 0
+                                    ? StColors.green
+                                    : (p.isDark ? (minutes(d) > 0 ? p.raised : p.raised.withValues(alpha: 0.5)) : (minutes(d) > 0 ? p.faint : p.track)),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _letters[d.date.weekday - 1],
+                          style: TextStyle(fontSize: 11, fontWeight: d.isToday ? FontWeight.w700 : FontWeight.w500, color: d.isToday ? p.text : p.muted),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

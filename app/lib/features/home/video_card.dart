@@ -60,9 +60,10 @@ class VideoCardTile extends ConsumerWidget {
                     ),
                   ),
                   // Wave 2 (Profile): Save for later, Go to channel.
+                  // 48 px to touch (QA round 5: 40), centered where the 40 px one was.
                   Transform.translate(
-                    offset: const Offset(10, -8),
-                    child: VideoMenuButton(video: video, size: 40),
+                    offset: const Offset(14, -12),
+                    child: VideoMenuButton(video: video),
                   ),
                 ],
               ),

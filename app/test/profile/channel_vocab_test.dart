@@ -180,8 +180,21 @@ void main() {
     expect(shortGloss('đi lại, đi làm'), 'đi lại');
     expect(shortGloss('  đáng giá '), 'đáng giá');
     expect(shortGloss('một nghĩa rất rất dài không có dấu phẩy nào'), 'một nghĩa rất rất dài không…');
-    expect(chipGloss('chip', 'Chip; vi mạch'), '', reason: 'a gloss that repeats the word says nothing');
     expect(chipGloss('ram', 'bộ nhớ RAM'), 'bộ nhớ RAM');
+  });
+
+  test('chip glosses: two senses when they fit, not only the first (QA round 5 M4)', () {
+    expect(chipGloss('button', 'cúc áo; nút bấm'), 'cúc áo; nút bấm');
+    expect(chipGloss('accent', 'giọng (vùng miền); trọng âm; điểm nhấn'), 'giọng; trọng âm', reason: 'notes in brackets go');
+    expect(chipGloss('commute', 'đi lại, đi làm'), 'đi lại', reason: 'commas join shades of one sense');
+    expect(chipGloss('bear', 'mang; chịu đựng; sinh (con); con gấu'), 'mang; chịu đựng');
+    expect(chipGloss('x', 'một nghĩa khá dài ở đây; nghĩa thứ hai'), 'một nghĩa khá dài ở đây', reason: 'two would not fit');
+    expect(chipGloss('x', 'một nghĩa rất rất dài không có dấu phẩy nào; hai'), 'một nghĩa rất rất dài không…');
+    expect(chipGloss('x', 'đi; đi'), 'đi', reason: 'a repeated sense once');
+    expect(chipGloss('chip', 'Chip; vi mạch'), 'vi mạch', reason: 'a sense that repeats the word says nothing');
+    expect(chipGloss('chip', 'chip'), '');
+    expect(chipGloss('x', ' ; '), '');
+    expect(chipGloss('x', ''), '');
   });
 
   group('static preview', () {
@@ -192,7 +205,7 @@ void main() {
       // words and one video's topic ("volcano") never show.
       expect(
         [for (final w in await beginner.channelWords(cityId)) '${w.lemma}=${w.meaning}'],
-        ['commute=đi lại', 'budget=ngân sách', 'weather=thời tiết', 'fare='],
+        ['commute=đi lại', 'budget=ngân sách; dự toán', 'weather=thời tiết', 'fare='],
       );
       final b1 = await _repo(6);
       expect([for (final w in await b1.channelWords(cityId)) w.lemma], ['commute', 'budget', 'fare'], reason: 'everyday words are left out from B1');

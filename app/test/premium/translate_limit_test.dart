@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solo_tube/core/growth.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
@@ -16,6 +17,7 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/premium.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 
+import '../growth/fakes.dart' show FakeGrowth;
 import '../support/fake_audio.dart';
 import '../support/harness.dart' show loadFonts;
 
@@ -51,7 +53,7 @@ class LimitRepo implements SoloRepository {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
-Future<ProviderContainer> pumpSheet(WidgetTester t, LimitRepo repo, {bool light = false, List<Override> overrides = const []}) async {
+Future<ProviderContainer> pumpSheet(WidgetTester t, LimitRepo repo, {bool light = false, bool invites = true, List<Override> overrides = const []}) async {
   await t.runAsync(loadFonts);
   t.view.physicalSize = const Size(390 * 3, 844 * 3);
   t.view.devicePixelRatio = 3;
@@ -63,6 +65,7 @@ Future<ProviderContainer> pumpSheet(WidgetTester t, LimitRepo repo, {bool light 
       localStoreProvider.overrideWithValue(local),
       repositoryProvider.overrideWithValue(repo),
       pronouncerProvider.overrideWithValue(Pronouncer(clips: FakeClips(), speech: FakeSpeech())),
+      growthRepositoryProvider.overrideWithValue(FakeGrowth(online: invites)),
       ...overrides,
     ],
   );
@@ -173,10 +176,18 @@ void main() {
   }
 
   testWidgets('with a referral screen, invite a friend is offered', (t) async {
-    await pumpSheet(t, LimitRepo(used: 20), overrides: [referralRouteProvider.overrideWithValue('/invite')]);
+    await pumpSheet(t, LimitRepo(used: 20));
     await t.tap(find.text('Invite a friend, get +100'));
     await t.pumpAndSettle();
     expect(find.text('route:invite'), findsOneWidget);
+  });
+
+  testWidgets('the web preview (no invites there): no dead-end invite offer (QA round 5 Android L4)', (t) async {
+    await pumpSheet(t, LimitRepo(used: 20), invites: false);
+    expect(find.byKey(const ValueKey('translate-limit')), findsOneWidget);
+    expect(find.text('Invite a friend, get +100'), findsNothing);
+    expect(find.text('Try Premium free for 7 days'), findsOneWidget);
+    expect(find.text('Wait until tomorrow'), findsOneWidget);
   });
 
   testWidgets('wait until tomorrow closes the sheet', (t) async {

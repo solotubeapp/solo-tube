@@ -173,6 +173,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Saved for later'), findsOneWidget);
     expect([for (final v in c.read(savedVideosProvider)) v.video.id], ['aaaaaaaaaaa']);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved for later'), findsNothing, reason: 'goes away by itself (QA round 5 M3)');
     await tester.tap(find.byTooltip('More options'));
     await tester.pumpAndSettle();
     expect(find.text('Remove from Saved videos'), findsOneWidget);

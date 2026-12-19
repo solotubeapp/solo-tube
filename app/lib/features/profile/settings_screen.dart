@@ -15,6 +15,7 @@ import '../../models/models.dart';
 import '../../theme/colors.dart';
 import '../notifications/notification_settings_sheet.dart'; // wave 2: notifications
 import '../seasonal/seasonal_home.dart' show SeasonalSettingsTiles; // wave 3
+import '../../widgets/common.dart';
 import '../../widgets/sheets.dart';
 import 'account_deletion.dart';
 import 'appearance_tile.dart';
@@ -273,8 +274,17 @@ class SettingsScreen extends ConsumerWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  // One choice of ten: radio buttons for screen readers, not the
+                  // checkboxes a ChoiceChip reads as on the web (QA round 5).
                   for (final l in LevelInfo.all)
-                    ChoiceChip(label: Text('${l.n} · ${l.cefr}'), selected: l.n == cur, onSelected: (_) => Navigator.pop(ctx, l.n)),
+                    ChoiceSemantics(
+                      selected: l.n == cur,
+                      label: '${l.n} · ${l.cefr}',
+                      onTap: () => Navigator.pop(ctx, l.n),
+                      child: ExcludeSemantics(
+                        child: ChoiceChip(label: Text('${l.n} · ${l.cefr}'), selected: l.n == cur, onSelected: (_) => Navigator.pop(ctx, l.n)),
+                      ),
+                    ),
                 ],
               ),
             ],

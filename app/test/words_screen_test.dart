@@ -102,6 +102,17 @@ void main() {
     expect(h.words.firstWhere((w) => w.key == 'affordable').flashcard.stability, 5); // card kept
   });
 
+  testWidgets('the Undo message goes away by itself (QA round 5 M3)', (tester) async {
+    await pumpApp(tester, now: now, words: sample());
+    await tester.drag(find.text('giá cả phải chăng'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Removed “affordable”'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Removed “affordable”'), findsNothing);
+    expect(find.text('Undo'), findsNothing);
+  });
+
   testWidgets('a row opens the word sheet; Watch this moment jumps to the video', (tester) async {
     await pumpApp(tester, now: now, words: sample());
     await tester.tap(find.text('commute n.', findRichText: true));

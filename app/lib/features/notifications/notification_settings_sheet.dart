@@ -68,9 +68,16 @@ class NotificationSettingsTiles extends ConsumerWidget {
 Future<void> pickActiveHours(BuildContext context, WidgetRef ref) async {
   final s = ref.read(notificationSettingsProvider);
   TimeOfDay tod(int m) => TimeOfDay(hour: m ~/ 60, minute: m % 60);
-  final from = await showTimePicker(context: context, initialTime: tod(s.activeStartMin), helpText: 'ALERTS FROM');
+  // 24-hour like the "Alerts only 8:00–22:00" row, not AM/PM (QA round 5, iPad L3).
+  Future<TimeOfDay?> pick(int minutes, String help) => showTimePicker(
+    context: context,
+    initialTime: tod(minutes),
+    helpText: help,
+    builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!),
+  );
+  final from = await pick(s.activeStartMin, 'ALERTS FROM');
   if (from == null || !context.mounted) return;
-  final to = await showTimePicker(context: context, initialTime: tod(s.activeEndMin), helpText: 'ALERTS UNTIL');
+  final to = await pick(s.activeEndMin, 'ALERTS UNTIL');
   if (to == null) return;
   final start = from.hour * 60 + from.minute, end = to.hour * 60 + to.minute;
   await ref.read(notificationSettingsProvider.notifier).update(s.copyWith(activeStartMin: start, activeEndMin: end));

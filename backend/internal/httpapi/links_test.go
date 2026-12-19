@@ -262,6 +262,16 @@ func TestWellKnownAppLinks(t *testing.T) {
 		aasa.Applinks.Details[0].AppIDs[0] != "ABCDE12345.com.solotube.soloTube" || aasa.Applinks.Details[0].Components[0]["/"] != "/i/*" {
 		t.Fatalf("AASA: %d %+v", code, aasa)
 	}
+	// The long-link fallbacks of word and streak cards open the app too (QA round 5 L5).
+	paths := map[string]bool{}
+	for _, c := range aasa.Applinks.Details[0].Components {
+		paths[c["/"]] = true
+	}
+	for _, p := range []string{"/search", "/home", "/streak", "/watch/*", "/clip/*"} {
+		if !paths[p] {
+			t.Errorf("AASA: %s missing from %v", p, paths)
+		}
+	}
 	var al []struct {
 		Target struct {
 			Package string   `json:"package_name"`

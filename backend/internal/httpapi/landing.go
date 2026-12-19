@@ -195,8 +195,10 @@ func firstName(name string) string {
 
 // ---------------------------------------------------------------- universal links / app links
 
-// appLinkPaths are the paths the apps open (everything a share or invite link uses).
-var appLinkPaths = []string{"/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak"}
+// appLinkPaths are the paths the apps open (everything a share or invite link uses,
+// the long-link fallbacks of word and streak cards included: /search, /home). Same
+// list as the Android intent filter and deploy/links/apple-app-site-association.
+var appLinkPaths = []string{"/i/*", "/s/*", "/invite", "/watch/*", "/clip/*", "/clips", "/channel/*", "/streak", "/search", "/home"}
 
 // appleAppSiteAssociation serves /.well-known/apple-app-site-association (404 until
 // APPLE_TEAM_ID is set).

@@ -48,6 +48,32 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        configureInstallChannel(flutterEngine)
+    }
+
+    // lib/data/install_secrets.dart (InstallSecrets.updatedInPlace): whether this install
+    // was updated since it was first installed. A build before the device id moved out of
+    // the backed-up preferences left it there on this same phone (keep it); on a fresh
+    // install it came with a backup of another phone (drop it). QA round 5 Android L7.
+    private fun configureInstallChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, INSTALL_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updatedInPlace" -> result.success(updatedInPlace())
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun updatedInPlace(): Boolean = try {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        info.lastUpdateTime > info.firstInstallTime
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -140,6 +166,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val CHANNEL = "solotube/notifications"
+        const val INSTALL_CHANNEL = "solotube/install"
         const val NEW_VIDEOS = "new_videos"
         const val EXTRA_ROUTE = "solotube.route"
     }

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/channels/channel_screen.dart';
+import 'package:solo_tube/features/channels/channel_widgets.dart';
 import 'package:solo_tube/features/channels/following_screen.dart';
 import 'package:solo_tube/features/notifications/notif_permission_screen.dart';
 import 'package:solo_tube/features/notifications/notification_settings_sheet.dart';
@@ -19,6 +20,7 @@ import 'package:solo_tube/features/search/search_screen.dart';
 import 'package:solo_tube/models/discover_models.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
+import 'package:solo_tube/widgets/common.dart' show VideoThumb;
 
 import '../support/harness.dart' show loadFonts;
 import 'fakes.dart';
@@ -202,6 +204,45 @@ void main() {
     expect(find.text('HOME'), findsOneWidget);
   });
 
+  group('search results on small phones (QA round 5, iPhone L4)', () {
+    test('the thumbnail keeps 150 px from 375 wide and shrinks below, never under 96', () {
+      expect(videoRowThumbWidth(375 - 32), 150);
+      expect(videoRowThumbWidth(428 - 32), 150);
+      expect(videoRowThumbWidth(360 - 32), 136);
+      expect(videoRowThumbWidth(320 - 32), 96);
+      expect(videoRowThumbWidth(320 - 32, menu: false), 144);
+      expect(videoRowThumbWidth(200), 96);
+    });
+
+    for (final (width, thumb) in [(320.0, 96.0), (375.0, 150.0)]) {
+      testWidgets('${width.toInt()} wide: titles keep 132 px or more, the subtitle match is not cut', (t) async {
+        t.view.physicalSize = Size(width * 3, 568 * 3);
+        t.view.devicePixelRatio = 3;
+        addTearDown(t.view.reset);
+        const title = 'Is Motorola Finally Back? The Razr Ultra after one month';
+        final repo = ScreensRepo()
+          ..onSearch = (q, f, topic, cur) => SearchResult(
+            videos: [card('aaaaaaaaaaa', title: title)],
+            spokenMatches: const {'aaaaaaaaaaa'},
+          );
+        await pump(t, '/search', repo);
+        await t.enterText(find.byType(TextField), 'motorola');
+        await t.testTextInput.receiveAction(TextInputAction.search);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(t.getSize(find.byType(VideoThumb)).width, thumb);
+        expect(t.getSize(find.text(title)).width, greaterThanOrEqualTo(132));
+        final hint = find.text('Said in the video: “motorola”');
+        expect(
+          t.renderObject<RenderParagraph>(find.descendant(of: hint, matching: find.byType(RichText))).didExceedMaxLines,
+          isFalse,
+          reason: 'the whole match line fits',
+        );
+        expect(t.getTopLeft(hint).dx, width < 360 ? 16 + 18 : 16 + thumb + 12 + 18, reason: 'under the whole row on small phones');
+      });
+    }
+  });
+
   testWidgets('search: the hint matches Home; the Channels filter talks about channels; subtitle matches say so', (t) async {
     final repo = ScreensRepo()
       ..onSearch = (q, f, topic, cur) => f == SearchFilter.channels
@@ -258,6 +299,40 @@ void main() {
     expect(find.textContaining('WATCH '), findsOneWidget);
   });
 
+  testWidgets('notifications: an old upload is the channel\'s latest video, not a new post (QA round 5, iPhone L2)', (t) async {
+    final now = DateTime.now();
+    InboxItem item(String id, Duration age, {bool read = false}) {
+      final v = card('vid$id'.padRight(11, '0'), title: 'Video $id');
+      return InboxItem(
+        id: id,
+        kind: 'new_video',
+        createdAt: now.subtract(age),
+        read: read,
+        channel: v.channel,
+        video: VideoCard(
+          id: v.id,
+          title: v.title,
+          thumbnailUrl: '',
+          durationSec: 300,
+          publishedAt: now.subtract(age),
+          level: 5,
+          topicIds: const [1],
+          channel: v.channel,
+        ),
+      );
+    }
+
+    final repo = ScreensRepo()
+      ..inbox = [item('1', const Duration(hours: 2)), item('2', const Duration(days: 10), read: true), item('3', const Duration(days: 6 * 365), read: true)]
+      ..unread = 1;
+    await pump(t, '/notifications', repo);
+    String row(String title) => t.widgetList<RichText>(find.byType(RichText)).map((r) => r.text.toPlainText()).singleWhere((text) => text.contains('“$title”'));
+    expect(row('Video 1'), 'City Diaries posted a new video with EN + VI subtitles: “Video 1”');
+    expect(row('Video 2'), 'City Diaries posted: “Video 2”');
+    expect(row('Video 3'), 'City Diaries’s latest video: “Video 3”');
+    expect(find.text('6 years ago'), findsOneWidget);
+  });
+
   testWidgets('bell shows the unread badge', (t) async {
     final repo = ScreensRepo()..unread = 3;
     final c = ProviderContainer(overrides: [localStoreProvider.overrideWithValue(await memoryStore()), repositoryProvider.overrideWithValue(repo)]);
@@ -310,6 +385,27 @@ void main() {
     expect(push.settingsOpened, 1);
   });
 
+  testWidgets('quiet hours: the time pickers are 24-hour like the row, no AM/PM (QA round 5, iPad L3)', (t) async {
+    final (c, _) = await pump(t, '/tiles', ScreensRepo());
+    expect(find.text('Alerts only 8:00–22:00'), findsOneWidget);
+    await t.tap(find.text('Quiet hours'));
+    await t.pumpAndSettle();
+    expect(find.text('ALERTS FROM'), findsOneWidget);
+    expect(find.text('AM'), findsNothing);
+    expect(find.text('PM'), findsNothing);
+    expect(MediaQuery.of(t.element(find.text('ALERTS FROM'))).alwaysUse24HourFormat, isTrue);
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(find.text('ALERTS UNTIL'), findsOneWidget);
+    expect(find.text('PM'), findsNothing);
+    expect(find.text('22'), findsWidgets, reason: 'the hour shows as 22, not 10 PM');
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(c.read(notificationSettingsProvider).activeStartMin, 8 * 60);
+    expect(c.read(notificationSettingsProvider).activeEndMin, 22 * 60);
+    expect(find.text('Alerts only 8:00–22:00'), findsOneWidget);
+  });
+
   testWidgets('pre-permission: maybe later never prompts', (t) async {
     final push = FakePush();
     await pump(t, '/notifications/permission', ScreensRepo(), push: push);
@@ -351,7 +447,7 @@ void main() {
     final meta = find.textContaining('Business & Startup');
     final text = t.widget<Text>(meta);
     expect(text.overflow, TextOverflow.ellipsis);
-    expect(text.data, endsWith('years ago'));
+    expect(text.data, endsWith('latest video 7 years ago'), reason: 'an old upload is not "new" (QA round 5, iPhone L2)');
     final name = t.widget<Text>(find.textContaining('CNBC International'));
     expect((name.maxLines, name.overflow), (2, TextOverflow.ellipsis));
   });

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/entitlements.dart';
+import 'package:solo_tube/core/platform/browser_history.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/features/dictation/checker.dart';
 import 'package:solo_tube/features/dictation/dictation_audio.dart';
@@ -10,9 +11,13 @@ import 'package:solo_tube/features/dictation/dictation_controller.dart';
 import 'package:solo_tube/features/dictation/dictation_items.dart';
 import 'package:solo_tube/features/dictation/dictation_screen.dart';
 import 'package:solo_tube/models/models.dart';
+import 'package:solo_tube/theme/colors.dart';
 
 import '../support/dictation_fakes.dart';
+import '../platform/route_back_trap_test.dart' show FakeHistory;
 import '../support/harness.dart' show loadFonts;
+import '../support/small_targets.dart';
+import '../support/touch_area.dart';
 
 Cue cue(int i, double s, double e, String en, [String tr = '']) => Cue(index: i, start: s, end: e, en: en, tr: tr);
 
@@ -165,7 +170,7 @@ void main() {
     late FakeRepo repo;
     late FakeAudio audio;
 
-    Future<void> pumpScreen(WidgetTester tester, {int serverUsed = 0, String? videoId, List<Cue>? cues, bool routed = false}) async {
+    Future<void> pumpScreen(WidgetTester tester, {int serverUsed = 0, String? videoId, List<Cue>? cues, bool routed = false, BrowserHistory? history}) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -179,7 +184,7 @@ void main() {
           local: local,
           repo: repo,
           overrides: [segmentAudioFactoryProvider.overrideWithValue(() => audio), dictationClockProvider.overrideWithValue(() => DateTime(2026, 12, 18, 9))],
-          child: DictationScreen(videoId: videoId),
+          child: DictationScreen(videoId: videoId, history: history),
           routed: routed,
         ),
       );
@@ -195,7 +200,7 @@ void main() {
 
     String sentenceShown(WidgetTester tester) => tester.widget<Text>(find.textContaining('From “')).data!;
 
-    testWidgets('a spelling slip is not green like a miss; a key says which is which (QA round 4 #19)', (tester) async {
+    testWidgets('a spelling slip is not red like a miss; a key says which is which (QA round 4 #19)', (tester) async {
       await pumpScreen(tester, videoId: 'vid00000001', cues: [videoCues()[1]]);
       await answer(tester, 'trains here leeve on time to second');
       expect(find.textContaining('7 of 8 words right.'), findsOneWidget);
@@ -210,13 +215,18 @@ void main() {
 
       final slip = span('dictation-sentence', 'leave');
       expect(slip.style?.decorationStyle, TextDecorationStyle.wavy);
-      expect(slip.style?.color, isNull, reason: 'counted right: not green');
+      expect(slip.style?.color, isNull, reason: 'counted right: not red');
       expect(span('dictation-wrote', 'leeve').style?.decorationStyle, TextDecorationStyle.wavy);
       final missed = span('dictation-sentence', 'the');
       expect(missed.style?.fontWeight, FontWeight.w700);
       expect(missed.style?.decorationStyle, TextDecorationStyle.dotted);
+      // QA round 5: a miss is red, never green (green means right in the app).
+      final pal = tester.element(find.byKey(const ValueKey('dictation-sentence'))).pal;
+      expect(missed.style?.color, pal.danger);
+      expect(missed.style?.color, isNot(pal.accent));
+      expect(span('dictation-key', 'Red').style?.color, pal.danger);
       expect(find.textContaining('small spelling slip, counted right', findRichText: true), findsOneWidget);
-      expect(find.textContaining('missed or wrong', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Red: missed or wrong', findRichText: true), findsOneWidget);
     });
 
     testWidgets('listen, type, check, see the marks, save the missed word, next', (tester) async {
@@ -288,6 +298,23 @@ void main() {
       expect(audio.log.last, 'play');
     });
 
+    testWidgets('0.75x, Replay, Show hint and the counter have full-size touch targets (QA round 5)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpScreen(tester, serverUsed: 4, routed: true);
+      expect(find.text('1 free sentence left today'), findsOneWidget);
+      final chip = find.ancestor(of: find.text('Replay'), matching: find.byType(Material)).first;
+      expect(tester.getSize(chip).height, 34, reason: 'drawn as before');
+      expect(smallTargets(tester), isEmpty);
+      await tester.tap(find.text('Show hint'));
+      await tester.pumpAndSettle();
+      expect(smallTargets(tester), isEmpty);
+      // A touch just above the counter's text opens the limit sheet.
+      await tester.tapAt(tester.getRect(find.byKey(const ValueKey('dictation-counter'))).topCenter - const Offset(0, 8));
+      await tester.pumpAndSettle();
+      expect(find.text('Come back tomorrow'), findsOneWidget);
+      semantics.dispose();
+    }, variant: phones);
+
     testWidgets('Free: counter at 1 left, limit sheet after the 5th sentence', (tester) async {
       await pumpScreen(tester, serverUsed: 3, routed: true);
       expect(find.text('2 free sentences left today'), findsNothing);
@@ -353,6 +380,76 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('dictation-leave')));
       await tester.pumpAndSettle();
       expect(find.text('route:words'), findsOneWidget);
+    });
+
+    testWidgets('web: the browser\'s Back with a typed, unchecked answer asks first too (QA round 5 Android M4)', (tester) async {
+      final h = FakeHistory();
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true, history: h);
+      expect(h.index, 0, reason: 'nothing typed: Back leaves as usual');
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains here');
+      await tester.pump();
+      expect(h.index, 1, reason: 'a typed answer arms a Back trap');
+
+      // Back: the sheet asks instead of leaving; Cancel keeps the answer and the trap.
+      h.pressBack();
+      await tester.pumpAndSettle();
+      expect(h.routerSaw, isEmpty);
+      expect(find.text('Leave dictation?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('trains here'), findsOneWidget);
+      expect(h.index, 1, reason: 'armed again for the next Back');
+
+      // Checking the answer: nothing to lose, the extra entry goes.
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+      expect(h.index, 0);
+      expect(h.routerSaw, isEmpty, reason: 'its own Back is hidden from the router');
+      h.pressBack();
+      expect(h.routerSaw, isEmpty, reason: 'first entry: nothing behind');
+    });
+
+    testWidgets('web: Back, then Leave, leaves without an entry left behind', (tester) async {
+      final h = FakeHistory()
+        ..entries = 2
+        ..index = 1; // /words, /dictation
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true, history: h);
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains');
+      await tester.pump();
+      expect(h.index, 2);
+      h.pressBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dictation-leave')));
+      await tester.pumpAndSettle();
+      expect(find.text('route:words'), findsOneWidget);
+      expect(h.index, 1, reason: 'the trap\'s entry is used up; the page leaves through the router');
+      expect(h.listener, isNull);
+    });
+
+    testWidgets('web: the close button with the trap armed drops its entry before leaving', (tester) async {
+      final h = FakeHistory()
+        ..entries = 2
+        ..index = 1;
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true, history: h);
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains');
+      await tester.pump();
+      await tester.tap(find.byTooltip('End dictation'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('dictation-leave')));
+      await tester.pumpAndSettle();
+      expect(find.text('route:words'), findsOneWidget);
+      expect(h.index, 1);
+      expect(h.routerSaw, isEmpty);
+    });
+
+    testWidgets('web: clearing the answer disarms the trap', (tester) async {
+      final h = FakeHistory();
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true, history: h);
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains');
+      await tester.pump();
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), ' ');
+      await tester.pump();
+      expect(h.index, 0);
     });
 
     testWidgets('nothing typed, or already checked: leaves without asking', (tester) async {

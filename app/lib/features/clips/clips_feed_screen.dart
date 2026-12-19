@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/connectivity.dart';
 import '../../core/events.dart';
+import '../../core/platform/browser_bar.dart';
 import '../../core/providers.dart';
 import '../../models/clip.dart';
 import '../../models/models.dart';
@@ -106,7 +107,7 @@ class _ClipsFeedScreenState extends ConsumerState<ClipsFeedScreen> {
     return Theme(
       data: buildTheme(Brightness.dark),
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light,
+        value: withBrowserBar(SystemUiOverlayStyle.light, _clipsBg),
         child: Scaffold(
           backgroundColor: _clipsBg,
           body: SafeArea(
@@ -421,8 +422,26 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(saved ? 'Clip saved' : 'Removed from saved clips'), duration: const Duration(seconds: 2)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(saved ? 'Clip saved' : 'Removed from saved clips'),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          margin: _overVideo(clip),
+        ),
+      );
     if (saved) await showGuestPrompt(context, ref);
+  }
+
+  /// A message about the clip floats over the bottom of its video, not over the
+  /// "Watch full video" button at the bottom of the page (QA round 5 Android L8),
+  /// nor over the captions and controls in between.
+  EdgeInsets? _overVideo(Clip clip) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    // The snack bar floats up from the bottom of the page (the top of the tab bar).
+    final fromBottom = box.size.height - clipVideoHeight(context, BoxConstraints.tight(box.size), clip) + 12;
+    return EdgeInsets.fromLTRB(16, 0, 16, fromBottom.clamp(16, box.size.height).toDouble());
   }
 
   Future<void> _toggleFollow(Clip clip) async {
@@ -566,7 +585,10 @@ class _ClipsPagerState extends ConsumerState<ClipsPager> with WidgetsBindingObse
 }
 
 /// Over the bottom of the current clip's video ([ClipLayout] may shrink it).
-double _hintTop(BuildContext context, BoxConstraints box, Clip clip) {
+double _hintTop(BuildContext context, BoxConstraints box, Clip clip) => clipVideoHeight(context, box, clip) - _SwipeHint.height - 12;
+
+/// The height of [clip]'s video on a page of [box] ([ClipLayout] may shrink it).
+double clipVideoHeight(BuildContext context, BoxConstraints box, Clip clip) {
   final container = ProviderScope.containerOf(context);
   final prefs = container.read(playerPrefsProvider);
   final lang = container.read(profileProvider).nativeLang;
@@ -579,7 +601,7 @@ double _hintTop(BuildContext context, BoxConstraints box, Clip clip) {
     showEn: prefs.showEn,
     showTr: prefs.showNative,
   );
-  return ClipLayout.of(context, box.biggest, captions).videoHeight - _SwipeHint.height - 12;
+  return ClipLayout.of(context, box.biggest, captions).videoHeight;
 }
 
 /// "Swipe up for next", shown on the first visit until the learner swipes.

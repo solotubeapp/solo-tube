@@ -7,6 +7,7 @@ import '../support/harness.dart' show loadFonts;
 
 /// QA round 4 #8: on short phones the story ran under the buttons with no sign that
 /// it scrolls, and the demo word card's meaning ran off the card on iPhone SE.
+/// QA round 5, iPhone L6: at 320x568 the word card covered the demo subtitle.
 void main() {
   Future<void> pump(WidgetTester t, Size size) async {
     await t.runAsync(loadFonts);
@@ -25,6 +26,11 @@ void main() {
       expect(t.takeException(), isNull);
       final meaning = t.getRect(find.text('quãng đường đi làm hằng ngày'));
       expect(meaning.right, lessThanOrEqualTo(size.width - 24), reason: 'inside the demo player');
+      // QA round 5, iPhone L6: the popup hid most of the demo subtitle at 320x568.
+      final popup = t.getRect(find.byKey(const ValueKey('demo-word-popup')));
+      final subtitle = t.getRect(find.textContaining('costs more than my lunch'));
+      expect(popup.bottom, lessThanOrEqualTo(subtitle.top), reason: 'the word popup leaves the subtitle readable');
+      expect(popup.top, greaterThanOrEqualTo(t.getRect(find.text('B1 · Just right')).bottom), reason: 'and the level badge');
       final buttons = t.getRect(find.text('Get started')).top;
       final body = find.textContaining('Tap any word');
       final cut = t.getRect(body).bottom > buttons - 4;

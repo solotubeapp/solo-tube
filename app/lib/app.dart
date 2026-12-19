@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/appearance.dart';
 import 'core/orientation.dart';
 import 'core/onboarding_gate.dart';
+import 'core/platform/browser_bar.dart';
 import 'core/platform/route_back_trap.dart';
 import 'core/providers.dart';
 import 'features/auth/otp_screen.dart';
@@ -44,6 +45,7 @@ import 'features/streak/streak_screen.dart';
 import 'features/words/words_screen.dart';
 import 'theme/app_theme.dart';
 import 'theme/colors.dart';
+import 'widgets/snack_bars.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final onboarded = ValueNotifier<bool>(ref.read(profileProvider).onboarded);
@@ -51,7 +53,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(onboarded.dispose);
   final gate = ref.read(onboardingGateProvider);
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/home',
     // Web: Back closes an open sheet, dialog or overlay first (QA round 4 #3).
     observers: [PagelessRouteBackTrap()],
@@ -166,6 +168,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  // "Removed “x” · Undo" and "Saved for later · View" close on another page.
+  final snackBars = SnackBarsPerPage(changes: router.routerDelegate, path: () => router.routerDelegate.currentConfiguration.uri.path);
+  ref.onDispose(snackBars.dispose);
+  return router;
 });
 
 class SoloTubeApp extends ConsumerWidget {
@@ -190,15 +196,19 @@ class SoloTubeApp extends ConsumerWidget {
         // Status bar icons follow the theme; the player and Clips set their own (light).
         // Edge to edge (AppOrientation.lockPortrait): the navigation bar is transparent
         // too, and its buttons (3-button mode) follow the theme so they stay visible.
+        // Web: the browser's address bar takes the page colour (withBrowserBar).
         child = AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness: dark ? Brightness.light : Brightness.dark, // Android
-            statusBarBrightness: dark ? Brightness.dark : Brightness.light, // iOS
-            systemNavigationBarColor: Colors.transparent,
-            systemNavigationBarDividerColor: Colors.transparent,
-            systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-            systemNavigationBarContrastEnforced: false,
+          value: withBrowserBar(
+            SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: dark ? Brightness.light : Brightness.dark, // Android
+              statusBarBrightness: dark ? Brightness.dark : Brightness.light, // iOS
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+              systemNavigationBarContrastEnforced: false,
+            ),
+            dark ? StColors.bg : StColors.lBg,
           ),
           child: child!,
         );

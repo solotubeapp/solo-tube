@@ -122,14 +122,22 @@ Runner > Info > URL Types, and push needs the Push Notifications capability.
   (`storeFile` is absolute or relative to `android/`.) Enrol in Play App Signing when
   creating the app in Play Console; Play keeps the app signing key, you keep the upload key.
 - Build: `flutter build appbundle --release --dart-define=API_BASE=https://… <Firebase defines>`.
-  Without `key.properties` a release build is signed with the debug key and Gradle prints
-  a loud warning (fine for `flutter run --release` on your own phone; Play rejects it).
-  CI sets `RELEASE_STRICT=1`, which makes the release build fail instead.
+- Release preflight (`android/app/release_preflight.gradle.kts`): before compiling, a
+  release build checks the upload key (`key.properties`), the Firebase config
+  (`google-services.json`, or `FIREBASE_ANDROID_APP_ID`, `FIREBASE_API_KEY_ANDROID`,
+  `FIREBASE_MESSAGING_SENDER_ID`) and Google sign-in (`google-services.json`, or
+  `GOOGLE_SERVER_CLIENT_ID`); `DATA_SOURCE=static` needs no Firebase. An **app bundle**
+  fails when anything is missing (it only goes to Play); `RELEASE_STRICT=0` builds it
+  anyway for a local experiment. An **APK** (`flutter run --release` on your own phone)
+  only prints a loud warning and is signed with the debug key, unless `RELEASE_STRICT=1`
+  (CI), which makes it fail too.
 - Backups: Auto Backup and device transfer copy only the learner's preferences
-  (`FlutterSharedPreferences.xml`). The device id/key (`solotube_install.xml`), Firebase
-  Auth's session and FCM data stay on the old phone, so a restored install counts as a
-  new device and signs in again (`res/xml/data_extraction_rules.xml`,
-  `full_backup_content.xml`). Test: `adb shell bmgr backupnow com.solotube.solo_tube`,
+  (`FlutterSharedPreferences.xml`). The device id/key and the guest id of builds without
+  Firebase (`solotube_install.xml`), Firebase Auth's session and FCM data stay on the old
+  phone, so a restored install counts as a new device and signs in again
+  (`res/xml/data_extraction_rules.xml`, `full_backup_content.xml`). An update from a
+  build that kept them in the main preferences moves them over (the same phone:
+  `lastUpdateTime` after `firstInstallTime`, `LocalStore.open`). Test: `adb shell bmgr backupnow com.solotube.solo_tube`,
   reinstall, `adb shell bmgr restore com.solotube.solo_tube`.
 - Large screens: Android 16 ignores the portrait lock at 600 dp and wider; the app shows
   a centered 600 dp column there (`NativeWidthCap` in app.dart) and the players never

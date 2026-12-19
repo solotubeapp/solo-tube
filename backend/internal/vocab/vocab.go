@@ -7,8 +7,10 @@ import (
 	"bufio"
 	_ "embed"
 	"math"
+	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 //go:embed basic_en.txt
@@ -149,19 +151,42 @@ func plainWord(s string) bool {
 	return true
 }
 
-// ChipGloss is the meaning shown beside lemma on a chip: its [ShortGloss], or "" when
-// that only repeats the word (a loanword such as "chip" = "chip" says nothing).
+// ChipGlossMaxRunes is the longest meaning a chip shows, in characters.
+const ChipGlossMaxRunes = 28
+
+// ChipGloss is the meaning shown beside lemma on a chip: its first two senses when
+// they fit ("button" -> "cúc áo; nút bấm"), else the first. A chip showing only the
+// first sense taught the wrong one: "button -> cúc áo" (a shirt button) on a phone
+// channel (QA round 5 M4). A sense that only repeats the word (a loanword such as
+// "chip" = "Chip") says nothing and is left out; "" when no sense is left. Same
+// rules as the app's static preview (channel_vocab.dart chipGloss).
 func ChipGloss(lemma, meaning string) string {
-	g := ShortGloss(meaning)
-	if strings.EqualFold(g, lemma) {
+	var senses []string
+	for _, part := range strings.Split(meaning, ";") {
+		s := firstSense(part)
+		if s == "" || strings.EqualFold(s, lemma) || slices.Contains(senses, s) {
+			continue
+		}
+		senses = append(senses, s)
+	}
+	if len(senses) == 0 {
 		return ""
 	}
-	return g
+	if len(senses) > 1 {
+		if two := senses[0] + "; " + senses[1]; utf8.RuneCountInString(two) <= ChipGlossMaxRunes {
+			return two
+		}
+	}
+	return chipSized(senses[0])
 }
 
 // ShortGloss returns the first meaning of a dictionary gloss ("ngân sách; dự toán" ->
 // "ngân sách"), short enough for a chip.
-func ShortGloss(meaning string) string {
+func ShortGloss(meaning string) string { return chipSized(firstSense(meaning)) }
+
+// firstSense is the first sense of a gloss, without a note in brackets
+// ("tiền thuê (nhà)").
+func firstSense(meaning string) string {
 	m := strings.TrimSpace(meaning)
 	if i := strings.IndexAny(m, ";,/"); i > 0 {
 		m = strings.TrimSpace(m[:i])
@@ -169,8 +194,12 @@ func ShortGloss(meaning string) string {
 	if i := strings.Index(m, " ("); i > 0 {
 		m = strings.TrimSpace(m[:i])
 	}
-	if r := []rune(m); len(r) > 28 {
-		m = strings.TrimSpace(string(r[:27])) + "…"
+	return m
+}
+
+func chipSized(m string) string {
+	if r := []rune(m); len(r) > ChipGlossMaxRunes {
+		m = strings.TrimSpace(string(r[:ChipGlossMaxRunes-1])) + "…"
 	}
 	return m
 }

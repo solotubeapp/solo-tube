@@ -19,13 +19,25 @@ class LocalStore {
   final InstallSecrets _secrets;
 
   /// [secrets]: a store outside the main preferences (InstallSecrets.forThisDevice).
-  /// Copies of its keys in the main preferences came from a backup of another phone
-  /// (or a build before the move) and are dropped: this install gets its own.
-  static Future<LocalStore> open({InstallSecrets? secrets}) async {
+  /// Its keys found in the main preferences come from a build before the move on this
+  /// same phone (an update): they move over, so the phone stays the same device for
+  /// the server instead of a stale entry counting toward the 3-device limit (QA round 5
+  /// Android L7). On a fresh install they came with a backup of another phone and are
+  /// dropped: this install gets its own. [updatedInPlace] tells the two apart
+  /// ([InstallSecrets.updatedInPlace]).
+  static Future<LocalStore> open({InstallSecrets? secrets, Future<bool> Function()? updatedInPlace}) async {
     final p = await SharedPreferences.getInstance();
     if (secrets != null) {
-      for (final k in InstallSecrets.keys) {
-        if (p.containsKey(k)) await p.remove(k);
+      final found = [
+        for (final k in InstallSecrets.keys)
+          if (p.containsKey(k)) k,
+      ];
+      if (found.isNotEmpty) {
+        final keep = await (updatedInPlace ?? InstallSecrets.updatedInPlace)();
+        for (final k in found) {
+          if (keep && secrets.get(k) == null) await secrets.set(k, p.get(k).toString());
+          await p.remove(k);
+        }
       }
     }
     return LocalStore(p, secrets: secrets);
@@ -40,8 +52,10 @@ class LocalStore {
   Future<void> setLevel(double v) => _p.setDouble('level', v);
   List<int> get topics => [for (final s in _p.getStringList('topics') ?? const <String>[]) int.parse(s)];
   Future<void> setTopics(List<int> v) => _p.setStringList('topics', [for (final t in v) '$t']);
-  String? get guestId => _p.getString('guest_id');
-  Future<void> setGuestId(String v) => _p.setString('guest_id', v);
+
+  /// The guest of builds without Firebase: this install's (never in backups on Android).
+  String? get guestId => _secrets.get('guest_id');
+  Future<void> setGuestId(String v) => _secrets.set('guest_id', v);
 
   // Player settings ----------------------------------------------------------
   Map<String, Object?> get settings {
