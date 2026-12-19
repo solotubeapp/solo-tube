@@ -13,7 +13,7 @@
 // the real player (from a home IP).
 //
 // Usage: node desktop-frame.mjs <baseUrl> <shotsDir> <engine: firefox|webkit|chromium>
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, writeSync } from 'node:fs';
 import { catalogDurations, fakeApi } from './fake-youtube.mjs';
 
 const REAL = process.env.E2E_REAL_YOUTUBE === '1';
@@ -52,7 +52,9 @@ const PAGES = [
 ];
 const SETUP = `localStorage.setItem('flutter.onboarded','true');localStorage.setItem('flutter.native_lang','"vi"');localStorage.setItem('flutter.topics','["1","2","3"]');`;
 const failures = [];
-const report = (o) => console.log('DESKTOP_FRAME ' + JSON.stringify(o));
+// Synchronous writes: a job killed by its timeout still shows how far it got.
+const log = (line) => writeSync(1, line + '\n');
+const report = (o) => log('DESKTOP_FRAME ' + JSON.stringify(o));
 
 // Runs in our player page (about:srcdoc): the clip rectangle and YouTube's frame in it.
 const PLAYER_PAGE = `(() => {
@@ -113,7 +115,9 @@ function judge(o) {
 
 async function playwrightRun(kind) {
   const pw = await import('playwright');
+  log(`launching ${kind}`);
   const browser = await pw[kind].launch({ timeout: 60_000 });
+  log(`launched ${kind} ${browser.version()}`);
   try {
     for (const [w, h] of SIZES) {
       for (const [name, path] of PAGES) {
@@ -121,8 +125,10 @@ async function playwrightRun(kind) {
         await ctx.addInitScript(SETUP);
         if (!REAL) await installFake(ctx);
         const p = await ctx.newPage();
+        p.setDefaultTimeout(30_000);
         try {
-          await p.goto(base + path, { timeout: 60_000 });
+          log(`${kind} ${w}x${h} ${name}: open`);
+          await p.goto(base + path, { timeout: 60_000, waitUntil: 'domcontentloaded' });
           await p.waitForTimeout(12_000);
           let fe = await p.$('iframe');
           if (!fe) { report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'] }); failures.push(`${kind} ${w}x${h} ${name}: no player`); continue; }
