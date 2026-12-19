@@ -18,6 +18,11 @@ export interface PlayerOptions {
   hooks: SessionHooks;
 }
 
+/** The page has had a click, tap or key press (sticky user activation). */
+function hasUserActivation(): boolean {
+  return navigator.userActivation?.hasBeenActive ?? false;
+}
+
 const IDLE: PlayerSnapshot = new PlayerSession({
   videoId: '',
   cues: [],
@@ -41,15 +46,24 @@ export function usePlayer(o: PlayerOptions) {
   const [session, setSession] = useState<PlayerSession | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // When the player is made again for the same video (the layout swapped its element, e.g. a
+  // window resized past the phone width or an iPad turned), it carries on from the same moment,
+  // playing if it was.
+  const carry = useRef<{ videoId: string; t: number; playing: boolean } | null>(null);
 
   useEffect(() => {
     if (!box) return;
     const opts = latest.current;
+    const kept = carry.current?.videoId === opts.videoId ? carry.current : null;
+    carry.current = null;
+    // A new video plays by itself once the learner has used the page (Up next, autoplay, a
+    // click on a video), as on YouTube; browsers refuse sound before any interaction.
+    const autoplay = kept ? kept.playing : hasUserActivation();
     const s = new PlayerSession({
       videoId: opts.videoId,
       cues: opts.cues,
       duration: opts.duration,
-      startAt: opts.startAt,
+      startAt: kept ? kept.t : opts.startAt,
       rate: opts.rate,
       autoPause: opts.autoPause,
       clip: opts.clip,
@@ -87,6 +101,7 @@ export function usePlayer(o: PlayerOptions) {
               // not a Tab stop (it would take focus with no visible ring).
               box.querySelectorAll('iframe').forEach((f) => (f.tabIndex = -1));
               s.attach(e.target);
+              if (autoplay) s.play();
             },
             onStateChange: (e) => s.onState(e.data),
             onError: (e) => s.onError(e.data),
@@ -103,6 +118,8 @@ export function usePlayer(o: PlayerOptions) {
     );
     return () => {
       cancelled = true;
+      const last = s.get();
+      carry.current = { videoId: opts.videoId, t: last.position, playing: last.playing };
       window.removeEventListener('pagehide', s.saveNow);
       document.removeEventListener('visibilitychange', save);
       cleanupPlayer();

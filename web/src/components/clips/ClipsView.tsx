@@ -297,8 +297,15 @@ function ClipPane({
     if (!a || !session) return;
     const fn: Record<typeof a, () => void> = {
       play: () => session.togglePlay(),
-      prev: () => session.prev(),
-      next: () => session.next(),
+      // ← → change the sentence: an open word card closes first (its word is no longer on screen).
+      prev: () => {
+        word.close();
+        session.prev();
+      },
+      next: () => {
+        word.close();
+        session.next();
+      },
       loop: toggleLoop,
       autoPause: () => !noSubs && patchSettings({ autoPause: !settings.autoPause }),
       slower: () => setRate(stepSpeed(settings.rate, -1)),

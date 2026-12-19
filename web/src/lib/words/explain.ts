@@ -34,3 +34,21 @@ export function toExplains(raw: unknown): Map<number, Explain> {
   }
   return out;
 }
+
+/**
+ * AI explain covers the whole line, not one word: the points about the word the learner
+ * clicked come first and are marked, the rest keep their order.
+ */
+export function pointsFor(points: Explain['points'], word: string): (Explain['points'][number] & { hit: boolean })[] {
+  const w = word.toLowerCase();
+  const marked = points.map((p) => ({
+    ...p,
+    hit:
+      !!w &&
+      p.term
+        .toLowerCase()
+        .split(/[^a-z0-9'’-]+/)
+        .includes(w),
+  }));
+  return [...marked.filter((p) => p.hit), ...marked.filter((p) => !p.hit)];
+}

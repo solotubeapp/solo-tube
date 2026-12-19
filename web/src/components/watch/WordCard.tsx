@@ -10,8 +10,8 @@ import type { Cue } from '@/lib/catalog/types';
 import { stamp } from '@/lib/player/rules';
 import { landingPage } from '@/lib/public';
 import { FREE } from '@/lib/store/learner';
-import { formKind, type DictEntry } from '@/lib/words/dict';
-import type { Explain } from '@/lib/words/explain';
+import { formKind, headword, type DictEntry } from '@/lib/words/dict';
+import { pointsFor, type Explain } from '@/lib/words/explain';
 import { curly } from '@/lib/words/tokenize';
 import { untilMidnight } from './watch-logic';
 import w from './Watch.module.css';
@@ -92,7 +92,7 @@ export function WordCard(p: WordCardProps) {
             {kind !== 'same' && (
               <>
                 {' · '}
-                {t.word[kind]} <b lang="en">{e.lemma}</b>
+                {t.word[kind]} <b lang="en">{headword(e.lemma, e)}</b>
               </>
             )}
           </div>
@@ -148,7 +148,10 @@ export function WordCard(p: WordCardProps) {
           </div>
           {close}
         </div>
-        <div className="cap" style={{ marginTop: 8, fontSize: 13 }} lang="en">
+        <div className="over" style={{ marginTop: 8 }}>
+          {t.ai.wholeLine}
+        </div>
+        <div className="cap" style={{ marginTop: 2, fontSize: 13 }} lang="en">
           “{curly(p.cue.en)}”
         </div>
         {ai === 'spent' ? (
@@ -169,8 +172,8 @@ export function WordCard(p: WordCardProps) {
             <div style={{ marginTop: 4, lineHeight: '21px', fontSize: 14 }}>
               <Rich text={x.meaning} />
             </div>
-            {x.points.map((pt) => (
-              <div key={pt.term} className={w.aiPoint}>
+            {pointsFor(x.points, p.word).map((pt) => (
+              <div key={pt.term} className={`${w.aiPoint} ${pt.hit ? w.aiHit : ''}`}>
                 <div className={w.aiTerm} lang="en">
                   {pt.term}
                 </div>

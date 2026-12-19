@@ -58,9 +58,17 @@
   -webkit-touch-callout: none;
   touch-action: manipulation;
 }
+/* Short windows: the whole 16:9 player fits under the top bar (narrower, centred), as on YouTube. */
+@media (min-width: 700px) {
+  .player {
+    max-width: max(320px, calc((100dvh - 136px) * 16 / 9));
+    margin-inline: auto;
+  }
+}
 .player:fullscreen {
   border-radius: 0;
   aspect-ratio: auto;
+  max-width: none;
 }
 .theater .player {
   max-height: calc(100vh - 160px);
@@ -486,6 +494,32 @@
   color: var(--t2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  /* The counter gives way first when the row is tight (Clips' narrower column), never the buttons. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* With extra buttons (Clips: Save, Share) the row sizes itself by its own width, since
+   Clips' column is narrower than Watch's at the same window width. */
+.lctlX {
+  container-type: inline-size;
+}
+@container (max-width: 819px) {
+  .lctlX .lbl,
+  .lctlX .cnt {
+    display: none;
+  }
+  .lctlX .wide {
+    width: 40px;
+    padding: 0 !important;
+  }
+}
+/* Tighter still: the shortcuts button goes (the ? key still opens the list). */
+@container (max-width: 559px) {
+  .lctlX .kb,
+  .lctlX .lgap {
+    display: none;
+  }
 }
 @media (max-width: 1299px) {
   .lbl,
@@ -635,6 +669,11 @@
   line-height: 22px;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+.descLink {
+  color: var(--gt);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .descClamp {
   display: -webkit-box;
@@ -1096,6 +1135,9 @@
   padding: 12px;
   border-radius: 12px;
   background: var(--s3);
+}
+.aiHit {
+  box-shadow: inset 0 0 0 1px var(--gt);
 }
 .aiTerm {
   font-weight: 700;

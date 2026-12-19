@@ -27,7 +27,7 @@ import {
 } from '@/lib/search/search';
 import { FREE, isSaved, spendAiExplain, toggleIn, toggleWord } from '@/lib/store/learner';
 import { learnerStore, useLearner } from '@/lib/store/store';
-import { lookup, type Dict } from '@/lib/words/dict';
+import { headword, lookup, type Dict } from '@/lib/words/dict';
 import type { Explain } from '@/lib/words/explain';
 import { curly } from '@/lib/words/tokenize';
 import { Avatar } from '@/components/cards/Avatar';
@@ -133,7 +133,7 @@ function WordResult({ hit, line }: { hit: WordHit; line: VideoHit['line'] & { vi
       <div className="grow">
         <div className={`row ${s.wordHead}`}>
           <h2 className={s.wordName} lang="en">
-            {e?.lemma ?? hit.lemma}
+            {e ? headword(e.lemma, e) : hit.lemma}
           </h2>
           {e?.pos && <span className="cap">{posLabel(t.words.pos, e.pos)}</span>}
           {e?.audio.us && (

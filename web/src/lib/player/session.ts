@@ -1,5 +1,5 @@
 import type { Cue } from '@/lib/catalog/types';
-import { chromeMaskFor, cueIndexAt, SentenceRules, type ChromeMask, type YtState } from './rules';
+import { chromeMaskFor, cueIndexAt, END_SCREEN_S, SentenceRules, type ChromeMask, type YtState } from './rules';
 
 /** The part of the YouTube IFrame API player the session uses (YT.Player). */
 export interface YtPlayer {
@@ -152,6 +152,8 @@ export class PlayerSession {
       state: next.yt,
       started: next.started,
       ad: next.ad,
+      // Only for videos long enough to have an end screen (a short one would be all cover).
+      left: next.duration > 3 * END_SCREEN_S ? next.duration - next.position : Infinity,
     });
     const changed = (Object.keys(next) as (keyof PlayerSnapshot)[]).some((k) =>
       k === 'mask' ? JSON.stringify(next.mask) !== JSON.stringify(this.snap.mask) : next[k] !== this.snap[k],

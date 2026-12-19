@@ -9,7 +9,7 @@ import { useClock } from '@/lib/hooks/use-clock';
 import { clock } from '@/lib/player/rules';
 import { rateWord, type LearnerState, type SavedWord } from '@/lib/store/learner';
 import { learnerStore, noSubscribe, useLearner } from '@/lib/store/store';
-import type { Dict } from '@/lib/words/dict';
+import { headword, type Dict } from '@/lib/words/dict';
 import { AGAIN, GOOD } from '@/lib/words/fsrs';
 import { curly, normalizeWord, tokenize } from '@/lib/words/tokenize';
 import { AppShell } from '@/components/shell/AppShell';
@@ -143,7 +143,7 @@ function Session({ library, dict }: { library: Library; dict: Dict | null }) {
 
       <div className={`card ${r.card}`} aria-live="polite">
         <div className={r.word} lang="en">
-          {word.lemma}
+          {headword(word.lemma, entry)}
         </div>
         <div className="row" style={{ gap: 8, justifyContent: 'center' }}>
           {entry?.ipaUs && <span className="muted">{entry.ipaUs}</span>}

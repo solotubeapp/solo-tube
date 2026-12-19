@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { saveProgress, setSettings, toggleIn, toggleWord } from '@/lib/store/learner';
+import { rateWord, saveProgress, setSettings, toggleIn, toggleWord } from '@/lib/store/learner';
+import { GOOD } from '@/lib/words/fsrs';
 import { learnerStore, resetLearnerStoreForTests } from '@/lib/store/store';
 import { LIB, V1, V2, V3, V4, clip } from '@/test/fixtures';
 import { renderPage } from '@/test/render';
@@ -67,6 +68,19 @@ describe('Home', () => {
     expect(screen.getByText(/80% left/)).toBeInTheDocument();
     expect(screen.getByText('1 word to review')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Review now/ })).toHaveAttribute('href', '/words');
+  });
+
+  it('says the learner is caught up when saved words are not due yet', () => {
+    const now = Date.now();
+    for (const lemma of ['tiny', 'huge']) {
+      learnerStore().update((s) => toggleWord(s, { lemma, word: lemma, videoId: V1.id, t: 0, en: 'a', vi: 'b' }, now).state);
+      learnerStore().update((s) => rateWord(s, lemma, GOOD, now));
+    }
+    renderPage(<Home library={LIB} />);
+    expect(screen.getByText('All caught up')).toBeInTheDocument();
+    expect(screen.getByText('2 words saved')).toBeInTheDocument();
+    expect(screen.queryByText('No words saved yet')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Review now/ })).not.toBeInTheDocument();
   });
 
   it('calls the shelf Popular when no video suits the level', () => {

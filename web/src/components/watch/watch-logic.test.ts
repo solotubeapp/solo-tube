@@ -1,5 +1,18 @@
 import { CUES, DICT, LIB, V1, V2, V3, V4, video } from '@/test/fixtures';
-import { alsoAt, cuesWith, keyAction, levelBars, newWordsFor, nextVideo, placeWordCard, rankedVideos, shortGloss, untilMidnight, upNext } from './watch-logic';
+import {
+  linkParts,
+  alsoAt,
+  cuesWith,
+  keyAction,
+  levelBars,
+  newWordsFor,
+  nextVideo,
+  placeWordCard,
+  rankedVideos,
+  shortGloss,
+  untilMidnight,
+  upNext,
+} from './watch-logic';
 
 describe('Up next', () => {
   it('ranks other videos by fit, then shared topic, then catalog order', () => {
@@ -18,7 +31,9 @@ describe('Up next', () => {
 
   it('filters by level, channel and clips', () => {
     expect(upNext(LIB, V1, 'B2', 'level').map((x) => x.kind === 'video' && x.video.id)).toEqual([V2.id]);
-    expect(upNext(LIB, V1, 'B2', 'channel').map((x) => x.kind === 'video' && x.video.id)).toEqual([V3.id, V4.id]);
+    expect(upNext(LIB, V1, 'B2', 'channel').map((x) => (x.kind === 'clip' ? x.clip.id : x.video.id))).toEqual([V3.id, V4.id, 'k1', 'k2', 'k3']);
+    // A channel with only this video still lists its clips.
+    expect(upNext({ ...LIB, videos: [V1, V2] }, V1, 'B2', 'channel').map((x) => x.kind)).toEqual(['clip', 'clip', 'clip']);
     expect(upNext(LIB, V1, 'B2', 'clips').map((x) => x.kind === 'clip' && x.clip.id)).toEqual(['k1', 'k2', 'k3', 'k4']);
     const orphan = { ...LIB, clips: [...LIB.clips, { ...LIB.clips[0]!, id: 'gone', videoId: 'zzzzzzzzzzz' }] };
     expect(upNext(orphan, V1, 'B2', 'clips')).toHaveLength(4);
@@ -220,4 +235,18 @@ describe('word card placement', () => {
 it('counts the time to midnight', () => {
   expect(untilMidnight(new Date(2026, 11, 19, 18, 48, 0))).toEqual({ h: 5, m: 12 });
   expect(untilMidnight(new Date(2026, 11, 19, 23, 59, 59))).toEqual({ h: 0, m: 1 });
+});
+
+describe('linkParts', () => {
+  it('finds web links, leaving sentence punctuation out', () => {
+    expect(linkParts('Read https://example.com/a?b=1. And http://x.io)')).toEqual([
+      { text: 'Read ' },
+      { text: 'https://example.com/a?b=1', href: 'https://example.com/a?b=1' },
+      { text: '. And ' },
+      { text: 'http://x.io', href: 'http://x.io' },
+      { text: ')' },
+    ]);
+    expect(linkParts('no links')).toEqual([{ text: 'no links' }]);
+    expect(linkParts('https://a.b')).toEqual([{ text: 'https://a.b', href: 'https://a.b' }]);
+  });
 });

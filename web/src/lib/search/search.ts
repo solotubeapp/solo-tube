@@ -169,9 +169,9 @@ export function searchLibrary(lib: Library, index: SearchIndex, q: string, o: Se
     .filter((h) => keep(h.video, o))
     .sort((a, b) => (o.sort === 'newest' ? b.video.publishedAt.localeCompare(a.video.publishedAt) : 0));
 
-  // Channels: a title match, or the channel of a video whose title matches.
+  // Channels: a title match, or the channel of a listed video (it passed the filters) whose title matches.
   const channelTitle = (c: ChannelSummary) => new Set(wordsIn(c.title).map((w) => key(w.key)));
-  const fromTitles = new Set(byScore.filter((x) => x.titleHit).map((x) => x.hit.video.channel.id));
+  const fromTitles = new Set(byScore.filter((x) => x.titleHit && keep(x.hit.video, o)).map((x) => x.hit.video.channel.id));
   const channels = lib.channels
     .filter((c) => fromTitles.has(c.id) || keys.every((k) => channelTitle(c).has(k)))
     .sort((a, b) => order(byScore, a.id) - order(byScore, b.id))

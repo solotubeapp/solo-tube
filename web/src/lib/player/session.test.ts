@@ -89,6 +89,28 @@ describe('PlayerSession', () => {
     expect(seen).toHaveBeenCalled();
   });
 
+  it('covers the last 20 seconds of a long video, where YouTube shows its end-screen cards', () => {
+    const { s, yt } = make();
+    s.attach(yt);
+    s.onState(1);
+    yt.t = 79;
+    s.sample();
+    expect(s.get().mask.thumbnail).toBe(false);
+    yt.t = 80;
+    s.sample();
+    expect(s.get().mask.thumbnail).toBe(true);
+  });
+
+  it('never covers the end of a short video', () => {
+    const { s, yt } = make({ duration: 60 });
+    yt.d = 60;
+    s.attach(yt);
+    s.onState(1);
+    yt.t = 55;
+    s.sample();
+    expect(s.get().mask.thumbnail).toBe(false);
+  });
+
   it('handles events before the player is ready, and reads the clock while paused', () => {
     const { s, yt } = make();
     s.onState(1);

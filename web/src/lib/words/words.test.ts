@@ -1,5 +1,6 @@
-import { formKind, lemmaOf, lookup, toDict, toEntry } from './dict';
+import { formKind, headword, lemmaOf, lookup, toDict, toEntry } from './dict';
 import { curly, normalizeWord, tokenize } from './tokenize';
+import { pointsFor } from './explain';
 
 describe('tokenize', () => {
   it('splits on spaces and keeps offsets', () => {
@@ -78,5 +79,34 @@ describe('dictionary', () => {
     expect(formKind('biggest', e('big', 'adjective'))).toBe('superlative');
     expect(formKind('better', e('good', 'adverb'))).toBe('form');
     expect(formKind('worse', e('bad', 'adjective'))).toBe('form');
+  });
+});
+
+describe('pointsFor', () => {
+  const pts = [
+    { term: 'conference', explain: 'a' },
+    { term: 'in Singapore', explain: 'b' },
+    { term: 'meeting', explain: 'c' },
+  ];
+  it('puts the clicked word first and marks it', () => {
+    expect(pointsFor(pts, 'Singapore').map((p) => [p.term, p.hit])).toEqual([
+      ['in Singapore', true],
+      ['conference', false],
+      ['meeting', false],
+    ]);
+  });
+  it('keeps the order when no point is about the word, or there is no word', () => {
+    expect(pointsFor(pts, 'sing').map((p) => p.term)).toEqual(['conference', 'in Singapore', 'meeting']);
+    expect(pointsFor(pts, '').every((p) => !p.hit)).toBe(true);
+  });
+});
+
+describe('headword', () => {
+  it('writes initialisms the tip spells out in capitals', () => {
+    expect(headword('gdp', { tip: 'Đọc 3 chữ G-D-P, nhấn P.' })).toBe('GDP');
+    expect(headword('gdp', { tip: 'no spelling' })).toBe('gdp');
+    expect(headword('tiny', null)).toBe('tiny');
+    expect(headword('a', { tip: 'A' })).toBe('a');
+    expect(headword('AI', { tip: 'A-I' })).toBe('AI');
   });
 });

@@ -91,6 +91,8 @@ export const vi: Messages = {
     levelHint: '“Vừa sức bạn” = bạn biết từ 90% số từ trở lên',
     wordsDue: (n) => `${n} từ cần ôn`,
     wordsNone: 'Chưa lưu từ nào',
+    wordsDone: 'Đã ôn xong hôm nay',
+    wordsSaved: (n) => `Đã lưu ${n} từ`,
     wordsMinutes: (min) => `Khoảng ${min} phút`,
     wordsHint: 'Bấm vào từ trong phụ đề để lưu',
     review: 'Ôn ngay',
@@ -614,6 +616,7 @@ export const vi: Messages = {
   },
   ai: {
     title: 'AI giải thích',
+    wholeLine: 'Giải thích cả câu',
     meaning: 'Ý nghĩa',
     points: 'Từ và ngữ pháp',
     example: 'Ví dụ',

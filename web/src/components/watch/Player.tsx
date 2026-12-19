@@ -167,6 +167,12 @@ export function fullscreenOk(): boolean {
   return !!(d.fullscreenEnabled || d.webkitFullscreenEnabled);
 }
 
+/** The browser may refuse full screen (no user gesture, a policy): nothing to do then. */
+const quietly = (p: Promise<void> | undefined) => void p?.catch(() => {});
+
+/** How long the 1 px nudge of the YouTube frame lasts. */
+const NUDGE_MS = 100;
+
 export function toggleFullscreen(el: HTMLElement) {
   const d = document as Document & {
     webkitFullscreenElement?: Element;
@@ -174,9 +180,9 @@ export function toggleFullscreen(el: HTMLElement) {
   };
   const e = el as HTMLElement & { webkitRequestFullscreen?: () => void };
   if (d.fullscreenElement || d.webkitFullscreenElement) {
-    if (d.exitFullscreen) void d.exitFullscreen();
+    if (d.exitFullscreen) quietly(d.exitFullscreen());
     else d.webkitExitFullscreen?.();
-  } else if (e.requestFullscreen) void e.requestFullscreen();
+  } else if (e.requestFullscreen) quietly(e.requestFullscreen());
   else e.webkitRequestFullscreen?.();
 }
 
@@ -333,6 +339,21 @@ export function Player({
     };
   }, [box]);
 
+  // YouTube does not always lay its picture out again when the frame grows (a full screen
+  // switch, a resize while the video loads): the picture then sits too low. A 1 px nudge
+  // a moment after every size change sends it one more resize, and it re-centres.
+  const [nudge, setNudge] = useState(0);
+  useEffect(() => {
+    if (size.w === 0) return;
+    const timers = [400, 1200].map((ms) =>
+      setTimeout(() => {
+        setNudge(1);
+        timers.push(setTimeout(() => setNudge(0), NUDGE_MS));
+      }, ms),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [size.w, size.h, snap.ad, snap.started]);
+
   const sleepLater = () => {
     if (idleTimer.current) clearTimeout(idleTimer.current);
     idleTimer.current = setTimeout(() => setActive(false), IDLE_MS);
@@ -351,7 +372,8 @@ export function Player({
 
   const idle = snap.playing && !active && !lookupOpen;
   // Until the box is measured the iframe fills it (no crop yet, nothing playing yet either).
-  const frame = size.w > 0 ? cropFrame(size.w, size.h, snap.ad) : null;
+  const crop = size.w > 0 ? cropFrame(size.w, size.h, snap.ad) : null;
+  const frame = crop && { ...crop, height: crop.height + nudge };
   const index = visibleCue(cues, snap, hit?.cue ?? null);
   const cue = cues[index];
   const current = cues[snap.index];

@@ -112,6 +112,7 @@ function SearchBox({ initial, autoFocus, onDone }: { initial: string; autoFocus?
   return (
     <form role="search" className={s.sbox} onSubmit={submit}>
       <input
+        className="noring"
         type="search"
         name="q"
         value={q}

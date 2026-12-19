@@ -13,7 +13,7 @@ export const video = (id: string, o: Partial<VideoDetail> = {}): VideoDetail => 
   cefr: 'B2',
   topicIds: [1],
   channel: { id: 'ch1', title: 'Channel One', thumbnailUrl: '' },
-  description: 'A description.',
+  description: 'A description. More at https://example.com/more',
   ...o,
 });
 

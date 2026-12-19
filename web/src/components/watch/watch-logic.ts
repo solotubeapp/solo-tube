@@ -42,7 +42,11 @@ export function upNext(lib: Library, current: VideoCard, level: Level, filter: U
     case 'level':
       return videos.filter((x) => fitOf(x.video.cefr, level) === 'fit' || fitOf(x.video.cefr, level) === 'stretch');
     case 'channel':
-      return videos.filter((x) => x.video.channel.id === current.channel.id);
+      // A channel with one video in the catalog still has its clips to offer.
+      return [
+        ...videos.filter((x) => x.video.channel.id === current.channel.id),
+        ...lib.clips.filter((c) => byId.get(c.videoId)?.channel.id === current.channel.id).map(clipItem),
+      ];
     case 'clips':
       return [...here, ...lib.clips.filter((c) => c.videoId !== current.id && byId.has(c.videoId))].map(clipItem);
   }
@@ -223,4 +227,19 @@ export function untilMidnight(now: Date): { h: number; m: number } {
   next.setHours(24, 0, 0, 0);
   const min = Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 60_000));
   return { h: Math.floor(min / 60), m: min % 60 };
+}
+
+/** The description split into text and web links (http/https only), for clickable links. */
+export function linkParts(text: string): { text: string; href?: string }[] {
+  const out: { text: string; href?: string }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/g)) {
+    // Trailing punctuation ends the sentence, not the link.
+    const url = m[0].replace(/[.,;:!?)\]']+$/, '');
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ text: url, href: url });
+    last = m.index + url.length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
 }

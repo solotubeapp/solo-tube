@@ -57,6 +57,7 @@ function LearnBar({ onPickLevel }: { onPickLevel: () => void }) {
   const min = minutesToday(s, now);
   const days = streak(s, now);
   const due = dueCount(s, now);
+  const saved = s.words.length;
   return (
     <div className={h.learnbar}>
       <GoalRing minutes={min} goal={FREE.dailyGoalMin} />
@@ -88,8 +89,8 @@ function LearnBar({ onPickLevel }: { onPickLevel: () => void }) {
       </button>
       <span className="grow" />
       <div className={`${h.kpi} ${h.lbHideM}`} style={{ textAlign: 'right' }}>
-        <div className={h.n}>{due > 0 ? t.home.wordsDue(due) : t.home.wordsNone}</div>
-        <div className={h.l}>{due > 0 ? t.home.wordsMinutes(Math.max(1, Math.round(due / 3))) : t.home.wordsHint}</div>
+        <div className={h.n}>{due > 0 ? t.home.wordsDue(due) : saved > 0 ? t.home.wordsDone : t.home.wordsNone}</div>
+        <div className={h.l}>{due > 0 ? t.home.wordsMinutes(Math.max(1, Math.round(due / 3))) : saved > 0 ? t.home.wordsSaved(saved) : t.home.wordsHint}</div>
       </div>
       {due > 0 && (
         <Link href={href('/words')} className="btn primary">

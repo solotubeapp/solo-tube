@@ -91,6 +91,8 @@ export const en = {
     levelHint: '“At your level” = you know 90%+ of the words',
     wordsDue: (n: number) => (n === 1 ? '1 word to review' : `${n} words to review`),
     wordsNone: 'No words saved yet',
+    wordsDone: 'All caught up',
+    wordsSaved: (n: number) => (n === 1 ? '1 word saved' : `${n} words saved`),
     wordsMinutes: (min: number) => `About ${min} min`,
     wordsHint: 'Click a word in the captions to save it',
     review: 'Review now',
@@ -615,6 +617,7 @@ export const en = {
   },
   ai: {
     title: 'AI explain',
+    wholeLine: 'Explains the whole line',
     meaning: 'What it means',
     points: 'Words and grammar',
     example: 'Example',

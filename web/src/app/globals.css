@@ -6,6 +6,10 @@
 @import '@solotube/ui/base.css' layer(base);
 
 @layer base {
+  /* An input inside a rounded field: the field draws the ring (:focus-within), not the input. */
+  .noring:focus-visible {
+    outline: none !important;
+  }
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;

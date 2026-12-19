@@ -77,7 +77,9 @@ export class SentenceRules {
  * What the player draws over the YouTube iframe. YouTube's own UI at the top and bottom
  * edges never shows because the iframe is taller than the box and cropped (cropFrame), so
  * no part of the video itself is ever covered:
- * - before the first play and at the end: the thumbnail covers the whole box;
+ * - before the first play, in the last END_SCREEN_S seconds and at the end: the thumbnail
+ *   covers the whole box (YouTube draws its end-screen cards, links to other videos and the
+ *   channel, inside the picture there; the sound and our captions go on);
  * - while paused: a dimmed frame under our own play button;
  * - otherwise, and during an ad: nothing.
  */
@@ -90,9 +92,12 @@ export type YtState = 'unstarted' | 'ended' | 'playing' | 'paused' | 'buffering'
 
 const mask = (m: Partial<ChromeMask>): ChromeMask => ({ thumbnail: false, dim: false, ...m });
 
-export function chromeMaskFor(o: { state: YtState; started: boolean; ad?: boolean }): ChromeMask {
+/** YouTube shows end-screen cards in at most the last 20 s of a video. */
+export const END_SCREEN_S = 20;
+
+export function chromeMaskFor(o: { state: YtState; started: boolean; ad?: boolean; left?: number }): ChromeMask {
   if (o.ad) return mask({});
-  if (!o.started || o.state === 'ended') return mask({ thumbnail: true });
+  if (!o.started || o.state === 'ended' || (o.left ?? Infinity) <= END_SCREEN_S) return mask({ thumbnail: true });
   return mask({ dim: o.state === 'paused' });
 }
 

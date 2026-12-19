@@ -14,6 +14,9 @@ import w from './Watch.module.css';
  * clicking a word looks it up. "Follow along" keeps the current line in view; scrolling
  * by hand pauses that until "Jump to current".
  */
+/** Keys that scroll the list itself (when it, not a line, has focus). */
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 export function Transcript({
   cues,
   index,
@@ -58,6 +61,7 @@ export function Transcript({
   const [focusI, setFocusI] = useState<number | null>(null);
   const tabbable = focusI ?? index;
   const onListKey = (e: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(e.key) && e.target === e.currentTarget) setAway(true);
     const at = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
     if (!at || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     e.preventDefault();
@@ -66,13 +70,11 @@ export function Transcript({
     setFocusI(n);
     list.current!.querySelector<HTMLElement>(`[data-i="${n}"] button`)!.focus();
   };
-  const auto = useRef(0);
 
   useEffect(() => {
     if (!followAlong || away || index < 0) return;
     // Every cue has a line, and the index is always one of them.
     const el = list.current!.querySelector<HTMLElement>(`[data-i="${index}"]`)!;
-    auto.current = Date.now();
     if (phone) {
       // The page scrolls on phones (the player is sticky): keep the line below the player.
       const playerBottom = document.querySelector('[data-state]')!.getBoundingClientRect().bottom;
@@ -86,11 +88,6 @@ export function Transcript({
       });
     }
   }, [index, followAlong, away, phone]);
-
-  const onScroll = () => {
-    // Our own smooth scrolls fire scroll events too; only a scroll by hand pauses following.
-    if (Date.now() - auto.current > 800) setAway(true);
-  };
 
   return (
     <div className={w.tr}>
@@ -122,7 +119,9 @@ export function Transcript({
       <div
         ref={list}
         className={w.trList}
-        onScroll={phone ? undefined : onScroll}
+        // Only what a person does stops following (the wheel, a swipe, the scrollbar, scroll keys),
+        // never scroll events: our own smooth scrolls and line height changes fire those too.
+        onPointerDown={(e) => e.target === e.currentTarget && setAway(true)}
         onWheel={() => setAway(true)}
         onTouchMove={() => setAway(true)}
         onKeyDown={onListKey}

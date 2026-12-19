@@ -19,6 +19,7 @@ const EXPLAIN = {
       answer: {
         meaning: 'Nghĩa của câu.',
         points: [
+          { term: 'drive far', explain: 'lái xa' },
           { term: 'so tiny', explain: 'rất nhỏ', example: { en: 'So tiny!', tr: 'Nhỏ quá!' } },
           { term: '', explain: 'x' },
         ],
@@ -97,6 +98,7 @@ describe('Watch page (desktop)', () => {
   it('plays the video with captions over it and the learning controls', async () => {
     const { container } = await mount();
     expect(screen.getByRole('heading', { level: 1, name: V1.title })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'https://example.com/more' })).toHaveAttribute('target', '_blank');
     expect(yt().vars).toMatchObject({ controls: 0, playsinline: 1 });
     expect(yt().vars).not.toHaveProperty('start');
     // Spinner until YouTube is ready, then the big Play button.
@@ -184,6 +186,11 @@ describe('Watch page (desktop)', () => {
     expect(card).toHaveTextContent('Nghĩa của câu.');
     expect(card).toHaveTextContent('So tiny!');
     expect(card).toHaveTextContent('Mẹo câu.');
+    expect(card).toHaveTextContent('Explains the whole line');
+    expect(within(card).getByText('so tiny').parentElement).toHaveClass('aiHit');
+    // The point about the clicked word comes first.
+    expect(within(card).getByText('drive far').parentElement).not.toHaveClass('aiHit');
+    expect([...card.querySelectorAll('.aiPoint')].map((el) => el.firstChild!.textContent)).toEqual(['so tiny', 'drive far']);
     expect(card).toHaveTextContent(`${FREE.aiExplains - 1} of ${FREE.aiExplains} AI explain tries left · one-time, not daily`);
     fireEvent.click(within(card).getByRole('button', { name: 'Back to the word' }));
     // "Also at" plays the other sentence.
@@ -373,9 +380,16 @@ describe('Watch page (desktop)', () => {
     // Scrolling by hand stops following until "Jump to current".
     fireEvent.wheel(list);
     fireEvent.click(screen.getByRole('button', { name: /Jump to current/ }));
+    // Scroll events alone (our own smooth scrolls, lines growing) never stop following.
     await tick(1000);
     fireEvent.scroll(list);
-    expect(screen.getByRole('button', { name: /Jump to current/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Jump to current/ })).not.toBeInTheDocument();
+    // A press on a line is not a scroll; on the scrollbar (the list itself) it is.
+    fireEvent.pointerDown(list.querySelector('.tline')!);
+    expect(screen.queryByRole('button', { name: /Jump to current/ })).not.toBeInTheDocument();
+    fireEvent.pointerDown(list);
+    fireEvent.click(screen.getByRole('button', { name: /Jump to current/ }));
+    fireEvent.keyDown(list, { key: 'PageDown' });
     fireEvent.click(screen.getByRole('button', { name: /Jump to current/ }));
     fireEvent.touchMove(list);
     fireEvent.click(screen.getByRole('switch', { name: 'Follow along' }));
@@ -551,6 +565,11 @@ describe('Watch page (phone and tablet)', () => {
     const { container } = await mount();
     const yt = container.querySelector<HTMLElement>('.player .yt')!;
     expect(yt.style).toMatchObject({ left: '0px', top: '-113px', width: '800px', height: '676px' });
+    // A moment later, a 1 px nudge makes YouTube lay its picture out again.
+    await tick(400);
+    expect(yt.style.height).toBe('677px');
+    await tick(100);
+    expect(yt.style.height).toBe('676px');
     rect.mockRestore();
   });
 
@@ -565,7 +584,28 @@ describe('Watch page (phone and tablet)', () => {
     expect(container.querySelector('.player iframe')).not.toBeNull();
     await startPlaying();
     expect(container.querySelector('.player')).toHaveAttribute('data-state', 'playing');
+    // Swapped back while playing at 42 s: the new player starts there and plays on.
+    yt().t = 42;
+    await tick(200);
+    act(() => m.change(() => false));
+    await flush();
+    expect(yt().vars.start).toBe(42);
+    act(() => yt().ready());
+    expect(yt().calls).toContain('play');
+    // Paused: the next one stays paused at the same moment.
+    act(() => yt().emit(2));
+    act(() => m.change((q) => q.includes('(max-width: 699px)')));
+    await flush();
+    act(() => yt().ready());
+    expect(yt().calls).not.toContain('play');
     m.restore();
+  });
+
+  it('plays a new video by itself once the page has been used, not on a first visit', async () => {
+    vi.stubGlobal('navigator', { ...navigator, userActivation: { hasBeenActive: true } });
+    await mount();
+    act(() => yt().ready());
+    expect(yt().calls).toContain('play');
   });
 
   it('uses tabs, a bottom-sheet word card and touch controls on phones', async () => {
@@ -775,8 +815,44 @@ describe('Watch page edge cases', () => {
     await press('f');
     expect(exit).toHaveBeenCalledTimes(3);
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+    // A refusal ("not granted") is swallowed, not an unhandled rejection.
+    req.mockImplementationOnce(() => Promise.reject(new TypeError('not granted')));
+    await press('f');
+    expect(req).toHaveBeenCalledTimes(2);
+    await act(async () => {});
     Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
     delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
+  });
+
+  it('shows the word card inside the full-screen player, and closes it on ← →', async () => {
+    const { container } = await mount();
+    await startPlaying();
+    const player = container.querySelector('.player')!;
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: player });
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')));
+    fireEvent.click(within(container.querySelector('.caps')!).getByText('tiny'));
+    const card = screen.getByRole('dialog', { name: 'Word: tiny' });
+    expect(player.contains(card)).toBe(true);
+    // ← → go to another sentence: the card closes first.
+    await press('ArrowRight', card);
+    expect(screen.queryByRole('dialog', { name: 'Word: tiny' })).not.toBeInTheDocument();
+    await press('ArrowLeft');
+    await tick(300);
+    // Safari's prefixed API, then leaving full screen: the card is back in the page.
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: undefined });
+    Object.defineProperty(document, 'webkitFullscreenElement', { configurable: true, value: player });
+    act(() => void document.dispatchEvent(new Event('webkitfullscreenchange')));
+    fireEvent.click(within(container.querySelector('.caps')!).getByText('tiny'));
+    expect(player.contains(screen.getByRole('dialog', { name: 'Word: tiny' }))).toBe(true);
+    await press('ArrowLeft', screen.getByRole('dialog', { name: 'Word: tiny' }));
+    expect(screen.queryByRole('dialog', { name: 'Word: tiny' })).not.toBeInTheDocument();
+    await press('ArrowRight');
+    await tick(300);
+    delete (document as { webkitFullscreenElement?: unknown }).webkitFullscreenElement;
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')));
+    fireEvent.click(within(container.querySelector('.caps')!).getByText('tiny'));
+    expect(player.contains(screen.getByRole('dialog', { name: 'Word: tiny' }))).toBe(false);
   });
 
   it('cannot go full screen where the browser does not allow it', async () => {

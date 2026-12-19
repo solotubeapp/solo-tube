@@ -77,6 +77,10 @@ describe('chromeMaskFor', () => {
     expect(chromeMaskFor(base)).toEqual({ thumbnail: false, dim: false });
     expect(chromeMaskFor({ ...base, state: 'buffering' })).toEqual({ thumbnail: false, dim: false });
     expect(chromeMaskFor({ ...base, state: 'paused' })).toEqual({ thumbnail: false, dim: true });
+    // YouTube's end-screen cards: covered in the last 20 s.
+    expect(chromeMaskFor({ ...base, left: 21 })).toEqual({ thumbnail: false, dim: false });
+    expect(chromeMaskFor({ ...base, left: 20 })).toEqual({ thumbnail: true, dim: false });
+    expect(chromeMaskFor({ ...base, left: 5, ad: true })).toEqual({ thumbnail: false, dim: false });
   });
 });
 

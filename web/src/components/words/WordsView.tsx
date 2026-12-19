@@ -11,7 +11,7 @@ import { useClock } from '@/lib/hooks/use-clock';
 import { TOUCH, useMedia } from '@/lib/hooks/use-media';
 import { FREE, removeWord, streak, toggleWord, type LearnerState, type SavedWord } from '@/lib/store/learner';
 import { learnerStore, useLearner } from '@/lib/store/store';
-import type { Dict, DictEntry } from '@/lib/words/dict';
+import { headword, type Dict, type DictEntry } from '@/lib/words/dict';
 import { memoryLevel } from '@/lib/words/fsrs';
 import { Thumb } from '@/components/cards/Cards';
 import { AppShell } from '@/components/shell/AppShell';
@@ -236,7 +236,7 @@ export function WordsView({ library }: { library: Library }) {
           <div className={x.c} style={{ transform: 'rotate(-6deg) translate(-8px,6px)', opacity: 0.5 }} />
           <div className={x.c} style={{ transform: 'rotate(3deg)', opacity: 0.75 }} />
           <div className={`${x.c} ${x.front}`}>
-            <div className={x.fw}>{preview!.lemma}</div>
+            <div className={x.fw}>{headword(preview!.lemma, d?.entries[preview!.lemma])}</div>
             <div className="cap">{d?.entries[preview!.lemma]?.ipaUs}</div>
             <div className={x.flipHint}>
               <Icon name="speaker" size={13} />
@@ -308,7 +308,14 @@ export function WordsView({ library }: { library: Library }) {
     <div className={x.toolbar}>
       <label className={x.search}>
         <Icon name="search" size={17} />
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.words.searchLabel} aria-label={t.words.searchLabel} />
+        <input
+          className="noring"
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t.words.searchLabel}
+          aria-label={t.words.searchLabel}
+        />
       </label>
       <div className={x.chips} role="group" aria-label={t.words.filterLabel}>
         {FILTERS.map((f) => (
@@ -358,7 +365,7 @@ export function WordsView({ library }: { library: Library }) {
               <td>
                 <div className="row" style={{ gap: 8 }}>
                   <span className={x.word} lang="en">
-                    {w.lemma}
+                    {headword(w.lemma, e)}
                   </span>
                   {tag(w)}
                 </div>
@@ -395,7 +402,7 @@ export function WordsView({ library }: { library: Library }) {
           <>
             <div className={x.mhead}>
               <span className={x.word} lang="en">
-                {w.lemma}
+                {headword(w.lemma, e)}
               </span>
               <span className="cap">{e?.ipaUs}</span>
               {tag(w)}
@@ -494,6 +501,7 @@ function AddWord({ dict, retry, onClose }: { dict: Dict | null | 'failed'; retry
       <label className={x.addField}>
         <Icon name="search" size={18} />
         <input
+          className="noring"
           ref={input}
           data-autofocus
           value={typed}
@@ -522,7 +530,7 @@ function AddWord({ dict, retry, onClose }: { dict: Dict | null | 'failed'; retry
             <div key={e.lemma} className={x.hit}>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div>
-                  <b lang="en">{e.lemma}</b> <span className="cap">{e.ipaUs}</span>
+                  <b lang="en">{headword(e.lemma, e)}</b> <span className="cap">{e.ipaUs}</span>
                 </div>
                 <div className="vi clamp1" lang="vi" style={{ fontSize: 14 }}>
                   {e.meaning}

@@ -19,6 +19,7 @@ import { useAudio } from '@/components/watch/WordCard';
 import { newWordsFor, shortGloss } from '@/components/watch/watch-logic';
 import { channelCefr, channelVideos, firstLine, mergeVocab, sortVideos, type ChannelSort, type ChannelWord } from './channel-logic';
 import c from './Channel.module.css';
+import { headword } from '@/lib/words/dict';
 
 type Tab = 'videos' | 'clips' | 'words' | 'about';
 const TABS: readonly Tab[] = ['videos', 'clips', 'words', 'about'];
@@ -150,7 +151,7 @@ export function ChannelView({ channel, library }: { channel: ChannelSummary; lib
       <div className={c.learnWords}>
         {unknown.map((w) => (
           <span key={w.lemma} className={c.wchip}>
-            <span lang="en">{w.lemma}</span>
+            <span lang="en">{headword(w.lemma, w.entry)}</span>
             <span className="vi" lang="vi">
               {shortGloss(w.entry.meaning)}
             </span>
@@ -244,7 +245,7 @@ export function ChannelView({ channel, library }: { channel: ChannelSummary; lib
                   )}
                   <div className="grow">
                     <div lang="en">
-                      <b>{w.lemma}</b> <span className="cap">{w.entry.ipaUs}</span>
+                      <b>{headword(w.lemma, w.entry)}</b> <span className="cap">{w.entry.ipaUs}</span>
                     </div>
                     <div className="vi" lang="vi" style={{ fontSize: 14 }}>
                       {w.entry.meaning}

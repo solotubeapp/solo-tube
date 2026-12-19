@@ -83,7 +83,7 @@ export function LearnControls({ s, on, extra }: { s: LearnState; on: LearnAction
   const subsOff = s.noSubs || s.off;
   const loopOff = s.clip ? s.off : subsOff;
   return (
-    <div className={w.lctl} role="toolbar" aria-label={t.watch.controls}>
+    <div className={`${w.lctl} ${extra ? w.lctlX : ''}`} role="toolbar" aria-label={t.watch.controls}>
       <Btn label={t.watch.prevLong} keys="←" className={w.wide} onClick={on.prev} disabled={s.off}>
         <Icon name="prev" size={15} />
         <span className={w.lbl}>{t.watch.prev}</span>

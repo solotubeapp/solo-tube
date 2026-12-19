@@ -93,6 +93,8 @@ describe('searchLibrary', () => {
     const r = searchLibrary(LIB, INDEX, 'productivity', O);
     expect(r.videos.map((h) => h.video.id)).toEqual([A.id]);
     expect(r.channels.map((c) => c.id)).toEqual(['ch1']);
+    // Its only matching video is filtered out by level: no channel card either.
+    expect(searchLibrary(LIB, INDEX, 'productivity', { ...O, levelFilter: 'easy' }).channels).toEqual([]);
     expect(searchLibrary(LIB, INDEX, 'cnbc', O).channels.map((c) => c.id)).toEqual(['ch2']);
     expect(searchLibrary(LIB, INDEX, 'tech', O).videos.map((h) => h.video.id)).toEqual([C.id]);
     expect(searchLibrary(LIB, INDEX, 'history', O).videos.map((h) => h.video.id)).toEqual([B.id]);

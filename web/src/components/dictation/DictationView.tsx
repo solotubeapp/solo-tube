@@ -22,6 +22,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useFullDict } from '@/components/words/WordsView';
 import { isGood, missedWord, savedMoments, shortMeaning, showCounter, sourcesFor, type ItemsState } from './dictation-logic';
 import d from './Dictation.module.css';
+import { headword } from '@/lib/words/dict';
 
 const onClient = () => true;
 const onServer = () => false;
@@ -374,7 +375,7 @@ function Session({ items }: { items: DictationItem[] }) {
               </span>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div>
-                  <b lang="en">{missed.entry.lemma}</b>
+                  <b lang="en">{headword(missed.entry.lemma, missed.entry)}</b>
                   {missed.entry.pos && <span className="cap"> {posLabel(t.words.pos, missed.entry.pos)}</span>}
                 </div>
                 <div className={`vi ${d.clamp}`} lang="vi">

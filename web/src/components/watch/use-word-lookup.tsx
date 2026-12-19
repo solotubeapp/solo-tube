@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '@/i18n';
 import type { Cue } from '@/lib/catalog/types';
 import { fetchJson } from '@/lib/data/client';
@@ -70,7 +71,7 @@ export function useWordLookup({
   dict,
   session,
   box,
-  phone,
+  phone: phoneLayout,
 }: {
   videoId: string;
   cues: readonly Cue[];
@@ -80,6 +81,9 @@ export function useWordLookup({
   phone: boolean;
 }): WordLookup {
   const t = useT();
+  // In full screen only the player shows: the card is drawn inside it, as a popover.
+  const full = useFullScreen(box);
+  const phone = phoneLayout && !full;
   const toast = useToast();
   const { explains, onExplain } = useExplains(videoId);
   const [look, setLook] = useState<Lookup | null>(null);
@@ -164,7 +168,7 @@ export function useWordLookup({
       const a = anchor.getBoundingClientRect();
       const caps = box.current!.querySelector(`.${w.caps}`)?.getBoundingClientRect();
       const c = card.current!;
-      setPush(cardUnderVideo(pl.width, document.documentElement.clientWidth) ? c.offsetHeight + 20 : 0);
+      setPush(!full && cardUnderVideo(pl.width, document.documentElement.clientWidth) ? c.offsetHeight + 20 : 0);
       setPlace(
         placeWordCard({
           player: { left: pl.left, top: pl.top, width: pl.width, height: pl.height },
@@ -172,21 +176,25 @@ export function useWordLookup({
           captionsTop: caps ? caps.top : pl.bottom - 76,
           viewport: document.documentElement.clientWidth,
           card: { width: c.offsetWidth, height: c.offsetHeight },
-          band: { top: headerBottom() + 8, bottom: window.innerHeight - 12 },
+          band: { top: (full ? 0 : headerBottom()) + 8, bottom: window.innerHeight - 12 },
         }),
       );
     };
     measure();
     // The captions slide up when the paused controls appear (0.2 s): measure again after.
     const again = setTimeout(measure, 260);
+    // The card grows when a tip or an AI explanation opens: place it again so it never covers the word.
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(card.current!);
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
     return () => {
       clearTimeout(again);
+      ro.disconnect();
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
-  }, [look, phone, explains, box]);
+  }, [look, phone, full, explains, box]);
 
   // Focus moves into the card when it opens (keyboard users), back to the word on close.
   useEffect(() => {
@@ -241,8 +249,33 @@ export function useWordLookup({
     onWord,
     close,
     save,
-    card: <CardHost phone={phone} place={place} sheetTop={sheetTop} cardRef={card} label={look ? t.word.card(look.word) : ''} props={props} />,
+    card: inside(
+      full ? box.current : null,
+      <CardHost phone={phone} place={place} sheetTop={sheetTop} cardRef={card} label={look ? t.word.card(look.word) : ''} props={props} />,
+    ),
   };
+}
+
+/** Draws `node` inside `el` (the full-screen player), or in place. */
+const inside = (el: HTMLElement | null, node: ReactNode) => (el ? createPortal(node, el) : node);
+
+/** True while `box` is the full-screen element (only it, and what it holds, shows then). */
+function useFullScreen(box: RefObject<HTMLElement | null>): boolean {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const d = document as Document & { webkitFullscreenElement?: Element | null };
+    const on = () => {
+      const el = d.fullscreenElement ?? d.webkitFullscreenElement;
+      setFull(!!el && el === box.current);
+    };
+    document.addEventListener('fullscreenchange', on);
+    document.addEventListener('webkitfullscreenchange', on);
+    return () => {
+      document.removeEventListener('fullscreenchange', on);
+      document.removeEventListener('webkitfullscreenchange', on);
+    };
+  }, [box]);
+  return full;
 }
 
 /** Where the word card is a bottom sheet: phones, and phones turned sideways (short touch screens). */

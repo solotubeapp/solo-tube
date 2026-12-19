@@ -64,6 +64,15 @@ export function toDict(raw: unknown, audioBase = ''): Dict {
 }
 
 /** The lemma a clicked word belongs to ("resources" -> "resource"), or null if unknown. */
+/**
+ * How a lemma is written: the dictionary keys initialisms in lower case ("gdp"); its tip
+ * spells them out ("G-D-P"), so show them in capitals.
+ */
+export function headword(lemma: string, e: Pick<DictEntry, 'tip'> | null | undefined): string {
+  const up = lemma.toUpperCase();
+  return e && lemma.length > 1 && lemma !== up && e.tip.includes(up.split('').join('-')) ? up : lemma;
+}
+
 export function lemmaOf(dict: Dict, word: string): string | null {
   const key = normalizeWord(word);
   if (!key) return null;

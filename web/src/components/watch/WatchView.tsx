@@ -14,7 +14,7 @@ import { fitOf } from '@/lib/level';
 import { SPEEDS, stepSpeed } from '@/lib/player/rules';
 import { addWatched, isFinished, saveProgress, setSettings, toggleIn, toggleWord, type LearnerState, type Settings } from '@/lib/store/learner';
 import { learnerStore, useLearner } from '@/lib/store/store';
-import { lemmaOf, toDict, type Dict } from '@/lib/words/dict';
+import { headword, lemmaOf, toDict, type Dict } from '@/lib/words/dict';
 import { tokenize } from '@/lib/words/tokenize';
 import { Avatar } from '@/components/cards/Avatar';
 import { CompactItem } from '@/components/cards/Cards';
@@ -26,7 +26,7 @@ import { fullscreenOk, Player, toggleFullscreen } from './Player';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { Transcript as TranscriptPanel } from './Transcript';
 import { usePlayer } from './use-player';
-import { keyAction, levelBars, newWordsFor, nextVideo, shortGloss, upNext, type UpNextFilter } from './watch-logic';
+import { keyAction, levelBars, linkParts, newWordsFor, nextVideo, shortGloss, upNext, type UpNextFilter } from './watch-logic';
 import { fetchJson } from '@/lib/data/client';
 import { SHEET_MEDIA, useWordLookup } from './use-word-lookup';
 import w from './Watch.module.css';
@@ -122,7 +122,7 @@ function VocabList({
           <div key={v.lemma} className={w.wordsRow} data-video={video.id} data-cue={first}>
             <div className="grow">
               <div style={{ fontWeight: 700 }} lang="en">
-                {v.lemma} <span className="cap">{e.ipaUs}</span>
+                {headword(v.lemma, e)} <span className="cap">{e.ipaUs}</span>
               </div>
               <div style={{ color: 'var(--gold)', fontSize: 14 }} lang="vi">
                 {e.meaning}
@@ -279,8 +279,15 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     if (!a || !session) return;
     const fn: Record<typeof a, () => void> = {
       play: () => session.togglePlay(),
-      prev: () => session.prev(),
-      next: () => session.next(),
+      // ← → change the sentence: an open word card closes first (its word is no longer on screen).
+      prev: () => {
+        word.close();
+        session.prev();
+      },
+      next: () => {
+        word.close();
+        session.next();
+      },
       loop: () => !noSubs && toggleLoop(),
       autoPause: () => !noSubs && patchSettings({ autoPause: !settings.autoPause }),
       slower: () => setRate(stepSpeed(settings.rate, -1)),
@@ -495,7 +502,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               {newWords.map((v) => (
                 <button key={v.lemma} type="button" className={w.wchip} onClick={() => saveVocab(v.lemma)} aria-label={`${t.word.save}: ${v.lemma}`}>
-                  <span lang="en">{v.lemma}</span>
+                  <span lang="en">{headword(v.lemma, dict!.entries[v.lemma])}</span>
                   <span className={w.gloss} lang="vi">
                     {shortGloss(dict!.entries[v.lemma]!.meaning)}
                   </span>
@@ -516,7 +523,17 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
       </div>
       {video.description && (
         <>
-          <div className={`${w.desc} ${descOpen ? '' : w.descClamp}`}>{video.description}</div>
+          <div className={`${w.desc} ${descOpen ? '' : w.descClamp}`}>
+            {linkParts(video.description).map((p, i) =>
+              p.href ? (
+                <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow ugc" className={w.descLink}>
+                  {p.text}
+                </a>
+              ) : (
+                p.text
+              ),
+            )}
+          </div>
           <button type="button" style={{ marginTop: 4, fontWeight: 600, height: 40 }} onClick={() => setDescOpen((x) => !x)} aria-expanded={descOpen}>
             {descOpen ? t.watch.showLess : t.watch.showMore}
           </button>

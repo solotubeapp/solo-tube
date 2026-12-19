@@ -153,6 +153,7 @@ function NotifyBox({ formId }: { formId: string }) {
           <Icon name="mail" size={18} />
           <span className="sr">{t.premium.emailLabel}</span>
           <input
+            className="noring"
             id={fieldId}
             type="email"
             inputMode="email"
