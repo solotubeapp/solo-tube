@@ -2,9 +2,12 @@ import { readFileSync } from 'node:fs';
 import { defineConfig, devices, type Project } from '@playwright/test';
 
 /**
- * The framing matrix of the web app (e2e/framing.spec.ts): every screen of
- * qa/devices.json. Desktop windows run in Chrome, Firefox and Safari (WebKit); phones and
- * tablets in their own engine (iPhone, iPad: WebKit; Pixel: Chrome).
+ * The screen matrix of the web app: every screen of qa/devices.json runs
+ * e2e/framing.spec.ts (video framing), e2e/audit.spec.ts (every page: layout, errors,
+ * accessibility, focus, tap targets) and e2e/behaviour.spec.ts (the watch page under
+ * resize, rotation, fullscreen, overlays, Back, autoplay). Desktop windows run in Chrome,
+ * Firefox and Safari (WebKit); phones and tablets in their own engine (iPhone, iPad:
+ * WebKit; Pixel and bare touch sizes: Chrome).
  *
  * E2E_BASE_URL tests a deployed site; without it the static export in out/ is served
  * (`npm run build` first). E2E_PROJECTS=a,b limits the run (names: <device>-<engine>).
@@ -28,6 +31,10 @@ const projects: Project[] = MATRIX.flatMap((d): Project[] => {
     const engine = p.defaultBrowserType === 'webkit' ? 'safari' : 'chrome';
     return [{ name: `${d.name}-${engine}`, use: { ...p }, metadata: { device: d.name, kind: d.kind } }];
   }
+  if (d.kind !== 'desktop') {
+    // A touch size no profile has (folded phone, iPad split view).
+    return [{ name: `${d.name}-chrome`, use: { ...devices['Pixel 7'], viewport: { width: d.width!, height: d.height! }, deviceScaleFactor: 2 }, metadata: { device: d.name, kind: d.kind } }];
+  }
   return ENGINES.map(([engine, p]) => ({
     name: `${d.name}-${engine}`,
     use: { ...p, viewport: { width: d.width!, height: d.height! }, deviceScaleFactor: 1 },
@@ -39,7 +46,7 @@ const projects: Project[] = MATRIX.flatMap((d): Project[] => {
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'framing.spec.ts',
+  testMatch: /(framing|audit|behaviour)\.spec\.ts/,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // No retries: the measure is exact, and a crop that shows one time in two is a bug.

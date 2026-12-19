@@ -3,9 +3,20 @@
 // It plays on a wall clock, reports the same states and calls the same events, so the
 // page's own player layer, captions, learning controls and word card can be tested.
 // window.__ytEndAt (seconds) makes the video end there; window.__ytCalls records calls;
-// window.__ytCard (HTML) is what the embed shows (the framing test card).
+// window.__ytCard (HTML) is what the embed shows (the framing test card);
+// window.__ytPlayers lists the players (state, id, time) for the tests.
+// Like the real player in Chrome and Safari, playVideo() does nothing until the page has
+// had a user gesture (autoplay policy), unless the player is muted: an "autoplay next
+// video" that only works without that rule is a bug (QA, Chrome on a Mac, 2026-12-19).
+// window.__ytAutoplayAllowed = true lifts the rule.
 (function () {
   var calls = (window.__ytCalls = []);
+  var players = (window.__ytPlayers = []);
+  function gestured() {
+    if (window.__ytAutoplayAllowed) return true;
+    var ua = navigator.userActivation;
+    return !ua || ua.hasBeenActive;
+  }
   function Player(el, opts) {
     var f = document.createElement('iframe');
     f.title = 'YouTube video player';
@@ -20,6 +31,8 @@
     this.rate = 1;
     this.state = -1;
     this.id = opts.videoId;
+    this.muted = false;
+    players.push(this);
     var self = this;
     setTimeout(function () {
       self.ev.onReady && self.ev.onReady({ target: self });
@@ -31,6 +44,10 @@
     this.ev.onStateChange && this.ev.onStateChange({ data: s });
   };
   Player.prototype.playVideo = function () {
+    if (!this.muted && !gestured()) {
+      calls.push('play-blocked');
+      return;
+    }
     calls.push('play');
     if (this.state === 1) return;
     var self = this;
@@ -79,9 +96,11 @@
   };
   Player.prototype.mute = function () {
     calls.push('mute');
+    this.muted = true;
   };
   Player.prototype.unMute = function () {
     calls.push('unmute');
+    this.muted = false;
   };
   // Dictation reuses one player for sentences of other videos.
   Player.prototype.cueVideoById = function (o) {
@@ -99,6 +118,7 @@
   Player.prototype.destroy = function () {
     clearInterval(this.timer);
     this.f.remove();
+    this.destroyed = true;
   };
   window.YT = { Player: Player };
   if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();

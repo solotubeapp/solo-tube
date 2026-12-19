@@ -81,6 +81,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 22}
       - run: node --test qa/*.test.mjs tools/ci/*.test.mjs
+      # Migration versions unique and in order; ones already on main never edited.
+      - name: Lint database migrations
+        run: |
+          base=""
+          if git fetch --quiet --depth=1 origin main 2>/dev/null; then base="--base FETCH_HEAD"; fi
+          node tools/ci/lint-migrations.mjs backend/migrations $base
+      # Subtitles and dictionary shipped to learners (web app + app web preview).
+      - name: Lint content data
+        run: node tools/ci/data-lint.mjs web/public/data deploy/web-preview/data
 
   backend:
     needs: changes
@@ -315,8 +324,8 @@ jobs:
         run: |
           case "$SUITE" in
             web-flows) cd web && npx playwright test ;;
-            web-framing-1) cd web && npx playwright test -c playwright.framing.config.ts --shard=1/2 ;;
-            web-framing-2) cd web && npx playwright test -c playwright.framing.config.ts --shard=2/2 ;;
+            web-framing-1) cd web && npx playwright test -c playwright.matrix.config.ts --shard=1/2 ;;
+            web-framing-2) cd web && npx playwright test -c playwright.matrix.config.ts --shard=2/2 ;;
             landing) cd landing && npx playwright test ;;
           esac
       - uses: actions/upload-artifact@v4

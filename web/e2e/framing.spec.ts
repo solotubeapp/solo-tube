@@ -4,7 +4,7 @@ import { PNG } from 'pngjs';
 import { CARD_HTML, analyzeFrame } from '../../qa/testcard.mjs';
 import { knownEntry, loadKnown } from '../../qa/known.mjs';
 
-// Framing matrix of the web app (playwright.framing.config.ts: every screen of
+// Framing matrix of the web app (playwright.matrix.config.ts: every screen of
 // qa/devices.json, desktop windows in Chrome, Firefox and Safari). The YouTube embed
 // shows the test card of qa/testcard.mjs: a 16:9 picture with a coloured stripe on each
 // edge. Each screenshot is measured: all four edges whole, 16:9, and no black bands

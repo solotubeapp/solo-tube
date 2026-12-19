@@ -23,11 +23,11 @@ test('a band entry covers only its sides and sizes', () => {
 test('the checked-in list is valid: known apps, devices and steps, with a reason', () => {
   const names = new Set(devices.devices.map((d) => d.name));
   for (const k of loadKnown()) {
-    assert.ok(['web', 'app-web'].includes(k.app), JSON.stringify(k));
+    assert.ok(['web', 'app-web', 'data'].includes(k.app), JSON.stringify(k));
     assert.ok(k.device === '*' || names.has(k.device), `unknown device ${k.device}`);
-    assert.ok(['watch', 'fullscreen', 'rotate'].includes(k.step), JSON.stringify(k));
+    assert.ok(['watch', 'fullscreen', 'rotate', 'layout', 'keyboard', 'axe-dark', 'axe-light', 'behaviour', 'data-lint'].includes(k.step), JSON.stringify(k));
     assert.ok(k.problem && k.why, JSON.stringify(k));
-    if (k.problem.includes('band')) assert.ok(k.sides && k.maxPx > 0, `band entries name sides and maxPx: ${JSON.stringify(k)}`);
+    if (k.problem.includes('black band')) assert.ok(k.sides && k.maxPx > 0, `band entries name sides and maxPx: ${JSON.stringify(k)}`);
   }
 });
 
