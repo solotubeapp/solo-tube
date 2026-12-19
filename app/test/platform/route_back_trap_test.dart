@@ -111,6 +111,30 @@ void main() {
     });
   });
 
+  group('a Back on a stale entry (QA round 6 Android N2)', () {
+    test('passThrough: the trap goes back once more and lets the router have it', () {
+      final h = FakeHistory()..index = 1; // a page under this one
+      late BackTrap trap;
+      trap = BackTrap(h)..arm(() => trap.passThrough());
+      expect(h.index, 2);
+      h.pressBack(); // lands on the stale entry
+      expect(h.backs, 1, reason: 'one more Back for the page underneath');
+      expect(h.index, 0);
+      expect(h.routerSaw, [0]);
+      expect(trap.armed, isFalse);
+      expect(h.listener, isNull, reason: 'the trap stopped listening');
+    });
+
+    test('without passThrough the Back is taken by the trap', () {
+      final h = FakeHistory();
+      final trap = BackTrap(h)..arm(() {});
+      h.pressBack();
+      expect(h.backs, 0);
+      expect(h.routerSaw, isEmpty);
+      trap.dispose();
+    });
+  });
+
   group('sheets and Back on the web', () {
     late FakeHistory h;
     late GoRouter router;
@@ -135,6 +159,14 @@ void main() {
                           children: [
                             const Text('the sheet'),
                             TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+                            // Closes the sheet and leaves the page at once (popOrGo).
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(c);
+                                h.back();
+                              },
+                              child: const Text('Leave'),
+                            ),
                             TextButton(
                               onPressed: () {
                                 Navigator.pop(c);
@@ -185,6 +217,16 @@ void main() {
       expect(find.text('the sheet'), findsNothing);
       expect(h.index, 0);
       expect(h.routerSaw, isEmpty);
+    });
+
+    testWidgets('closing the sheet and going back at once reaches the router (QA round 6 Android N2)', (tester) async {
+      h.index = 1; // a page under /home to go back to
+      await open(tester);
+      await tester.tap(find.text('Leave'));
+      await tester.pumpAndSettle();
+      expect(find.text('the sheet'), findsNothing);
+      expect(h.routerSaw, isNotEmpty, reason: 'the Back went through the sheet\'s stale entry to the router');
+      expect(h.listener, isNull, reason: 'no trap is left listening');
     });
 
     testWidgets('closing the sheet to go to another page keeps that navigation', (tester) async {

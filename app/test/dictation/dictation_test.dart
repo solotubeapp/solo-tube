@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/entitlements.dart';
 import 'package:solo_tube/core/platform/browser_history.dart';
+import 'package:solo_tube/core/platform/route_back_trap.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/features/dictation/checker.dart';
 import 'package:solo_tube/features/dictation/dictation_audio.dart';
@@ -179,6 +180,7 @@ void main() {
       bool routed = false,
       Size size = const Size(390, 844),
       BrowserHistory? history,
+      List<NavigatorObserver> observers = const [],
     }) async {
       tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
@@ -195,6 +197,7 @@ void main() {
           overrides: [segmentAudioFactoryProvider.overrideWithValue(() => audio), dictationClockProvider.overrideWithValue(() => DateTime(2026, 12, 18, 9))],
           child: DictationScreen(videoId: videoId, history: history),
           routed: routed,
+          observers: observers,
         ),
       );
       await tester.pumpAndSettle();
@@ -222,6 +225,44 @@ void main() {
     testWidgets('a phone uses its whole width', (tester) async {
       await pumpScreen(tester, videoId: 'vid00000001');
       expect(tester.getRect(find.widgetWithText(PrimaryButton, 'Check')).width, greaterThan(390 - 64));
+    });
+
+    group('a phone held sideways (QA round 6 Android N3)', () {
+      for (final size in const [Size(640, 360), Size(915, 412)]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}: card left, answer right; with the keyboard up the field is whole and in view', (tester) async {
+          await pumpScreen(tester, videoId: 'vid00000001', size: size);
+          final card = tester.getRect(find.byKey(const ValueKey('dictation-video')));
+          final field = tester.getRect(find.byKey(const ValueKey('dictation-input')));
+          expect(field.left, greaterThanOrEqualTo(card.right), reason: 'side by side');
+          expect(field.bottom, lessThanOrEqualTo(size.height), reason: 'the answer is in view on open');
+          final check = tester.getRect(find.widgetWithText(PrimaryButton, 'Check'));
+          expect(check.top, greaterThanOrEqualTo(field.bottom), reason: 'Check right under the answer');
+          expect(check.left, greaterThanOrEqualTo(card.right));
+
+          await tester.tap(find.byKey(const ValueKey('dictation-input')));
+          await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains here');
+          final keyboard = size.height * 0.55;
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard * 3);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          final typed = tester.getRect(find.byKey(const ValueKey('dictation-input')));
+          expect(typed.height, greaterThanOrEqualTo(60), reason: 'not a sliver');
+          expect(typed.bottom, lessThanOrEqualTo(size.height - keyboard + 0.5), reason: 'above the keyboard');
+          expect(typed.top, greaterThanOrEqualTo(0));
+          expect(find.text('trains here'), findsOneWidget);
+        });
+      }
+
+      testWidgets('turning the phone moves the card (and its hidden player), it is not built again', (tester) async {
+        await pumpScreen(tester, videoId: 'vid00000001');
+        final player = tester.element(find.byKey(const ValueKey('dictation-video')));
+        tester.view.physicalSize = const Size(844, 390) * 3;
+        await tester.pumpAndSettle();
+        expect(tester.element(find.byKey(const ValueKey('dictation-video'))), same(player));
+        tester.view.physicalSize = const Size(390, 844) * 3;
+        await tester.pumpAndSettle();
+        expect(tester.element(find.byKey(const ValueKey('dictation-video'))), same(player));
+      });
     });
 
     testWidgets('a spelling slip is not red like a miss; a key says which is which (QA round 4 #19)', (tester) async {
@@ -448,6 +489,25 @@ void main() {
       expect(find.text('route:words'), findsOneWidget);
       expect(h.index, 1, reason: 'the trap\'s entry is used up; the page leaves through the router');
       expect(h.listener, isNull);
+    });
+
+    testWidgets('web: Back, then Leave in the sheet the Back opened, really leaves (QA round 6 Android N2)', (tester) async {
+      final h = FakeHistory()
+        ..entries = 2
+        ..index = 1; // /words, /dictation
+      // The app's sheets add their own Back entry, as in the app.
+      await pumpScreen(tester, videoId: 'vid00000001', routed: true, history: h, observers: [PagelessRouteBackTrap(history: h)]);
+      await tester.enterText(find.byKey(const ValueKey('dictation-input')), 'trains');
+      await tester.pump();
+      expect(h.index, 2);
+      h.pressBack(); // uses up the dictation's trap; the sheet arms its own
+      await tester.pumpAndSettle();
+      expect(find.text('Leave dictation?'), findsOneWidget);
+      expect(h.index, 2, reason: 'the sheet\'s entry');
+      await tester.tap(find.byKey(const ValueKey('dictation-leave')));
+      await tester.pumpAndSettle();
+      expect(find.text('route:words'), findsOneWidget);
+      expect(h.listener, isNull, reason: 'no trap left to swallow a Back');
     });
 
     testWidgets('web: the close button with the trap armed drops its entry before leaving', (tester) async {

@@ -302,7 +302,27 @@ Widget harness({
   AuthService? auth,
   List<Override> overrides = const [],
   bool routed = false,
+  List<NavigatorObserver> observers = const [],
+  void Function(GoRouter router)? onRouter,
 }) {
+  final router = routed
+      ? GoRouter(
+          initialLocation: '/dictation',
+          observers: observers,
+          routes: [
+            GoRoute(path: '/dictation', builder: (_, _) => child),
+            GoRoute(
+              path: '/words',
+              builder: (_, _) => const Scaffold(body: Text('route:words')),
+            ),
+            GoRoute(
+              path: '/signin',
+              builder: (_, _) => const Scaffold(body: Text('route:signin')),
+            ),
+          ],
+        )
+      : null;
+  if (router != null) onRouter?.call(router);
   return ProviderScope(
     overrides: [
       localStoreProvider.overrideWithValue(local),
@@ -313,20 +333,7 @@ Widget harness({
     child: routed
         ? MaterialApp.router(
             theme: buildTheme(Brightness.dark),
-            routerConfig: GoRouter(
-              initialLocation: '/dictation',
-              routes: [
-                GoRoute(path: '/dictation', builder: (_, _) => child),
-                GoRoute(
-                  path: '/words',
-                  builder: (_, _) => const Scaffold(body: Text('route:words')),
-                ),
-                GoRoute(
-                  path: '/signin',
-                  builder: (_, _) => const Scaffold(body: Text('route:signin')),
-                ),
-              ],
-            ),
+            routerConfig: router!,
           )
         : MaterialApp(theme: buildTheme(Brightness.dark), home: child),
   );

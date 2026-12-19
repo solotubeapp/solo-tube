@@ -115,6 +115,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
+  final _cardKey = GlobalKey(debugLabel: 'dictation-card');
   int _index = 0;
   String? _preparedKey;
   DictationResult? _result;
@@ -165,7 +166,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
 
   void _close() {
     _backTrap.release(); // its extra entry goes first, then the page
-    popOrGo(context, '/words');
+    popOrGo(context, '/words', history: widget.history);
   }
 
   /// A typed answer that hasn't been checked yet would be lost by leaving.
@@ -411,6 +412,56 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     // A tablet: the exercise in the middle of the page, Check right under it (QA
     // round 5 iPad L2: pinned to the bottom it was 600 px away from the answer).
     final tablet = FrameInfo.of(context).tablet;
+    final size = MediaQuery.sizeOf(context);
+    // The card keeps its place in the tree's eyes when the layout changes (a
+    // rotation): the hidden player in it is moved, not loaded again.
+    final card = _AudioCard(key: _cardKey, audio: _audio, item: item, hint: _hint && r == null, onHint: () => setState(() => _hint = !_hint));
+    final intro = Text('Listen to the sentence and type what you hear.', style: TextStyle(fontSize: 15, height: 1.5, color: p.muted));
+    final answer = <Widget>[
+      Text(
+        'Your answer',
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2),
+      ),
+      const SizedBox(height: 8),
+      r == null ? _answerField(item, short: size.height < 480) : _ResultView(result: r),
+      if (r != null) ...[
+        const SizedBox(height: 16),
+        _Feedback(result: r, translation: item.tr, missed: _missed),
+        _MissedWordCard(missed: _missed, item: item),
+      ],
+    ];
+    final button = r == null
+        ? PrimaryButton(label: 'Check', height: 54, onPressed: _hasText ? () => _check(item) : null)
+        : PrimaryButton(label: 'Next sentence', height: 54, onPressed: () => _next(items));
+    if (!tablet && size.width > size.height) {
+      // A phone held sideways (QA round 6 Android N3): the sentence card on the left,
+      // the answer and its button on the right, the button right under the answer
+      // (not pinned under a keyboard that leaves ~160 px), so the field is in view
+      // when typing.
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [intro, const SizedBox(height: 12), card]),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              key: const ValueKey('dictation-answer-side'),
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(8, 12, 16, 16),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [...answer, const SizedBox(height: 12), button],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final column = Column(
       mainAxisSize: tablet ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -423,32 +474,11 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Listen to the sentence and type what you hear.', style: TextStyle(fontSize: 15, height: 1.5, color: p.muted)),
-                const SizedBox(height: 16),
-                _AudioCard(audio: _audio, item: item, hint: _hint && r == null, onHint: () => setState(() => _hint = !_hint)),
-                const SizedBox(height: 16),
-                Text(
-                  'Your answer',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2),
-                ),
-                const SizedBox(height: 8),
-                r == null ? _answerField(item) : _ResultView(result: r),
-                if (r != null) ...[
-                  const SizedBox(height: 16),
-                  _Feedback(result: r, translation: item.tr, missed: _missed),
-                  _MissedWordCard(missed: _missed, item: item),
-                ],
-              ],
+              children: [intro, const SizedBox(height: 16), card, const SizedBox(height: 16), ...answer],
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: r == null
-              ? PrimaryButton(label: 'Check', height: 54, onPressed: _hasText ? () => _check(item) : null)
-              : PrimaryButton(label: 'Next sentence', height: 54, onPressed: () => _next(items)),
-        ),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: button),
       ],
     );
     if (!tablet) return column;
@@ -460,10 +490,11 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
     );
   }
 
-  Widget _answerField(DictationItem item) {
+  /// [short]: a short window (a phone held sideways) gets a two-line field.
+  Widget _answerField(DictationItem item, {bool short = false}) {
     final p = context.pal;
     return Container(
-      constraints: const BoxConstraints(minHeight: 92),
+      constraints: BoxConstraints(minHeight: short ? 64 : 92),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
         color: p.surface,
@@ -474,7 +505,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
         key: const ValueKey('dictation-input'),
         controller: _input,
         focusNode: _focus,
-        minLines: 3,
+        minLines: short ? 2 : 3,
         maxLines: 6,
         autocorrect: false,
         enableSuggestions: false,
@@ -499,7 +530,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
 const dictationMaxWidth = 640.0;
 
 class _AudioCard extends StatelessWidget {
-  const _AudioCard({required this.audio, required this.item, required this.hint, required this.onHint});
+  const _AudioCard({super.key, required this.audio, required this.item, required this.hint, required this.onHint});
   final SegmentAudio audio;
   final DictationItem item;
   final bool hint;
