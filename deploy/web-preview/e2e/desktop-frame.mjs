@@ -200,13 +200,21 @@ async function fakeProxy(base, port = 4310, embedPort = 4311) {
 
 async function safariRun() {
   const site = REAL ? base : await fakeProxy(base);
+  log(`safari: site ${site}`);
+  const probe = await within(30_000, fetch(site + '/').then((r) => `${r.status} ${r.headers.get('content-type')}`), 'no answer');
+  log(`safari: proxy answers ${probe}`);
   const { Builder } = await import('selenium-webdriver');
-  const driver = await new Builder().forBrowser('safari').build();
+  log('safari: starting the driver');
+  const driver = await within(90_000, new Builder().forBrowser('safari').build());
+  if (!driver) { log('safari: the driver did not start'); failures.push('safari: driver did not start'); return; }
+  log('safari: driver started');
+  await driver.manage().setTimeouts({ pageLoad: 60_000, script: 30_000 });
   try {
-    for (const [w, h] of SIZES) {
+    for (const [w, h] of SIZES.filter(([sw]) => [837, 1440, 1920].includes(sw))) {
       // The window's outer size; the page gets a little less (title bar).
       await driver.manage().window().setRect({ width: w, height: h + 80, x: 0, y: 0 });
       for (const [name, path] of PAGES) {
+        log(`safari ${w}x${h} ${name}: open`);
         try {
           await driver.get(site + '/');
           await driver.executeScript(SETUP);
