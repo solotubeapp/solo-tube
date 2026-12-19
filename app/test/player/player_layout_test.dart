@@ -470,6 +470,18 @@ void main() {
       await closePlayer(t);
     });
 
+    testWidgets('a wide computer window (taller column than wide) still opens the panel, and a short one keeps the full width', (t) async {
+      final h = await pumpPlayer(t, view: const Size(1440, 900), screen: 900);
+      await t.pump();
+      await h.at(5);
+      await h.state(2);
+      await t.tapAt(_wordAt(t, _band, 'monumental'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('side-panel')), findsOneWidget, reason: 'the window is landscape even if the 840 px column is not');
+      expect(t.getRect(_band).right, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('side-panel'))).left));
+      await closePlayer(t);
+    });
+
     testWidgets('a word sheet follows a rotation: under the line upright, the side panel sideways (QA round 6 iPad M1, M2)', (t) async {
       final h = await pumpPlayer(t, view: const Size(820, 1180), screen: 820);
       await t.pump();
@@ -516,6 +528,7 @@ void main() {
     expect(videoHeightFor(837, 840, immersive: false), 837 * 9 / 16, reason: 'a laptop window: full width, no side bars (Quoc 2026-12-19)');
     expect(videoHeightFor(840, 600, immersive: false), 600 * maxVideoShare, reason: 'a short window keeps the floor share');
     expect(videoHeightFor(840, 700, immersive: false, below: belowVideoRoomBeside), 840 * 9 / 16, reason: 'word panel beside: full width');
+    expect(videoHeightFor(840, 600, immersive: false, below: belowVideoRoomBeside), 840 * 9 / 16, reason: 'a 1280x600 window: full width too');
     expect(videoHeightFor(1180, 820, immersive: false, share: transcriptVideoShare), 820 * transcriptVideoShare);
     expect(videoHeightFor(844, 390, immersive: true), 390);
     expect(videoHeightFor(390, 844, immersive: true), 390 * 9 / 16);

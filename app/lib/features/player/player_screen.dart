@@ -310,11 +310,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   bool _panelLayout(BuildContext c) {
-    final size = MediaQuery.sizeOf(c);
-    if (size.width <= size.height) return false;
     // A tablet held sideways or a computer: the panel, so the video keeps the full
     // width with no black bars beside it (Quoc 2026-12-19).
-    return wordPanelBeside(c) || AppOrientation.videoFullscreen.value || playerImmersive(c, s.pseudoFullscreen);
+    if (wordPanelBeside(c)) return true;
+    final size = MediaQuery.sizeOf(c);
+    if (size.width <= size.height) return false;
+    return AppOrientation.videoFullscreen.value || playerImmersive(c, s.pseudoFullscreen);
   }
 
   double? _roomBelowBand() {
@@ -775,15 +776,17 @@ const maxVideoShare = 0.45;
 const belowVideoRoom = 360.0;
 
 /// The room kept under the video when the word sheet opens beside it
-/// ([wordPanelBeside]): the subtitle band and the progress bar.
-const belowVideoRoomBeside = 150.0;
+/// ([wordPanelBeside]): the subtitle band (at least 100) and the progress bar.
+const belowVideoRoomBeside = 124.0;
 
 /// Whether the word sheet opens as a panel at the side instead of from the bottom:
 /// a tablet held sideways or a computer's landscape window, where a bottom sheet
 /// would need the video to shrink (black bars beside it) to leave it room.
 bool wordPanelBeside(BuildContext context) {
-  final size = MediaQuery.sizeOf(context);
-  return size.width > size.height && !FrameInfo.of(context).phone;
+  // The window, not the page: on a wide window the page is the 840 px column,
+  // which can be taller than wide (1440x900).
+  final frame = FrameInfo.of(context);
+  return frame.window.width > frame.window.height && !frame.phone;
 }
 
 /// The height of the video box for a page of [width] x [height]: 16:9 at the full
