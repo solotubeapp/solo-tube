@@ -13,8 +13,17 @@ const t = async (target, method, params = {}) => {
   catch (e) { log(`${target} ${method} ERR ${e.message.slice(0, 200)}`); return null; }
 };
 log(`targets ${JSON.stringify([...insp.targets].map(([id, v]) => [id, v.type]))}`);
-await t(page, 'Page.getResourceTree');
-for (let c = 1; c <= 12; c++) await t(page, 'Runtime.evaluate', { expression: 'location.href', contextId: c, returnByValue: true });
+const tree = await t(page, 'Page.getResourceTree');
+const fr = []; const walkF = (n) => { fr.push([n.frame.id, n.frame.url.slice(0, 80), n.frame.securityOrigin]); (n.childFrames || []).forEach(walkF); };
+if (tree) walkF(tree.frameTree);
+log(`frames ${JSON.stringify(fr)}`);
+log(`contexts ${JSON.stringify(insp.contextsOf(page))} all ${JSON.stringify([...insp.targets.get(page).contexts])}`);
+for (const c of [...insp.targets.get(page).contexts.keys()]) await t(page, 'Runtime.evaluate', { expression: 'location.href + " | ytp " + document.querySelectorAll("[class*=ytp-]").length', contextId: c, returnByValue: true });
+const el = await t(page, 'Runtime.evaluate', { expression: `(() => { for (const f of document.querySelectorAll('iframe')) { try { const i = f.contentDocument && f.contentDocument.querySelector('iframe'); if (i) return i; } catch (_) {} } return null; })()` });
+if (el && el.result && el.result.objectId) {
+  const n = await t(page, 'DOM.requestNode', { objectId: el.result.objectId });
+  if (n) { await t(page, 'DOM.requestChildNodes', { nodeId: n.nodeId, depth: 2 }); await sleep(1500); }
+}
 const doc = await t(page, 'DOM.getDocument', { depth: -1 });
 if (doc) {
   const frames = [];

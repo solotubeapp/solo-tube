@@ -173,8 +173,15 @@ export class Inspector {
     });
   }
   sendDirect(method, params) { const id = this.nextId++; this.socketData({ id, method, params }); return id; }
+  // WebKit reports a page's execution contexts (one per frame) only while the Page
+  // domain is enabled, so enable it first. Frame targets (site isolation) have no
+  // domains of their own yet on iOS 26, so only page targets are enabled.
   enableRuntime(targetId) {
-    this.call(targetId, 'Runtime.enable', {}, 15000).catch((e) => this.log(`inspector: Runtime.enable on ${targetId} failed: ${e.message}`));
+    const t = this.targets.get(targetId);
+    if (!t || t.type !== 'page') return;
+    this.call(targetId, 'Page.enable', {}, 15000).catch((e) => this.log(`inspector: Page.enable on ${targetId} failed: ${e.message}`))
+      .then(() => this.call(targetId, 'Runtime.enable', {}, 15000))
+      .catch((e) => this.log(`inspector: Runtime.enable on ${targetId} failed: ${e.message}`));
   }
 
   // One inspector protocol command on a target, with a time limit.
