@@ -20,7 +20,7 @@ type ExportVideo struct {
 
 // ExportReadyVideos lists every ready video for a static snapshot.
 func (s *Store) ExportReadyVideos(ctx context.Context) ([]ExportVideo, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT `+cardColumns+`, v.description, v.popularity,
 		       COALESCE((SELECT jsonb_object_agg(topic_id, weight) FROM video_topics WHERE video_id = v.id), '{}'),
 		       c.description, c.subscriber_count
@@ -44,12 +44,13 @@ func (s *Store) ExportReadyVideos(ctx context.Context) ([]ExportVideo, error) {
 
 // DictionaryDump returns every entry of a language and the form -> lemma map.
 func (s *Store) DictionaryDump(ctx context.Context, lang string) (map[string]DictEntry, map[string]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT lemma, lang, ipa_us, ipa_uk, pos, meaning, definition, tip, audio_us, audio_uk, source
 		FROM dictionary_entries WHERE lang = $1`, lang)
 	if err != nil {
 		return nil, nil, err
 	}
+	defer rows.Close() // a Scan error returns early: the connection must go back to the pool
 	entries := map[string]DictEntry{}
 	for rows.Next() {
 		var e DictEntry
@@ -62,10 +63,11 @@ func (s *Store) DictionaryDump(ctx context.Context, lang string) (map[string]Dic
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	frows, err := s.Pool.Query(ctx, `SELECT form, lemma FROM word_forms`)
+	frows, err := s.db.Query(ctx, `SELECT form, lemma FROM word_forms`)
 	if err != nil {
 		return nil, nil, err
 	}
+	defer frows.Close()
 	forms := map[string]string{}
 	for frows.Next() {
 		var f, l string

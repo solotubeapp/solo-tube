@@ -107,3 +107,23 @@ func TestURLs(t *testing.T) {
 		}
 	}
 }
+
+// A Slow clip stored under another name than the convention clients derive from the
+// normal clip's URL gives the lemma no audio at all.
+func TestAudioSlowNamingConvention(t *testing.T) {
+	m, err := ReadManifest(strings.NewReader(`{"entries": {"apple": {"files": {
+		"us": {"path": "v1/apple/us.mp3"}, "uk": {"path": "v1/apple/uk.mp3"},
+		"us-slow": {"path": "v1/apple/us_slow.mp3"}, "uk-slow": {"path": "v1/apple/uk-slow.mp3"}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if us, uk, ok := m.Audio("https://cdn/audio", "apple"); ok || us != "" || uk != "" {
+		t.Fatalf("misnamed slow clip accepted: %q %q", us, uk)
+	}
+}
+
+func TestReadManifestBadJSON(t *testing.T) {
+	if _, err := ReadManifest(strings.NewReader(`{"entries": [`)); err == nil {
+		t.Fatal("broken manifest accepted")
+	}
+}

@@ -120,3 +120,10 @@ func TestChipGloss(t *testing.T) {
 		}
 	}
 }
+
+func TestRankSkipsTooShortOrLong(t *testing.T) {
+	got := Rank([]Stat{{Lemma: "ox", Videos: 3, Hits: 9, DF: 2}, {Lemma: strings.Repeat("a", 41), Videos: 3, Hits: 9, DF: 2}}, 3, 10)
+	if len(got) != 0 {
+		t.Fatalf("kept %+v", got)
+	}
+}

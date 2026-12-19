@@ -16,6 +16,13 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/migrations"
 )
 
+// Seams for the tests: pgxpool.NewWithConfig fails only on a configuration Open and
+// Migrate never build (MaxConns < 1), and goose only on an unknown dialect.
+var (
+	newPool    = pgxpool.NewWithConfig
+	setDialect = goose.SetDialect
+)
+
 // Open creates a pgx pool with sane limits and registers the pgvector types.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
@@ -30,7 +37,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
 		return pgxvec.RegisterTypes(ctx, c)
 	}
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	pool, err := newPool(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open pool: %w", err)
 	}
@@ -52,7 +59,7 @@ func Migrate(ctx context.Context, url string) error {
 		return fmt.Errorf("parse database url: %w", err)
 	}
 	cfg.MaxConns = 2
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	pool, err := newPool(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("open migration pool: %w", err)
 	}
@@ -61,7 +68,7 @@ func Migrate(ctx context.Context, url string) error {
 	defer sqldb.Close()
 	goose.SetBaseFS(migrations.FS)
 	goose.SetLogger(goose.NopLogger())
-	if err := goose.SetDialect("postgres"); err != nil {
+	if err := setDialect("postgres"); err != nil {
 		return err
 	}
 	conn, err := sqldb.Conn(ctx)

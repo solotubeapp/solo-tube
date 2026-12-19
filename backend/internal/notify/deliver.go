@@ -224,10 +224,10 @@ func summaryPush(groups []channelGroup, lang string) Push {
 		all = append(all, g.items...)
 		names = append(names, g.title)
 	}
+	// A summary always covers at least two channels: PlanDelivery gives a channel its
+	// own push whenever it fits under the cap.
 	var who string
 	switch len(names) {
-	case 1:
-		who = names[0]
 	case 2:
 		who = names[0] + " and " + names[1]
 	default:

@@ -44,11 +44,16 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/youtube"
 )
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:])
-	stop()
-	os.Exit(code)
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
+func main() { exit(start(context.Background(), os.Args[1:])) }
+
+// start runs one command, cancelled on SIGINT/SIGTERM, and returns its exit code.
+func start(parent context.Context, args []string) int {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return run(ctx, args)
 }
 
 // Where commands write (tests capture them) and how they reach the database (tests
@@ -57,6 +62,7 @@ var (
 	stdout   io.Writer = os.Stdout
 	stderr   io.Writer = os.Stderr
 	openDeps           = app.Open
+	clock              = time.Now // "now" for date-dependent output
 )
 
 // errUsage makes run print the usage line and exit with status 2.
@@ -467,6 +473,15 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+// writeJSONIndent writes v as indented JSON with a final newline.
+func writeJSONIndent(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
 
 // importPronunciation loads the Claude-written pronunciation tips (and IPA corrections)

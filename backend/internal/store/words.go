@@ -123,7 +123,7 @@ func scanWord(row pgx.Row) (Word, error) {
 // WordsSince returns the user's words changed after rev (tombstones included), oldest
 // change first, at most limit rows. The last row's Rev is the next cursor.
 func (s *Store) WordsSince(ctx context.Context, userID uuid.UUID, since int64, limit int) ([]Word, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT `+wordCols+` FROM user_words
+	rows, err := s.db.Query(ctx, `SELECT `+wordCols+` FROM user_words
 		WHERE user_id = $1 AND rev > $2 ORDER BY rev LIMIT $3`, userID, since, limit)
 	if err != nil {
 		return nil, err
@@ -143,7 +143,7 @@ func (s *Store) WordsSince(ctx context.Context, userID uuid.UUID, since int64, l
 // CountWords counts the user's saved (not deleted) words.
 func (s *Store) CountWords(ctx context.Context, userID uuid.UUID) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM user_words WHERE user_id = $1 AND deleted_at IS NULL`, userID).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM user_words WHERE user_id = $1 AND deleted_at IS NULL`, userID).Scan(&n)
 	return n, err
 }
 
@@ -423,7 +423,7 @@ func (s *Store) RecordActivity(ctx context.Context, userID uuid.UUID, days []Act
 				dictation = GREATEST(activity_days.dictation, EXCLUDED.dictation),
 				updated_at = now()`, userID, d.Day, d.WatchSec, d.Reviews, d.Dictation)
 	}
-	return s.Pool.SendBatch(ctx, b).Close()
+	return s.db.SendBatch(ctx, b).Close()
 }
 
 // Streak summarises the learner's active days.
@@ -437,7 +437,7 @@ type Streak struct {
 
 // ActiveDays lists every day the user was active, ascending.
 func (s *Store) ActiveDays(ctx context.Context, userID uuid.UUID) ([]time.Time, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT day FROM activity_days
 		WHERE user_id = $1 AND (watch_sec >= $2 OR reviews >= $3 OR dictation >= $4)
 		ORDER BY day`, userID, ActiveWatchSec, ActiveReviews, ActiveDictation)

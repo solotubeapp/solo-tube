@@ -107,11 +107,9 @@ func (g *Groq) TranscribeFile(ctx context.Context, path string, prompt string) (
 	}
 	defer f.Close()
 	var body bytes.Buffer
+	// The multipart writer writes to memory: only reading the file can fail.
 	mw := multipart.NewWriter(&body)
-	fw, err := mw.CreateFormFile("file", filepath.Base(path))
-	if err != nil {
-		return Transcript{}, err
-	}
+	fw, _ := mw.CreateFormFile("file", filepath.Base(path))
 	if _, err := io.Copy(fw, f); err != nil {
 		return Transcript{}, err
 	}
@@ -129,9 +127,7 @@ func (g *Groq) TranscribeFile(ctx context.Context, path string, prompt string) (
 	}
 	_ = mw.WriteField("timestamp_granularities[]", "word")
 	_ = mw.WriteField("timestamp_granularities[]", "segment")
-	if err := mw.Close(); err != nil {
-		return Transcript{}, err
-	}
+	_ = mw.Close()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.BaseURL+"/audio/transcriptions", &body)
 	if err != nil {
 		return Transcript{}, err

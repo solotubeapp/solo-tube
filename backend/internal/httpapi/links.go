@@ -261,11 +261,7 @@ func (s *Server) postLink(w http.ResponseWriter, r *http.Request) {
 		bad("bad_kind", "unknown link kind")
 		return
 	}
-	target, err := json.Marshal(t)
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
+	target, _ := json.Marshal(t) // ints and strings: cannot fail
 	l, err := s.Store.CreateShortLink(ctx, c.ID, b.Kind, target, b.Kind+":"+string(target), p)
 	if err != nil {
 		s.internal(w, r, err)

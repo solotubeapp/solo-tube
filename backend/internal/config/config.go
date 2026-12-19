@@ -257,9 +257,6 @@ func Load() (Config, error) {
 	if c.PublicBaseURL != "" && c.WebSubSecret != "" && len(c.WebSubSecret) < 32 {
 		return c, fmt.Errorf("WEBSUB_SECRET must be at least 32 characters")
 	}
-	if c.DatabaseURL == "" || c.RedisURL == "" {
-		return c, fmt.Errorf("DATABASE_URL and REDIS_URL are required")
-	}
 	return c, nil
 }
 

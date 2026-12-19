@@ -70,18 +70,27 @@ var (
 
 // AppleRoots returns a pool with Apple Root CA - G3.
 func AppleRoots() *x509.CertPool {
-	block, _ := pem.Decode([]byte(appleRootG3PEM))
+	pool := x509.NewCertPool()
+	pool.AddCert(pinnedRoot(appleRootG3PEM, appleRootG3SHA256))
+	return pool
+}
+
+// pinnedRoot parses a PEM certificate whose DER must hash to pin (SHA-256, hex); it
+// panics otherwise: the embedded root is part of the binary.
+func pinnedRoot(pemText, pin string) *x509.Certificate {
+	block, _ := pem.Decode([]byte(pemText))
+	if block == nil {
+		panic("iap: embedded root certificate is not PEM")
+	}
 	sum := sha256.Sum256(block.Bytes)
-	if hex.EncodeToString(sum[:]) != appleRootG3SHA256 {
+	if hex.EncodeToString(sum[:]) != pin {
 		panic("iap: embedded Apple root certificate does not match its pinned fingerprint")
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
 		panic(err)
 	}
-	pool := x509.NewCertPool()
-	pool.AddCert(cert)
-	return pool
+	return cert
 }
 
 // AppleVerifier verifies App Store signed data (JWS with an x5c chain).

@@ -17,18 +17,42 @@ import (
 	"github.com/solotubeapp/solo-tube/backend/internal/pipeline"
 )
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err := run(ctx)
-	stop()
-	if err != nil {
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
+func main() { exit(start(context.Background())) }
+
+// start runs until SIGINT/SIGTERM (or parent ends) and returns the exit code.
+func start(parent context.Context) int {
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
 		app.NewLogger("worker").Error("worker stopped", "err", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // openDeps opens the shared dependencies (a variable so tests can wrap it).
 var openDeps = app.Open
+
+// taskServer and scheduler are the parts of asynq.Server and asynq.Scheduler the worker
+// uses, so tests can make them fail.
+type taskServer interface {
+	Run(asynq.Handler) error
+	Shutdown()
+}
+
+type scheduler interface {
+	Register(cronspec string, task *asynq.Task, opts ...asynq.Option) (string, error)
+	Run() error
+	Shutdown()
+}
+
+var (
+	newServer    = func(r asynq.RedisConnOpt, c asynq.Config) taskServer { return asynq.NewServer(r, c) }
+	newScheduler = func(r asynq.RedisConnOpt, o *asynq.SchedulerOpts) scheduler { return asynq.NewScheduler(r, o) }
+)
 
 // run processes tasks and schedules the periodic jobs until ctx is cancelled (nil) or
 // the worker or scheduler fails (the error).
@@ -40,7 +64,7 @@ func run(ctx context.Context) error {
 	defer d.Close()
 	log := d.Log
 
-	srv := asynq.NewServer(d.RedisOpt, asynq.Config{
+	srv := newServer(d.RedisOpt, asynq.Config{
 		Concurrency:     4,
 		Queues:          map[string]int{pipeline.QueueCritical: 6, pipeline.QueueDefault: 3, pipeline.QueueLow: 1},
 		RetryDelayFunc:  retryDelay,
@@ -53,7 +77,7 @@ func run(ctx context.Context) error {
 	}
 
 	// Periodic jobs. Unique() keeps several worker replicas from scheduling the same run twice.
-	sched := asynq.NewScheduler(d.RedisOpt, &asynq.SchedulerOpts{Location: time.UTC})
+	sched := newScheduler(d.RedisOpt, &asynq.SchedulerOpts{Location: time.UTC})
 	for _, p := range periodicJobs() {
 		if _, err := sched.Register(p.spec, asynq.NewTask(p.task, nil), p.opts...); err != nil {
 			return fmt.Errorf("register periodic task %s: %w", p.task, err)
@@ -164,4 +188,4 @@ func (l asynqLogger) Debug(args ...any) { l.log.Debug("asynq", "msg", args) }
 func (l asynqLogger) Info(args ...any)  { l.log.Info("asynq", "msg", args) }
 func (l asynqLogger) Warn(args ...any)  { l.log.Warn("asynq", "msg", args) }
 func (l asynqLogger) Error(args ...any) { l.log.Error("asynq", "msg", args) }
-func (l asynqLogger) Fatal(args ...any) { l.log.Error("asynq fatal", "msg", args); os.Exit(1) }
+func (l asynqLogger) Fatal(args ...any) { l.log.Error("asynq fatal", "msg", args); exit(1) }

@@ -1,6 +1,11 @@
 package config
 
-import "testing"
+import (
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestShareConfig(t *testing.T) {
 	t.Setenv("APP_ENV", "prod")
@@ -83,5 +88,52 @@ func TestRetentionAndAbuseDefaults(t *testing.T) {
 	t.Setenv("APPLE_TEAM_ID", "TEAM")
 	if c, err = Load(); err != nil || c.EventsRetentionDays != 0 || len(c.AppleSignInClientIDs) != 1 || c.AppleSignInClientIDs[0] != "com.solotube.soloTube" {
 		t.Fatalf("custom: %v %+v", err, c.AppleSignInClientIDs)
+	}
+}
+
+func TestValidation(t *testing.T) {
+	t.Setenv("APP_ENV", "prod")
+	t.Setenv("DATABASE_URL", "") // empty means the default, never a missing value
+	cases := []struct{ k, v, want string }{
+		{"APPLE_APP_ID", "com.solotube", "APPLE_APP_ID"},
+		{"GOOGLE_RTDN_TOKEN", "short", "GOOGLE_RTDN_TOKEN"},
+		{"TRUSTED_PROXY_CIDRS", "10.0.0.0/8, nonsense", "TRUSTED_PROXY_CIDRS"},
+		{"AUTH_DEV_BYPASS", "true", "AUTH_DEV_BYPASS"},
+	}
+	for _, c := range cases {
+		t.Run(c.k, func(t *testing.T) {
+			t.Setenv(c.k, c.v)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("%s=%q: %v", c.k, c.v, err)
+			}
+		})
+	}
+	t.Run("websub secret", func(t *testing.T) {
+		t.Setenv("PUBLIC_BASE_URL", "https://api.example/")
+		t.Setenv("WEBSUB_SECRET", "short")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "WEBSUB_SECRET") {
+			t.Fatal(err)
+		}
+		t.Setenv("WEBSUB_SECRET", strings.Repeat("s", 32))
+		if c, err := Load(); err != nil || c.PublicBaseURL != "https://api.example" {
+			t.Fatal(c.PublicBaseURL, err)
+		}
+	})
+	t.Setenv("APPLE_APP_ID", "1234567890")
+	t.Setenv("GOOGLE_RTDN_TOKEN", strings.Repeat("t", 32))
+	t.Setenv("TRUSTED_PROXY_CIDRS", "10.0.0.0/8,192.168.1.0/24")
+	t.Setenv("FEED_CACHE_TTL", "90s")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AppleAppID != 1234567890 || len(c.TrustedProxies) != 2 || !c.TrustedProxies[1].Contains(net.ParseIP("192.168.1.7")) ||
+		c.FeedCacheTTL != 90*time.Second || c.DatabaseURL == "" || c.RedisURL == "" {
+		t.Fatalf("%+v", c)
+	}
+	t.Setenv("APP_ENV", "dev")
+	t.Setenv("AUTH_DEV_BYPASS", "true")
+	if c, err := Load(); err != nil || !c.AuthDevBypass {
+		t.Fatal(c.AuthDevBypass, err)
 	}
 }

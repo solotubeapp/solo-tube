@@ -80,7 +80,7 @@ func (s *Store) DeviceAccess(ctx context.Context, user uuid.UUID, deviceID strin
 		reason    *string
 		slots     *int
 	)
-	err := s.Pool.QueryRow(ctx, `
+	err := s.db.QueryRow(ctx, `
 		SELECT u.premium_until, d.premium_at, d.premium_removed_reason,
 		       CASE WHEN d.premium_at IS NULL AND u.premium_until > $3 THEN
 		            (SELECT count(*)::int FROM user_devices s WHERE s.user_id = u.id AND s.premium_at IS NOT NULL) END
@@ -189,7 +189,7 @@ type Device struct {
 
 // PremiumDevices lists the devices holding a Premium slot, most recently used first.
 func (s *Store) PremiumDevices(ctx context.Context, user uuid.UUID) ([]Device, error) {
-	rows, err := s.Pool.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		SELECT device_id, platform, device_name, app_version, last_seen_at, premium_at
 		FROM user_devices WHERE user_id = $1 AND premium_at IS NOT NULL
 		ORDER BY last_seen_at DESC, device_id`, user)
@@ -208,7 +208,7 @@ func (s *Store) PremiumDevices(ctx context.Context, user uuid.UUID) ([]Device, e
 // DeviceRemovalsLeft is how many devices the account may still remove in the window.
 func (s *Store) DeviceRemovalsLeft(ctx context.Context, user uuid.UUID, now time.Time) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM device_removals WHERE user_id = $1 AND removed_at > $2`,
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM device_removals WHERE user_id = $1 AND removed_at > $2`,
 		user, now.Add(-DeviceRemovalWindow)).Scan(&n)
 	return max(0, MaxDeviceRemovals-n), err
 }
@@ -271,7 +271,7 @@ func (s *Store) RemoveDevice(ctx context.Context, user uuid.UUID, handle, claimF
 // per call (the hourly maintenance runs it until done). Such a device takes a slot
 // again by itself when it comes back and one is free.
 func (s *Store) ExpireInactiveDevices(ctx context.Context, before time.Time, limit int) (int64, error) {
-	tag, err := s.Pool.Exec(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		UPDATE user_devices SET premium_at = NULL, premium_removed_at = now(), premium_removed_reason = $3
 		WHERE (user_id, device_id) IN (
 			SELECT user_id, device_id FROM user_devices
@@ -282,21 +282,21 @@ func (s *Store) ExpireInactiveDevices(ctx context.Context, before time.Time, lim
 
 // PruneDeviceRemovals deletes removal records older than the window.
 func (s *Store) PruneDeviceRemovals(ctx context.Context, now time.Time) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM device_removals WHERE removed_at < $1`, now.Add(-DeviceRemovalWindow))
+	_, err := s.db.Exec(ctx, `DELETE FROM device_removals WHERE removed_at < $1`, now.Add(-DeviceRemovalWindow))
 	return err
 }
 
 // BonusTranslations is the account's balance of extra translations (referrals).
 func (s *Store) BonusTranslations(ctx context.Context, user uuid.UUID) (int, error) {
 	var n int
-	err := s.Pool.QueryRow(ctx, `SELECT bonus_translations FROM users WHERE id = $1`, user).Scan(&n)
+	err := s.db.QueryRow(ctx, `SELECT bonus_translations FROM users WHERE id = $1`, user).Scan(&n)
 	return n, notFound(err)
 }
 
 // SpendBonusTranslation uses one bonus translation in one atomic statement and
 // returns what is left; spent=false when there was none.
 func (s *Store) SpendBonusTranslation(ctx context.Context, user uuid.UUID) (left int, spent bool, err error) {
-	err = s.Pool.QueryRow(ctx, `UPDATE users SET bonus_translations = bonus_translations - 1
+	err = s.db.QueryRow(ctx, `UPDATE users SET bonus_translations = bonus_translations - 1
 		WHERE id = $1 AND bonus_translations > 0 RETURNING bonus_translations`, user).Scan(&left)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
@@ -306,6 +306,6 @@ func (s *Store) SpendBonusTranslation(ctx context.Context, user uuid.UUID) (left
 
 // AddBonusTranslations credits extra translations (referral rewards).
 func (s *Store) AddBonusTranslations(ctx context.Context, user uuid.UUID, n int) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE users SET bonus_translations = bonus_translations + $2 WHERE id = $1`, user, n)
+	_, err := s.db.Exec(ctx, `UPDATE users SET bonus_translations = bonus_translations + $2 WHERE id = $1`, user, n)
 	return err
 }
