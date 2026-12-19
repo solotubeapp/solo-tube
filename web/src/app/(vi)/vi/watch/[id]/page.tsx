@@ -8,5 +8,5 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <WatchRoute id={(await params).id} locale="vi" />;
+  return <WatchRoute id={(await params).id} />;
 }

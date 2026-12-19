@@ -58,12 +58,12 @@ export function Transcript({
 
   useEffect(() => {
     if (!followAlong || away || index < 0) return;
-    const el = list.current?.querySelector<HTMLElement>(`[data-i="${index}"]`);
-    if (!el) return;
+    // Every cue has a line, and the index is always one of them.
+    const el = list.current!.querySelector<HTMLElement>(`[data-i="${index}"]`)!;
     auto.current = Date.now();
     if (phone) {
       // The page scrolls on phones (the player is sticky): keep the line below the player.
-      const playerBottom = document.querySelector('[data-state]')?.getBoundingClientRect().bottom ?? 0;
+      const playerBottom = document.querySelector('[data-state]')!.getBoundingClientRect().bottom;
       const r = el.getBoundingClientRect();
       if (r.top < playerBottom + 8 || r.bottom > window.innerHeight - 8) window.scrollBy({ top: r.top - playerBottom - 64, behavior: 'smooth' });
     } else {

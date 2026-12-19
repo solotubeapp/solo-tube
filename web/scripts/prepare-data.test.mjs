@@ -72,6 +72,13 @@ describe('vocab ranking', () => {
       { lemma: 'colony', tier: 3, n: 1 },
     ]);
     expect(rankVocab(hits, df, 4, tiers, 1)).toHaveLength(1);
+    // Equal scores: alphabetical, whatever the input order.
+    const tie = new Map([
+      ['ccc', 1],
+      ['aaa', 1],
+      ['bbb', 1],
+    ]);
+    expect(rankVocab(tie, new Map(), 4, new Map()).map((v) => v.lemma)).toEqual(['aaa', 'bbb', 'ccc']);
   });
 });
 

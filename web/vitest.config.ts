@@ -14,7 +14,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}', 'scripts/**/*.mjs'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.*'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'scripts/**/*.test.*'],
       thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
     },
   },

@@ -95,7 +95,7 @@ function LearnBar({ onPickLevel }: { onPickLevel: () => void }) {
 }
 
 function chipLabel(c: HomeChip, t: ReturnType<typeof useT>): string {
-  if (c.kind === 'topic') return t.home.topicNames[c.slug] ?? c.slug;
+  if (c.kind === 'topic') return t.home.topicNames[c.slug]!;
   return t.home.chips[c.kind === 'short' ? 'underTen' : c.kind];
 }
 

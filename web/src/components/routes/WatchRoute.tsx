@@ -36,7 +36,7 @@ export async function watchMetadata(id: string, locale: Locale): Promise<Metadat
   };
 }
 
-export async function WatchRoute({ id }: { id: string; locale: Locale }) {
+export async function WatchRoute({ id }: { id: string }) {
   const [data, library] = await Promise.all([getWatch(id), getLibrary()]);
   if (!data) notFound();
   return (

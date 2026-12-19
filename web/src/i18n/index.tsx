@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, type ReactNode } from 'react';
 import { en, type Messages } from './en';
 import { vi } from './vi';
 
@@ -34,5 +34,5 @@ export const useT = () => messages(useContext(LocaleContext));
 /** Builds links for the current locale. */
 export function useHref() {
   const l = useContext(LocaleContext);
-  return (path: string) => localePath(l, path);
+  return useCallback((path: string) => localePath(l, path), [l]);
 }

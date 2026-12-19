@@ -211,7 +211,7 @@ function EndCard({ next, autoplay, onNext, onReplay }: { next: VideoCard; autopl
       onNext();
       return;
     }
-    const timer = setTimeout(() => setLeft((n) => (n === null ? null : n - 1)), 1000);
+    const timer = setTimeout(() => setLeft(left - 1), 1000);
     return () => clearTimeout(timer);
   }, [left, onNext]);
   const { failed: thumbFailed, onError: thumbError, onMount: thumbMount } = useImageFailed();

@@ -3,7 +3,7 @@
 import { Icon, Logo } from '@solotube/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useHref, useLocale, useT } from '@/i18n';
 import type { Cue, VideoDetail } from '@/lib/catalog/types';
 import { formatDuration } from '@/lib/catalog/format';
@@ -78,16 +78,18 @@ async function fetchJson(url: string): Promise<unknown> {
 /** AI explanations of the video's sentences, loaded the first time one is asked for. */
 function useExplains(videoId: string) {
   const [explains, setExplains] = useState<Map<number, Explain> | null | 'loading'>(null);
-  const onExplain = () => {
+  /** Spends one AI explain; false when none are left. */
+  const onExplain = (): boolean => {
     const { state, ok } = spendAiExplain(learnerStore().get());
-    if (!ok) return;
+    if (!ok) return false;
     update(() => state);
-    if (explains !== null) return;
+    if (explains !== null) return true;
     setExplains('loading');
     fetchJson(`/data/explain/${videoId}.json`).then(
       (raw) => setExplains(toExplains(raw)),
       () => setExplains(new Map()),
     );
+    return true;
   };
   return { explains, onExplain };
 }
@@ -218,9 +220,8 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
   const lookOpen = useRef(false);
 
   const next = useMemo(() => nextVideo(library, video, settings.level), [library, video, settings.level]);
-  const onNext = useCallback(() => {
-    if (next) router.push(href(`/watch/${next.id}`));
-  }, [next, router, href]);
+  // The end card only offers a next video when there is one.
+  const onNext = useCallback(() => router.push(href(`/watch/${next!.id}`)), [next, router, href]);
 
   const player = usePlayer({
     videoId: video.id,
@@ -277,8 +278,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
 
   const onWord = useCallback(
     (hit: WordHit, el: HTMLElement) => {
-      const cue = cues[hit.cue];
-      if (!cue) return;
+      const cue = cues[hit.cue]!;
       const word = tokenize(cue.en)[hit.token]!.word;
       const lemma = (dict && lemmaOf(dict, word)) ?? normalizeWord(word);
       const { state, result } = countLookup(learnerStore().get(), lemma, Date.now());
@@ -293,14 +293,15 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     [cues, dict, session],
   );
 
+  // Only called while a card is open.
   const saveLooked = useCallback(() => {
-    if (!look) return;
-    const cue = cues[look.hit.cue]!;
+    const l = look!;
+    const cue = cues[l.hit.cue]!;
     const { state, result } = toggleWord(
       learnerStore().get(),
       {
-        lemma: look.lemma,
-        word: look.word,
+        lemma: l.lemma,
+        word: l.word,
         videoId: video.id,
         t: cue.s,
         en: cue.en,
@@ -309,13 +310,14 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
       Date.now(),
     );
     update(() => state);
-    if (result === 'saved') toast({ text: t.word.savedToast(look.lemma), icon: 'bookmarkFill' });
-    if (result === 'removed') toast({ text: t.word.removedToast(look.lemma), icon: 'bookmark' });
+    if (result === 'saved') toast({ text: t.word.savedToast(l.lemma), icon: 'bookmarkFill' });
+    if (result === 'removed') toast({ text: t.word.removedToast(l.lemma), icon: 'bookmark' });
   }, [look, cues, video.id, toast, t]);
 
   const saveVocab = useCallback(
     (lemma: string) => {
-      const i = dict ? cues.findIndex((c) => tokenize(c.en).some((tk) => tk.word && lemmaOf(dict, tk.word) === lemma)) : -1;
+      // The vocabulary list only shows once the dictionary is in.
+      const i = cues.findIndex((c) => tokenize(c.en).some((tk) => tk.word && lemmaOf(dict!, tk.word) === lemma));
       const cue = cues[i];
       const { state, result } = toggleWord(
         learnerStore().get(),
@@ -419,35 +421,32 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
   };
 
   // Keyboard shortcuts.
-  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  useEffect(() => {
-    keyRef.current = (e: KeyboardEvent) => {
-      const a = keyAction(e, e.target);
-      if (!a || !session) return;
-      const fn: Record<typeof a, () => void> = {
-        play: () => session.togglePlay(),
-        prev: () => session.prev(),
-        next: () => session.next(),
-        loop: () => !noSubs && toggleLoop(),
-        autoPause: () => !noSubs && patchSettings({ autoPause: !settings.autoPause }),
-        slower: () => setRate(stepSpeed(settings.rate, -1)),
-        faster: () => setRate(stepSpeed(settings.rate, 1)),
-        en: () => !noSubs && toggleEn(),
-        vi: () => !noSubs && toggleVi(),
-        save: () => look && !look.limited && saveLooked(),
-        close: () => (look ? closeLookup() : undefined),
-        full: () => fullscreenOk() && toggleFullscreen(box.current!),
-        theater: () => setTheater((x) => !x),
-        mute: () => session.toggleMute(),
-        captions: () => !noSubs && captions(),
-        help: () => setHelp(true),
-      };
-      e.preventDefault();
-      fn[a]();
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    const a = keyAction(e, e.target);
+    if (!a || !session) return;
+    const fn: Record<typeof a, () => void> = {
+      play: () => session.togglePlay(),
+      prev: () => session.prev(),
+      next: () => session.next(),
+      loop: () => !noSubs && toggleLoop(),
+      autoPause: () => !noSubs && patchSettings({ autoPause: !settings.autoPause }),
+      slower: () => setRate(stepSpeed(settings.rate, -1)),
+      faster: () => setRate(stepSpeed(settings.rate, 1)),
+      en: () => !noSubs && toggleEn(),
+      vi: () => !noSubs && toggleVi(),
+      save: () => look && !look.limited && saveLooked(),
+      close: closeLookup,
+      full: () => fullscreenOk() && toggleFullscreen(box.current!),
+      theater: () => setTheater((x) => !x),
+      mute: () => session.toggleMute(),
+      captions: () => !noSubs && captions(),
+      help: () => setHelp(true),
     };
+    e.preventDefault();
+    fn[a]();
   });
   useEffect(() => {
-    const on = (e: KeyboardEvent) => keyRef.current(e);
+    const on = (e: KeyboardEvent) => onKey(e);
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, []);
@@ -670,7 +669,7 @@ export function WatchView({ video, cues, library }: { video: VideoDetail; cues: 
     <div className={w.panel} style={phone ? { margin: 16 } : undefined}>
       <div style={{ fontWeight: 600 }}>
         {date} · {formatDuration(video.durationSec)}
-        {topics.map((slug) => ` · ${t.home.topicNames[slug] ?? slug}`).join('')}
+        {topics.map((slug) => ` · ${t.home.topicNames[slug]}`).join('')}
       </div>
       {video.description && (
         <>

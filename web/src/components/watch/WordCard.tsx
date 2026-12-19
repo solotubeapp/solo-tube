@@ -67,7 +67,7 @@ export interface WordCardProps {
   onSave(): void;
   onAlso(index: number): void;
   /** Spends one free AI explain and loads the explanations; only called while some are left. */
-  onExplain(): void;
+  onExplain(): boolean;
 }
 
 /** Plays one pronunciation at a time; `playing` is the URL being played. */
@@ -353,9 +353,7 @@ export function WordCard(p: WordCardProps) {
             type="button"
             className={`btn tonal grow ${w.popTonal}`}
             onClick={() => {
-              if (p.aiLeft <= 0) return setAi('spent');
-              p.onExplain();
-              setAi('on');
+              setAi(p.onExplain() ? 'on' : 'spent');
             }}
           >
             <Icon name="sparkle" size={17} />

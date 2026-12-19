@@ -118,7 +118,7 @@ function SearchBox({ initial, autoFocus, onDone }: { initial: string; autoFocus?
         onChange={(e) => setQ(e.target.value)}
         placeholder={t.shell.searchPlaceholder}
         aria-label={t.shell.search}
-        autoFocus={autoFocus}
+        data-autofocus={autoFocus || undefined}
         enterKeyHint="search"
         autoComplete="off"
       />

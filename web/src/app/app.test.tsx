@@ -1,0 +1,67 @@
+import { render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { installFakeYt } from '@/test/fake-yt';
+import EnLayout, { metadata as enMeta } from './(en)/layout';
+import Home from './(en)/page';
+import Watch, { generateMetadata, generateStaticParams } from './(en)/watch/[id]/page';
+import ViLayout, { metadata as viMeta } from './(vi)/vi/layout';
+import HomeVi, { metadata as homeViMeta } from './(vi)/vi/page';
+import WatchVi, { generateMetadata as generateMetadataVi } from './(vi)/vi/watch/[id]/page';
+import GlobalNotFound, { metadata as notFoundMeta } from './global-not-found';
+
+/** Pages return async server components; resolve them the way React would. */
+async function resolve(el: ReactElement | Promise<ReactElement>): Promise<ReactElement> {
+  const e = await el;
+  // Only server components (async functions) are called; client components render normally.
+  if (typeof e.type !== 'function' || e.type.constructor.name !== 'AsyncFunction') return e;
+  return resolve((e.type as (p: unknown) => ReactElement | Promise<ReactElement>)(e.props));
+}
+
+const ID = 'FbSNfj2S6Pw';
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+
+describe('app routes', () => {
+  it('renders Home in both languages', async () => {
+    const { unmount } = render(<>{await resolve(Home())}</>);
+    expect(screen.getAllByRole('link', { name: /5 Essential Tips/ }).length).toBeGreaterThan(0);
+    unmount();
+    render(await resolve(HomeVi()));
+    expect(homeViMeta.title).toEqual({ absolute: expect.stringContaining('Học tiếng Anh') });
+  });
+
+  it('pre-renders every library video as a watch page, with metadata', async () => {
+    expect(await generateStaticParams()).toContainEqual({ id: ID });
+    const en = await generateMetadata(params(ID));
+    expect(en.alternates).toMatchObject({ canonical: `/watch/${ID}`, languages: { vi: `/vi/watch/${ID}` } });
+    expect(en.openGraph).toMatchObject({ url: `/watch/${ID}`, images: [{ url: `https://i.ytimg.com/vi/${ID}/hqdefault.jpg` }] });
+    const vi = await generateMetadataVi(params(ID));
+    expect(vi.alternates).toMatchObject({ canonical: `/vi/watch/${ID}` });
+    expect(await generateMetadata(params('AAAAAAAAAAA'))).toMatchObject({ robots: { index: false } });
+  });
+
+  it('renders a watch page with its structured data, and 404s an unknown video', async () => {
+    const uninstall = installFakeYt();
+    const { container, unmount } = render(await resolve(Watch(params(ID))));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('5 Essential Tips');
+    expect(container.querySelector('script[type="application/ld+json"]')!.textContent).toContain('"@type":"VideoObject"');
+    unmount();
+    render(await resolve(WatchVi(params(ID))));
+    await expect(resolve(Watch(params('AAAAAAAAAAA')))).rejects.toThrow();
+    uninstall();
+  });
+
+  it('layouts set the document language and Open Graph locale', () => {
+    expect(renderToStaticMarkup(<EnLayout>x</EnLayout>)).toContain('lang="en"');
+    expect(renderToStaticMarkup(<ViLayout>x</ViLayout>)).toContain('lang="vi"');
+    expect(enMeta.openGraph).toMatchObject({ locale: 'en_US' });
+    expect(viMeta.openGraph).toMatchObject({ locale: 'vi_VN' });
+  });
+
+  it('has one 404 page for both languages', () => {
+    const html = renderToStaticMarkup(<GlobalNotFound />);
+    expect(html).toContain('This page isn’t on Solo Tube');
+    expect(html).toContain('href="/vi"');
+    expect(notFoundMeta.robots).toEqual({ index: false });
+  });
+});

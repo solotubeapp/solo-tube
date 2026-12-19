@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiSource } from './api-source';
 import { interleaveByChannel, relatedVideos, uniqueById } from './catalog-utils';
@@ -6,7 +8,7 @@ import { toCard, toChannel, toCues } from './normalize';
 import { createStaticSource } from './static-source';
 import type { VideoCard } from './types';
 
-const DATA = path.resolve(import.meta.dirname, '../../../deploy/web-preview/data');
+const DATA = path.resolve(import.meta.dirname, '../../../../deploy/web-preview/data');
 
 const card = (id: string, channel: string, topics: number[] = []): VideoCard => ({
   id,
@@ -128,5 +130,83 @@ describe('api source', () => {
   it('throws on server errors so the last good page stays cached', async () => {
     const api = createApiSource('https://api.test', (async () => json({}, 503)) as unknown as typeof fetch);
     await expect(api.video('FbSNfj2S6Pw')).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('static source edge cases', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'st-cat-'));
+  writeFileSync(
+    path.join(dir, 'catalog.json'),
+    JSON.stringify({
+      videos: [
+        { id: 'AAAAAAAAAAA', title: 'A', channel: { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', title: 'Ch' }, description: 5 },
+        { id: 'BBBBBBBBBBB', title: 'B', popularity: 3, topic_ids: [2], channel: { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', title: 'Ch' }, description: 'D' },
+        { id: 'CCCCCCCCCCC', title: 'C', channel: { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', title: 'Two' } },
+        { id: 'DDDDDDDDDDD', title: 'D', topic_ids: [1], channel: { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', title: 'Ch' } },
+        { id: 'bad' },
+      ],
+    }),
+  );
+  const src = createStaticSource(dir);
+
+  it('fills in missing popularity, dates, descriptions and topics', async () => {
+    expect((await src.video('AAAAAAAAAAA'))?.description).toBe('');
+    expect((await src.video('BBBBBBBBBBB'))?.description).toBe('D');
+    expect(await src.subtitles('AAAAAAAAAAA')).toEqual([]);
+    expect((await src.channel('UCbbbbbbbbbbbbbbbbbbbbbb'))?.channel.topicId).toBeNull();
+    // Equal weights: the lower topic id wins.
+    expect((await src.channel('UCaaaaaaaaaaaaaaaaaaaaaa'))?.channel.topicId).toBe(1);
+    expect(await src.channel('bad')).toBeNull();
+    expect(await src.topic('../x')).toBeNull();
+    expect(await src.topics()).toHaveLength(10);
+    const sm = await src.sitemap();
+    expect(sm.channels).toEqual([
+      { id: 'UCaaaaaaaaaaaaaaaaaaaaaa', updatedAt: new Date(0).toISOString() },
+      { id: 'UCbbbbbbbbbbbbbbbbbbbbbb', updatedAt: new Date(0).toISOString() },
+    ]);
+  });
+
+  it('reads an export without a video list', async () => {
+    const empty = mkdtempSync(path.join(tmpdir(), 'st-cat-'));
+    writeFileSync(path.join(empty, 'catalog.json'), '{}');
+    expect(await createStaticSource(empty).featured(5)).toEqual([]);
+  });
+});
+
+describe('api source edge cases', () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const v = (id: string, ch: string) => ({ id, title: id, channel: { id: ch, title: ch } });
+
+  it('survives odd payloads and failing topics', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith('/v1/topics'))
+        return json({ topics: ['x', { id: 1, slug: 'news' }, { id: 2, slug: 'tech' }, { id: 3, slug: 'science' }, { id: 4, slug: 'fun' }] });
+      if (u.endsWith('/v1/public/topics/news')) return json({ topic: {}, videos: [] });
+      if (u.endsWith('/v1/public/topics/tech')) return json({}, 404);
+      if (u.endsWith('/v1/public/topics/science')) return json({}, 500);
+      if (u.endsWith('/v1/public/topics/fun'))
+        return json({ topic: { id: 4, slug: 'fun', name: 'Fun' }, videos: [v('AAAAAAAAAAA', 'UCa'), v('BBBBBBBBBBB', 'UCb')] });
+      if (u.endsWith('/v1/public/channels/UCaaaaaaaaaaaaaaaaaaaaaa')) return json({ channel: { id: 'nope' } });
+      if (u.endsWith('/v1/public/sitemap'))
+        return json({ videos: 'x', channels: [{ id: 'UCaaaaaaaaaaaaaaaaaaaaaa', updated_at: 'u' }, { id: 'bad' }], topics: 'x' });
+      return json({}, 404);
+    });
+    const api = createApiSource('https://api.test', fetchMock as unknown as typeof fetch);
+    expect((await api.topics()).map((t) => t.name)).toEqual(['news', 'tech', 'science', 'fun']);
+    expect(await api.topic('news')).toBeNull();
+    expect(await api.topic('tech')).toBeNull();
+    expect((await api.featured(5)).map((x) => x.id)).toEqual(['AAAAAAAAAAA', 'BBBBBBBBBBB']);
+    expect(await api.subtitles('../x')).toEqual([]);
+    expect(await api.subtitles('AAAAAAAAAAA')).toEqual([]);
+    expect(await api.channel('bad')).toBeNull();
+    expect(await api.channel('UCbbbbbbbbbbbbbbbbbbbbbb')).toBeNull();
+    expect(await api.channel('UCaaaaaaaaaaaaaaaaaaaaaa')).toBeNull();
+    expect(await api.sitemap()).toEqual({ videos: [], channels: [{ id: 'UCaaaaaaaaaaaaaaaaaaaaaa', updatedAt: 'u' }], topics: [] });
+  });
+
+  it('reads a topics answer that is not an object', async () => {
+    const api = createApiSource('https://api.test', (async () => json('x')) as unknown as typeof fetch);
+    expect(await api.topics()).toEqual([]);
   });
 });

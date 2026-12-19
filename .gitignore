@@ -27,3 +27,4 @@ out/
 *.tsbuildinfo
 /deploy/websites/landing/
 /deploy/websites/web/
+backend/dump.rdb
