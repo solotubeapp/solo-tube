@@ -126,7 +126,10 @@ Runner > Info > URL Types, and push needs the Push Notifications capability.
   release build checks the upload key (`key.properties`), the Firebase config
   (`google-services.json`, or `FIREBASE_ANDROID_APP_ID`, `FIREBASE_API_KEY_ANDROID`,
   `FIREBASE_MESSAGING_SENDER_ID`) and Google sign-in (`google-services.json`, or
-  `GOOGLE_SERVER_CLIENT_ID`); `DATA_SOURCE=static` needs no Firebase. An **app bundle**
+  `GOOGLE_SERVER_CLIENT_ID`), the backend (an `https://` `API_BASE`, else the app would
+  call the emulator's `http://10.0.2.2:8080`) and share links (`SHARE_BASE`, https, on the
+  same host as `-Psolotube.linkHost`); `DATA_SOURCE=static` needs no Firebase and no
+  backend. Tests: `android/test/release_preflight_test.sh` (Gradle and a JDK). An **app bundle**
   fails when anything is missing (it only goes to Play); `RELEASE_STRICT=0` builds it
   anyway for a local experiment. An **APK** (`flutter run --release` on your own phone)
   only prints a loud warning and is signed with the debug key, unless `RELEASE_STRICT=1`

@@ -4,8 +4,14 @@
 //  - Firebase: android/app/google-services.json, or the FIREBASE_* --dart-define values
 //    (lib/firebase_options.dart), else the app stops at start (ConfigErrorApp);
 //  - Google sign-in: google-services.json (default_web_client_id) or the
-//    GOOGLE_SERVER_CLIENT_ID --dart-define, else sign-in with Google fails.
-// The static web-preview data source (DATA_SOURCE=static) needs no Firebase.
+//    GOOGLE_SERVER_CLIENT_ID --dart-define, else sign-in with Google fails;
+//  - the backend: an https:// API_BASE --dart-define, else the app talks to the
+//    emulator's dev host (http://10.0.2.2:8080), which no phone reaches and release
+//    builds block as cleartext (QA round 6 Android N5);
+//  - share links: SHARE_BASE (default https://solotube-preview.web.app, AppConfig.shareBase)
+//    must be https:// on the same host as -Psolotube.linkHost (the app-links host in the
+//    manifest), else shared and invite links don't open the app.
+// The static web-preview data source (DATA_SOURCE=static) needs no Firebase and no backend.
 //
 // An app bundle (flutter build appbundle) only goes to Google Play, so a problem fails it;
 // RELEASE_STRICT=0 allows it anyway (a local experiment). An APK (flutter run --release on
@@ -19,6 +25,13 @@ fun dartDefines(): Map<String, String> =
         .mapNotNull { runCatching { String(java.util.Base64.getDecoder().decode(it), Charsets.UTF_8) }.getOrNull() }
         .mapNotNull { e -> e.indexOf('=').takeIf { it > 0 }?.let { e.substring(0, it) to e.substring(it + 1) } }
         .toMap()
+
+/// Defaults shared with build.gradle.kts (linkHost) and lib/core/config.dart (SHARE_BASE).
+val defaultLinkHost = "solotube-preview.web.app"
+val defaultShareBase = "https://solotube-preview.web.app"
+
+fun httpsHost(url: String): String? =
+    runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() }?.host
 
 val releaseProblems: List<String> = buildList {
     if (!rootProject.file("key.properties").exists()) {
@@ -43,6 +56,25 @@ val releaseProblems: List<String> = buildList {
                     "Use the project's Web OAuth client id (app/README.md, Firebase).",
             )
         }
+        val api = defines["API_BASE"].orEmpty()
+        if (httpsHost(api) == null) {
+            add(
+                (if (api.isBlank()) "No --dart-define API_BASE" else "API_BASE=$api is not an https:// URL") +
+                    ": the app would call the emulator's dev backend (http://10.0.2.2:8080) and reach no server. " +
+                    "Pass --dart-define=API_BASE=https://<api host> (app/README.md, Android release).",
+            )
+        }
+    }
+    val share = defines["SHARE_BASE"]?.takeIf { it.isNotBlank() } ?: defaultShareBase
+    val linkHost = (project.findProperty("solotube.linkHost") as String?)?.takeIf { it.isNotBlank() } ?: defaultLinkHost
+    val shareHost = httpsHost(share)
+    if (shareHost == null) {
+        add("SHARE_BASE=$share is not an https:// URL: share and invite links would not open the app.")
+    } else if (!shareHost.equals(linkHost, ignoreCase = true)) {
+        add(
+            "SHARE_BASE host $shareHost differs from the app-links host $linkHost (-Psolotube.linkHost): " +
+                "shared and invite links would open the browser, not the app. Use the same host for both.",
+        )
     }
 }
 

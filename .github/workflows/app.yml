@@ -17,3 +17,23 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build web --release --dart-define=DATA_SOURCE=static
+  # QA round 6 Android N5: the Android app compiles, and the release preflight
+  # (android/app/release_preflight.gradle.kts) refuses store builds that miss the upload
+  # key, Firebase, Google sign-in, an https API_BASE or a SHARE_BASE on the app-links host.
+  # A store build needs the release secrets, so CI builds a debug APK and tests the
+  # preflight on its own.
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run: {working-directory: app}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: "8.14.3"}
+      - run: android/test/release_preflight_test.sh
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: "3.50.3", channel: stable, cache: true}
+      - run: flutter pub get
+      - run: flutter build apk --debug
