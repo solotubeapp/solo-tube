@@ -341,6 +341,12 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     final nowPlaying = v.playerState == PlayerState.playing;
     if (v.playerState != playerState) {
       _probeAd(); // an ad starts and ends with a state change: read the player now
+      _stallGrace?.cancel();
+      if (v.playerState == PlayerState.buffering) {
+        _stallGrace = Timer(stallAfter, () {
+          if (!_disposed) notifyListeners();
+        });
+      }
       // An ad's start is not ours: that is marked when the ad ends (_onAdChanged).
       if (nowPlaying && !ads.suspect) {
         started = true;
@@ -439,7 +445,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
     final action = rules.onPosition(cues, t, playing: playing);
     if (!action.isNone) {
       if (action.pauses) controller.pauseVideo();
-      if (action.seeks) _seek(action.to);
+      if (action.seeks) _seek(action.to, loop: !action.pauses);
     }
     final i = cueIndexAt(cues, t);
     if (duration > 0 && t >= duration * 0.9) _logEnd();
@@ -497,7 +503,7 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   // Controls -----------------------------------------------------------------
 
   Future<void> togglePlay() async {
-    if (playing) {
+    if (playingOrBuffering) {
       await controller.pauseVideo();
     } else {
       if (ended) await _seek(0);
@@ -520,8 +526,8 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
 
   /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
   /// (see ytDirectCall), so the player is called directly there.
-  Future<void> _seek(double t) async {
-    _markYoutubeCentre();
+  Future<void> _seek(double t, {bool loop = false}) async {
+    _markYoutubeCentre(loop: loop);
     _noteOwnSeek();
     ads.noteSeek(_clock.elapsed);
     if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
@@ -535,17 +541,62 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   /// player then shows its own, larger and opaque, play/pause button in the same
   /// place. In the app YouTube's UI is turned off, so this is always false there.
   bool get youtubeCentreUp =>
-      kIsWeb && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
+      web && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
   Timer? _centreTimer;
 
-  void _markYoutubeCentre() {
-    if (!kIsWeb) return;
+  /// Whether YouTube's frame is cross-origin, so its UI is cropped, not turned off
+  /// (the web). Tests set it.
+  @visibleForTesting
+  static bool web = kIsWeb;
+
+  /// How long YouTube's centre control may show after a start, resume or seek.
+  /// Measured: up for 3-5 s; a margin on top.
+  static const centreShow = Duration(milliseconds: 5500);
+
+  /// The longest the cover stays up without a break while only the sentence loop
+  /// keeps seeking (QA round 8 iPhone L1: a 2-4 s sentence looped re-armed it
+  /// before it ran out, so the middle of the picture stayed behind a black disc
+  /// for the whole loop). After that the loop's seeks stop re-arming it until it
+  /// has gone down once; the learner's own actions always re-arm it.
+  static const loopCoverLimit = Duration(seconds: 8);
+
+  Timer? _centreChain; // runs for loopCoverLimit from the start of an unbroken cover
+
+  /// [loop]: the seek is the sentence loop's own jump back, not the learner's.
+  void _markYoutubeCentre({bool loop = false}) {
+    if (!web) return;
+    final up = _centreTimer?.isActive ?? false;
+    if (!up) {
+      _centreChain?.cancel();
+      _centreChain = Timer(loopCoverLimit, () {});
+    }
+    if (loop && up && !(_centreChain?.isActive ?? false)) return;
     _centreTimer?.cancel();
-    // Measured: up for 3-5 s after a start, resume or seek; a margin on top.
-    _centreTimer = Timer(const Duration(milliseconds: 5500), () {
+    _centreTimer = Timer(centreShow, () {
       if (!_disposed) notifyListeners();
     });
   }
+
+  /// Web: whether the middle of the picture needs our opaque play/pause over it:
+  /// YouTube's centre control may be up after a start or seek ([youtubeCentreUp]),
+  /// and it is up while the video is paused or not started (its play button). The
+  /// player draws its play/pause there, whatever the layout (QA round 8 iPhone M1:
+  /// a sideways phone had it in the bottom bar and nothing over the middle).
+  bool get centreCovered => web && !adShowing && (youtubeCentreUp || !playingOrBuffering);
+
+  /// YouTube is buffering our video (a seek, a loop jump, a slow network): the
+  /// play/pause cover shows a loading ring rather than "Play" (QA round 8 iPad M1,
+  /// iPhone L2). A short buffer (every seek has one) keeps the Pause icon, so a loop
+  /// jump never flickers Pause, Play, Pause.
+  bool get stalled => !adShowing && playerState == PlayerState.buffering && !(_stallGrace?.isActive ?? false);
+  Timer? _stallGrace;
+
+  /// How long a buffer lasts before the cover shows the loading ring.
+  static const stallAfter = Duration(milliseconds: 600);
+
+  /// Playback is wanted: playing, or buffering on the way to playing. The cover
+  /// shows Pause (or the loading ring), and a tap on it pauses.
+  bool get playingOrBuffering => playing || (!adShowing && playerState == PlayerState.buffering);
 
   // Ads ---------------------------------------------------------------------
 
@@ -784,6 +835,8 @@ class PlayerSession extends ChangeNotifier implements TranscriptSource {
   @override
   void dispose() {
     _centreTimer?.cancel();
+    _centreChain?.cancel();
+    _stallGrace?.cancel();
     _disposed = true;
     _lifecycle.dispose();
     _adTimer?.cancel();

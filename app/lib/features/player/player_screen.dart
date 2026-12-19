@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -96,6 +97,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _followKnown = true;
       setState(() => _following = s.detail!.following);
     }
+    // An ad starts: a screen reader is told (QA round 8 iPad L2). Its label over
+    // the picture is not in the semantics tree: on the web a node there would take
+    // the taps meant for YouTube's ad UI (QA round 7 iPad L5).
+    if (s.adShowing != _adAnnounced) {
+      _adAnnounced = s.adShowing;
+      if (mounted) setState(() {}); // the ad's way back may move to the band (_adInBand)
+      if (_adAnnounced && mounted) {
+        unawaited(SemanticsService.sendAnnouncement(View.of(context), adNotice, TextDirection.ltr));
+      }
+    }
     // Web fullscreen: the browser's Back leaves fullscreen, not the video (review #7).
     if (s.pseudoFullscreen != _webFullscreen) {
       _webFullscreen = s.pseudoFullscreen;
@@ -109,6 +120,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   late final FullWindowRequest _window;
+  bool _adAnnounced = false;
+
+  /// [_adInBand] as of the last build: the screen and the overlay agree on it.
+  bool _adBand = false;
 
   final _backTrap = BackTrap();
   bool _webFullscreen = false;
@@ -367,6 +382,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         onTranscript: _openTranscriptPanel,
         lookupWord: _lookupWord,
         sidePanel: _transcriptPanel,
+        adInBand: _adBand = _adInBand(context),
         builder: (context, player) => Scaffold(
           backgroundColor: StColors.black,
           body: SafeArea(
@@ -461,6 +477,34 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 // a loading sign over it, and where the page under the video is
                 // hidden (a phone held sideways, the web fullscreen) the way back and
                 // what went wrong (QA round 7 iPhone M1).
+                // An ad in a fullscreen taller than 16:9: the way back and the label
+                // sit in the black band above the picture, off YouTube's ad bar (QA
+                // round 8 iPad L3).
+                if (immersive && s.adShowing && _adBand)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: (height - video) / 2,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 16 + mq.padding.left,
+                          top: 0,
+                          bottom: 0,
+                          child: Center(
+                            child: PointerInterceptor(
+                              child: _AdBack(
+                                exits: s.pseudoFullscreen,
+                                onTap: s.pseudoFullscreen ? s.exitFullscreen : () => popOrGo(context, '/home'),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const Center(child: _AdLabel(explain: true)),
+                      ],
+                    ),
+                  ),
                 if ((s.playerLoading && !nativeRefused) || (immersive && s.playerError != null))
                   Positioned.fill(
                     child: PlayerPending(
@@ -520,6 +564,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ],
       ),
     );
+  }
+
+  /// Whether the ad's way back and label go in the band above the picture (see
+  /// [PlayerOverlay.adInBand]): an ad in the immersive layout with a band to spare.
+  bool _adInBand(BuildContext context) {
+    if (!s.adShowing || !playerImmersive(context, s.pseudoFullscreen)) return false;
+    final mq = MediaQuery.of(context);
+    return immersiveTopBand(mq.size.width, mq.size.height - mq.padding.top) >= adBandMin;
   }
 
   bool _landscape(BuildContext context) {
@@ -746,10 +798,14 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
     this.onTranscript,
     this.lookupWord,
     this.sidePanel = false,
+    this.adInBand = false,
   });
   final PlayerSession session;
   final void Function(String word, String line, BuildContext context, int wordIndex) onWord;
   final Widget Function(BuildContext context, Widget player) builder;
+
+  /// See [PlayerOverlay.adInBand].
+  final bool adInBand;
 
   /// See [PlayerOverlay.sidePanel].
   final bool sidePanel;
@@ -784,6 +840,7 @@ class YoutubePlayerScaffoldLite extends ConsumerWidget {
             onTranscript: onTranscript,
             lookupWord: lookupWord,
             sidePanel: sidePanel,
+            adInBand: adInBand,
           ),
     );
     return builder(context, player);
@@ -803,8 +860,14 @@ class PlayerOverlay extends ConsumerStatefulWidget {
     this.onTranscript,
     this.lookupWord,
     this.sidePanel = false,
+    this.adInBand = false,
   });
   final PlayerSession session;
+
+  /// During an ad, the screen draws the way back and the "Ad" label in the black
+  /// band above the picture (a fullscreen taller than 16:9), off YouTube's ad bar
+  /// (QA round 8 iPad L3): the overlay leaves them out.
+  final bool adInBand;
 
   /// Whether a side panel (the transcript, a word) covers the right of the
   /// landscape layout: the subtitles and the controls move left of it.
@@ -943,11 +1006,13 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
             // no mask, no gesture layer, no tap interceptor over the video.
             if (s.adShowing && s.playerState != PlayerState.cued && s.playerState != PlayerState.unStarted) {
               final inFullscreen = widget.fullscreen || s.pseudoFullscreen;
+              if (widget.adInBand && !widget.fullscreen) return const SizedBox.shrink();
               return _AdOverlay(
                 // Fullscreen and a sideways phone hide the screen's back button, and
                 // natively the screen's is under the player: the overlay has one.
                 showBack: fullscreen || inFullscreen || !kIsWeb,
                 onBack: inFullscreen ? s.exitFullscreen : widget.onLeave,
+                exits: inFullscreen,
                 // No band under the video to say it: the label does.
                 explain: fullscreen || s.pseudoFullscreen,
               );
@@ -1004,7 +1069,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                     // Web: YouTube's own centre control may be up (see youtubeCentreUp);
                     // our button stands over it even while the controls are hidden.
                     if (!showControls && s.youtubeCentreUp)
-                      Center(child: _PlayPause(session: s, size: _pausedPlaySize)),
+                      Center(child: _PlayPause(session: s, size: centreCoverSize(c.maxWidth))),
                     // Controls sit above the subtitles so a subtitle line never hides a button.
                     ExcludeSemantics(
                       excluding: covered,
@@ -1022,7 +1087,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                                 // video's width (review #7).
                                 : s.pseudoFullscreen
                                 ? _compactFullscreenControls(prefs, width: c.maxWidth)
-                                : _portraitControls(),
+                                : _portraitControls(c.maxWidth),
                           ),
                         ),
                       ),
@@ -1035,7 +1100,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                     // #6): invisible buttons where the real ones were.
                     if (!showControls && !covered)
                       HiddenPlayerControls(
-                        playing: s.playing,
+                        playing: s.playingOrBuffering,
                         onPlayPause: s.togglePlay,
                         layout: fullscreen
                             ? (bar ? HiddenControlsLayout.fullscreenBar : HiddenControlsLayout.fullscreen)
@@ -1091,14 +1156,20 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
     return math.min(math.max(inset, covered + 16), width * 0.6);
   }
 
-  Widget _portraitControls() => Stack(
+  /// The play/pause in the middle of a [width] wide video: over YouTube's own
+  /// centre control when it may show (web, [PlayerSession.centreCovered]), else
+  /// [playing] while the video plays and [paused] while it doesn't.
+  double _centreSize(double width, {required double playing, double paused = _pausedPlaySize}) =>
+      s.centreCovered ? centreCoverSize(width) : (s.playingOrBuffering ? playing : paused);
+
+  Widget _portraitControls(double width) => Stack(
     children: [
       Positioned(
         right: 8,
         top: 8,
         child: _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
-      Center(child: _PlayPause(session: s, size: s.playing && !s.youtubeCentreUp ? 56 : _pausedPlaySize)),
+      Center(child: _PlayPause(session: s, size: _centreSize(width, playing: 56))),
     ],
   );
 
@@ -1119,22 +1190,40 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
     ],
   );
 
-  Widget _scrubber() => Row(
-    children: [
-      ValueListenableBuilder<double>(
-        valueListenable: s.positionListenable,
-        builder: (context, pos, _) => Text(
-          formatDuration(pos),
-          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-        ),
-      ),
-      Expanded(child: _ProgressBar(session: s, dark: true)),
-      Text(
-        formatDuration(s.duration),
-        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-      ),
-    ],
+  Widget _scrubber() => LayoutBuilder(
+    builder: (context, c) {
+      const style = TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600);
+      // Too narrow for a bar worth dragging (a small phone held sideways with a side
+      // panel open, QA round 8 Android L1: the track had no width and the times ran
+      // together): the times alone.
+      if (c.maxWidth < minScrubberWidth) {
+        return ValueListenableBuilder<double>(
+          valueListenable: s.positionListenable,
+          builder: (context, pos, _) => Text(
+            '${formatDuration(pos)} / ${formatDuration(s.duration)}',
+            key: const ValueKey('scrubber-times'),
+            maxLines: 1,
+            overflow: TextOverflow.fade,
+            softWrap: false,
+            style: style,
+          ),
+        );
+      }
+      return Row(
+        children: [
+          ValueListenableBuilder<double>(
+            valueListenable: s.positionListenable,
+            builder: (context, pos, _) => Text(formatDuration(pos), style: style),
+          ),
+          Expanded(child: _ProgressBar(session: s, dark: true)),
+          Text(formatDuration(s.duration), style: style),
+        ],
+      );
+    },
   );
+
+  /// Below this width the scrubber shows the times without a bar.
+  static const minScrubberWidth = 110.0;
 
   /// Landscape fullscreen (and a sideways phone): leave, title, the sentence tools
   /// (speed, loop, auto-pause, subtitles), previous / play / next sentence and a
@@ -1149,11 +1238,19 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
     final cover = _panelCover(context, width);
     final topRight = math.max(side + inset.right, cover + 8);
     final barRight = math.max(side + 12 + inset.right, cover + 12);
+    // Web: while YouTube's centre control may show, play / pause stands over it in
+    // the middle of the picture, also in the short layout whose play / pause
+    // otherwise sits in the bottom bar (QA round 8 iPhone M1).
+    final centred = s.centreCovered;
+    final playPause = _PlayPause(session: s, size: centred ? centreCoverSize(width) : (bar ? 48 : (s.playing ? 64 : _pausedPlaySize)));
     final sentence = [
       _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence, size: bar ? 44 : 52),
-      SizedBox(width: bar ? 12 : 64),
-      _PlayPause(session: s, size: bar ? 48 : (s.playing ? 64 : _pausedPlaySize)),
-      SizedBox(width: bar ? 12 : 64),
+      if (!(bar && centred)) ...[
+        SizedBox(width: bar ? 12 : 64),
+        playPause,
+        SizedBox(width: bar ? 12 : 64),
+      ] else
+        const SizedBox(width: 12),
       _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: bar ? 44 : 52),
     ];
     return Stack(
@@ -1208,11 +1305,15 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
         ),
         if (!bar)
           Positioned.fill(
-            right: cover,
+            // Over YouTube's centre control: the middle of the picture, even with a
+            // side panel open.
+            right: centred ? 0 : cover,
             child: Center(
               child: Row(mainAxisSize: MainAxisSize.min, children: sentence),
             ),
-          ),
+          )
+        else if (centred)
+          Center(child: playPause),
         Positioned(
           left: side + 12 + inset.left,
           right: barRight,
@@ -1288,7 +1389,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
             children: [
               _RoundIcon(icon: Icons.skip_previous_rounded, label: 'Previous sentence', onTap: s.previousSentence),
               SizedBox(width: narrow ? 24 : 36),
-              _PlayPause(session: s, size: s.youtubeCentreUp ? _pausedPlaySize : (narrow ? 50 : 56)),
+              _PlayPause(session: s, size: s.centreCovered ? centreCoverSize(width) : (narrow ? 50 : 56)),
               SizedBox(width: narrow ? 24 : 36),
               _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence),
             ],
@@ -1352,25 +1453,43 @@ class _PlayPause extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => _RoundIcon(
-    icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-    label: session.playing ? 'Pause' : 'Play',
-    onTap: session.togglePlay,
-    size: size,
-    // Opaque where YouTube's own centre control may sit under it (web).
-    opacity: !session.playing ? 0.85 : session.youtubeCentreUp ? 1.0 : 0.5,
-  );
+  Widget build(BuildContext context) {
+    final active = session.playingOrBuffering;
+    return _RoundIcon(
+      key: const ValueKey('play-pause'),
+      icon: active ? Icons.pause_rounded : Icons.play_arrow_rounded,
+      label: active ? 'Pause' : 'Play',
+      // A buffer that lasts: a loading ring in the disc, still a pause button (QA
+      // round 8 iPad M1: it showed "Play" while the video was loading).
+      busy: session.stalled,
+      onTap: session.togglePlay,
+      size: size,
+      // Opaque where YouTube's own centre control may sit under it (web).
+      opacity: session.youtubeCentreUp ? 1.0 : !active ? 0.85 : 0.5,
+    );
+  }
 }
 
-/// Our play button while paused: as big as YouTube's own centre button (0.18 of a
-/// 402 pt wide box = 72 pt) and nearly opaque, so YouTube's never shows around it.
+/// Our play button while paused (native, and the smallest web cover).
 const _pausedPlaySize = 72.0;
 
+/// The size of the opaque play/pause that stands over YouTube's own centre control
+/// on the web, for a video [width] wide. YouTube draws that control at about 0.18
+/// of the player's width (72 pt on a 402 pt phone), so the cover grows with the
+/// player: an iPad's or a fullscreen player's disc would show around a phone-sized
+/// one (QA round 8 iPad M3). A small margin on top; at least 60 (a small clip's
+/// box), at most 160 (a large fullscreen, where a bigger disc would hide the
+/// picture for little gain).
+double centreCoverSize(double width) => (width * 0.185).clamp(60.0, 160.0).toDouble();
+
 class _RoundIcon extends StatelessWidget {
-  const _RoundIcon({required this.icon, required this.label, required this.onTap, this.size = 44, this.opacity = 0.5});
+  const _RoundIcon({super.key, required this.icon, required this.label, required this.onTap, this.size = 44, this.opacity = 0.5, this.busy = false});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// A loading ring in place of the icon (the button still works).
+  final bool busy;
 
   /// The disc's diameter. Smaller than [minTapTarget], the disc keeps its look and
   /// answers touches over a full-size square (QA round 7 Android L4: 44 dp).
@@ -1390,7 +1509,12 @@ class _RoundIcon extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Icon(icon, color: Colors.white, size: size * 0.55),
+          child: busy
+              ? Padding(
+                  padding: EdgeInsets.all(size * 0.28),
+                  child: const CircularProgressIndicator(key: ValueKey('play-pause-loading'), strokeWidth: 3, color: Colors.white),
+                )
+              : Icon(icon, color: Colors.white, size: size * 0.55),
         ),
       ),
     );
@@ -1398,6 +1522,7 @@ class _RoundIcon extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      value: busy ? 'Loading' : null,
       child: size >= min
           ? disc
           : GestureDetector(
@@ -1926,18 +2051,27 @@ class _AdDisabled extends StatelessWidget {
   );
 }
 
+/// What a screen reader hears when an ad starts (and the band under the video
+/// says).
+const adNotice = 'Ad playing. Your video continues after it.';
+
 /// What the player shows over an ad: only a back button (fullscreen; in portrait
 /// the screen's own back button stays) and a small "Ad" label at the top centre,
 /// away from YouTube's Skip button (bottom right) and its advertiser links. Nothing
-/// else catches taps, so YouTube's ad UI works.
+/// else catches taps, so YouTube's ad UI works. The label is not in the semantics
+/// tree (a node over the picture takes the taps meant for YouTube's ad UI on the
+/// web): the screen announces the ad instead.
 class _AdOverlay extends StatelessWidget {
-  const _AdOverlay({required this.showBack, required this.onBack, this.explain = false});
+  const _AdOverlay({required this.showBack, required this.onBack, this.explain = false, this.exits = false});
   final bool showBack;
   final VoidCallback onBack;
 
   /// Says that the video continues after the ad, where there is no band under the
   /// video to say it (a phone held sideways, fullscreen: QA round 7 iPhone M1).
   final bool explain;
+
+  /// The button leaves fullscreen (not the video): it says so (QA round 8 iPad L2).
+  final bool exits;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -1946,36 +2080,60 @@ class _AdOverlay extends StatelessWidget {
         Positioned(
           left: 16,
           top: 12,
-          child: PointerInterceptor(
-            child: _RoundIcon(icon: Icons.arrow_back_ios_new_rounded, label: 'Back', onTap: onBack, size: 40),
-          ),
+          child: PointerInterceptor(child: _AdBack(onTap: onBack, exits: exits)),
         ),
       Positioned(
         top: 10,
         left: 0,
         right: 0,
-        child: IgnorePointer(
-          child: Center(
-            child: Semantics(
-              label: 'Ad playing. Your video continues after it.',
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  explain ? 'Ad · Your video continues after it.' : 'Ad',
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: IgnorePointer(child: Center(child: _AdLabel(explain: explain))),
       ),
     ],
   );
 }
+
+/// The way back during an ad: Back, or Exit fullscreen in fullscreen.
+class _AdBack extends StatelessWidget {
+  const _AdBack({required this.onTap, required this.exits});
+  final VoidCallback onTap;
+  final bool exits;
+
+  @override
+  Widget build(BuildContext context) => _RoundIcon(
+    icon: exits ? Icons.fullscreen_exit_rounded : Icons.arrow_back_ios_new_rounded,
+    label: exits ? 'Exit fullscreen' : 'Back',
+    onTap: onTap,
+    size: 40,
+  );
+}
+
+/// The "Ad" pill (screen readers hear [adNotice] when the ad starts).
+class _AdLabel extends StatelessWidget {
+  const _AdLabel({required this.explain});
+  final bool explain;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Container(
+      key: const ValueKey('ad-label'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(6)),
+      child: Text(
+        explain ? 'Ad · Your video continues after it.' : 'Ad',
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    ),
+  );
+}
+
+/// The least black band above a fullscreen picture that takes the ad's way back
+/// and label (a 40 px button with a margin).
+const adBandMin = 52.0;
+
+/// The black band above the video in the immersive layout (web fullscreen, a
+/// sideways phone) of a [width] x [height] page: where the picture is shorter
+/// than the page.
+double immersiveTopBand(double width, double height) => math.max(0, (height - videoHeightFor(width, height, immersive: true)) / 2);
 
 /// The video's thumbnail in place of a player YouTube refused (native only).
 class _RefusedVideo extends StatelessWidget {
@@ -2002,10 +2160,16 @@ class _RefusedVideo extends StatelessWidget {
 @visibleForTesting
 Widget? playerStatusMessage(PlayerSession s, {double fontSize = 13}) {
   if (s.adShowing) {
-    return Text(
-      'Ad. Your video continues after it.',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: StColors.muted, fontSize: fontSize),
+    // Under the video, off YouTube's frame: a live region is safe here.
+    return Semantics(
+      liveRegion: true,
+      label: adNotice,
+      excludeSemantics: true,
+      child: Text(
+        'Ad. Your video continues after it.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: StColors.muted, fontSize: fontSize),
+      ),
     );
   }
   if (s.playerStuck) {

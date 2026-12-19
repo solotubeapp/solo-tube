@@ -302,7 +302,8 @@ void main() {
       await tapOverVideo(t, find.bySemanticsLabel('Transcript'));
       final panel = t.getRect(find.byKey(const ValueKey('side-panel')));
       expect(t.getRect(overlaySubs).right, lessThanOrEqualTo(panel.left));
-      final scrubber = find.byType(Slider);
+      // Narrow left of the panel: the times alone (QA round 8 Android L1).
+      final scrubber = find.byKey(const ValueKey('scrubber-times'));
       expect(t.getRect(scrubber).right, lessThanOrEqualTo(panel.left));
       expect(t.takeException(), isNull);
       await closePlayer(t);
