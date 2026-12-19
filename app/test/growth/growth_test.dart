@@ -291,6 +291,11 @@ void main() {
       expect(await c.read(referralProvider.future), isNull);
     });
 
+    test("an account whose token is still a guest's reads as a guest", () async {
+      final c = await container(growth: _RefusingGrowth());
+      expect(await c.read(referralProvider.future), isNull);
+    });
+
     test('a share link falls back to the long link when the server is unreachable', () async {
       final g = FakeGrowth()..linksOffline = true;
       final c = await container(growth: g);
@@ -301,4 +306,10 @@ void main() {
       expect(u.url, endsWith('/clip/c1'));
     });
   });
+}
+
+/// The server answers 403: the token is still a guest's.
+class _RefusingGrowth extends FakeGrowth {
+  @override
+  Future<ReferralInfo> referral() async => throw const RedeemException('sign_in_required');
 }

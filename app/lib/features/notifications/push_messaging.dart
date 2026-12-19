@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'system_notifications.dart';
+import '../../core/platform/app_platform.dart';
 
 /// The device's push channel (FCM / APNs), behind an interface so the rest of the app
 /// and the tests never touch the plugin.
@@ -65,7 +66,7 @@ class FirebasePushMessaging implements PushMessaging {
   static Map<String, String> _data(RemoteMessage m) => {for (final e in m.data.entries) e.key: '${e.value}'};
 
   @override
-  bool get supported => !kIsWeb;
+  bool get supported => !AppPlatform.isWeb;
 
   bool _allowed(NotificationSettings s) =>
       s.authorizationStatus == AuthorizationStatus.authorized || s.authorizationStatus == AuthorizationStatus.provisional;

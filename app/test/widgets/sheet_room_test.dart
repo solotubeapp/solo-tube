@@ -89,6 +89,37 @@ void main() {
       expect(t.getSize(find.byKey(const ValueKey('second'))).height, 360);
     });
 
+    testWidgets('a sheet opened from a sheet whose room follows the screen follows it too', (t) async {
+      final room = ValueNotifier<double?>(360);
+      addTearDown(room.dispose);
+      await pumpApp(
+        t,
+        Scaffold(
+          body: LiveSheetRoom(
+            room: room,
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAppSheet<void>(
+                  context: context,
+                  builder: (_) => const SheetSurface(key: ValueKey('second'), child: SizedBox(height: 2000)),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      expect(t.getSize(find.byKey(const ValueKey('second'))).height, 360);
+      room.value = 500; // the screen turned: the subtitle line moved
+      await t.pump();
+      expect(t.getSize(find.byKey(const ValueKey('second'))).height, 500, reason: 'the open sheet follows');
+      room.value = null;
+      await t.pump();
+      expect(t.getSize(find.byKey(const ValueKey('second'))).height, 1180 * 0.9, reason: 'no room: its own height');
+    });
+
     testWidgets('without a room the sheet uses its own height', (t) async {
       late BuildContext inner;
       await pumpApp(

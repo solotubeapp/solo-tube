@@ -238,12 +238,7 @@ class _FeedList extends ConsumerWidget {
               itemBuilder: (context, i) {
                 if (i < headers.length) return headers[i];
                 i -= headers.length;
-                if (i >= rows) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                  );
-                }
+                if (i >= rows) return LoadMoreRow(onShown: ctrl.loadMore);
                 if (columns == 1) return VideoCardTile(video: s.items[i]);
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

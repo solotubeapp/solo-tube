@@ -203,11 +203,12 @@ class _SheetButton extends StatelessWidget {
 class _GoogleMark extends StatelessWidget {
   const _GoogleMark();
   @override
-  Widget build(BuildContext context) => const SizedBox(width: 18, height: 18, child: CustomPaint(painter: _GPainter()));
+  Widget build(BuildContext context) => const SizedBox(width: 18, height: 18, child: CustomPaint(painter: GoogleMarkPainter()));
 }
 
-class _GPainter extends CustomPainter {
-  const _GPainter();
+/// Paints Google's "G" in its four colours; it never changes, so never repaints.
+class GoogleMarkPainter extends CustomPainter {
+  const GoogleMarkPainter();
   @override
   void paint(Canvas canvas, Size size) {
     final r = Rect.fromLTWH(1.8, 1.8, size.width - 3.6, size.height - 3.6);
@@ -225,5 +226,5 @@ class _GPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GPainter old) => false;
+  bool shouldRepaint(GoogleMarkPainter old) => false;
 }

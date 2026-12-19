@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'colors.dart';
+import '../core/platform/app_platform.dart';
 
 ThemeData buildTheme(Brightness b) => b == Brightness.dark ? _dark : _light;
 
@@ -44,7 +44,7 @@ ThemeData _build(StPalette p) {
     scaffoldBackgroundColor: p.bg,
     colorScheme: scheme,
     dividerColor: b == Brightness.light ? p.border : null,
-    splashFactory: splashFactoryFor(web: kIsWeb),
+    splashFactory: splashFactoryFor(web: AppPlatform.isWeb),
     // Full-size touch targets everywhere (QA round 5: tap targets). Flutter picks
     // these from the platform, and a browser it can't place (an iPhone Safari it
     // reads as desktop, or a desktop window) got compact 40 px buttons with no

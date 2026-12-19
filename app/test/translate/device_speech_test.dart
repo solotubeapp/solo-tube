@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/translate/pronouncer.dart';
+import 'package:solo_tube/models/models.dart';
 
 import '../just_audio_clip_player_test.dart' show FakeAudioPlayer;
 import '../support/fakes.dart' show FakeRepo;
@@ -94,20 +95,51 @@ void main() {
     expect(players.single.disposed, isTrue);
   });
 
-  test('a session that cannot be configured still plays the clip', () async {
-    messenger.setMockMethodCallHandler(_session, (m) async => throw PlatformException(code: 'no session'));
-    final clip = JustAudioClipPlayer(createPlayer: () => FakeAudioPlayer([]), web: false);
+  test('a session that cannot be configured (nor released) still plays the clip', () async {
+    final played = <String>[];
+    final players = <FakeAudioPlayer>[];
+    var asked = 0;
+    final clip = JustAudioClipPlayer(
+      createPlayer: () {
+        final f = FakeAudioPlayer(played);
+        players.add(f);
+        return f;
+      },
+      web: false,
+      audioSession: () async {
+        asked++;
+        throw PlatformException(code: 'no session');
+      },
+    );
     await clip.play(Uri.parse('https://cdn.example.com/b.mp3'));
+    expect(played, ['https://cdn.example.com/b.mp3']);
+    players.single.end(); // releasing the session fails quietly too
+    await pumpEventQueue();
+    expect(asked, 2);
     await clip.dispose();
   });
 
   test('the app pronouncer looks words up for audio only and is disposed with its scope', () async {
     SharedPreferences.setMockInitialValues({});
     final local = LocalStore(await SharedPreferences.getInstance());
-    final repo = FakeRepo();
+    final repo = _LookupRepo();
     final c = ProviderContainer(overrides: [localStoreProvider.overrideWithValue(local), repositoryProvider.overrideWithValue(repo)]);
     final p = c.read(pronouncerProvider);
     expect(p, isA<Pronouncer>());
+    // A word without a recording: looked up (audio only, in the learner's language),
+    // then spoken by the device voice.
+    await p.speak('think', Voice.us);
+    expect(repo.lookups, [('think', 'vi', true)]);
+    expect(ttsLog(), contains('speak think'));
     c.dispose();
   });
+}
+
+class _LookupRepo extends FakeRepo {
+  final lookups = <(String, String, bool)>[];
+  @override
+  Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async {
+    lookups.add((word, lang, audioOnly));
+    return DictEntry.fromJson({'lemma': word, 'meaning': ''});
+  }
 }

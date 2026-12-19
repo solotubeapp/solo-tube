@@ -10,6 +10,7 @@ import 'package:solo_tube/features/translate/pronouncer.dart';
 import 'package:solo_tube/models/clip.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/learning.dart';
+import 'package:solo_tube/models/premium.dart' show TranslateResult;
 
 import '../support/fake_audio.dart';
 
@@ -135,6 +136,9 @@ class FakeRepo with FollowChangeEvents implements SoloRepository {
   }
 
   @override
+  Future<TranslateResult> translate(String word, String lang) async => TranslateResult(await lookup(word, lang));
+
+  @override
   Future<DictEntry> lookup(String word, String lang, {bool audioOnly = false}) async =>
       DictEntry(lemma: word.toLowerCase(), ipaUs: '/test/', ipaUk: '/test/', pos: 'noun', meaning: 'nghĩa', definition: '', tip: '');
 
@@ -176,6 +180,9 @@ class FakePlayback extends ClipPlayback {
   Future<void> playerRate(double r) async => calls.add('rate:$r');
 
   void tick(double t) => onTick(t);
+
+  /// The player reports playing ([p]) or not.
+  void reportPlaying(bool p) => onPlaying(p);
   void fail() => onError();
 
   /// The player reports an ad ([on]) or the clip's video again, read at [at].

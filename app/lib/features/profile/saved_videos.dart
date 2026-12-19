@@ -47,11 +47,6 @@ class SavedVideosNotifier extends Notifier<List<ListedVideo>> {
     return [for (final v in (j['items'] as List? ?? const [])) ListedVideo.fromJson((v as Map).cast<String, dynamic>())];
   }
 
-  bool isSaved(String videoId) => state.any((v) => v.video.id == videoId);
-
-  /// Saves or unsaves [video]; returns the new saved state.
-  Future<bool> toggle(VideoCard video) => setSaved(video, !isSaved(video.id));
-
   Future<bool> setSaved(VideoCard video, bool saved) async {
     _adopt(ref.read(authServiceProvider).current);
     final rest = state.where((v) => v.video.id != video.id);

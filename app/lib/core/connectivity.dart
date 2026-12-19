@@ -32,9 +32,14 @@ class NetworkStatus {
   final bool checking;
 }
 
+/// The client of [networkProbeProvider]: short timeouts, every status is an answer.
+final networkProbeDioProvider = Provider<Dio>(
+  (ref) => Dio(BaseOptions(connectTimeout: const Duration(seconds: 5), receiveTimeout: const Duration(seconds: 5), validateStatus: (_) => true)),
+);
+
 /// Asks the server whether it can be reached (any HTTP answer counts).
 final networkProbeProvider = Provider<Future<bool> Function()>((ref) {
-  final dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 5), receiveTimeout: const Duration(seconds: 5), validateStatus: (_) => true));
+  final dio = ref.watch(networkProbeDioProvider);
   final url = AppConfig.isStatic ? '${AppConfig.staticBase}/theme.json' : '${AppConfig.apiBase}/healthz';
   return () async {
     try {

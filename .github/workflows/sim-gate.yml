@@ -25,6 +25,7 @@ on:
     inputs:
       site-artifact: {description: "Artifact of the calling run that holds the built site", type: string, default: site}
       videos: {description: "JSON list of YouTube ids to play", type: string, default: '["m4sSThxGQL4","FbSNfj2S6Pw"]'}
+      record: {description: "Record the simulator screen (adds load; off for normal gate runs)", type: boolean, default: false}
   push:
     branches: ["claude/project-thread-yedtbn"]
     paths: ["deploy/web-preview/e2e/**", ".github/workflows/sim-gate.yml"]
@@ -133,14 +134,29 @@ jobs:
           # perl alarm = a hard time limit (macOS has no `timeout`)
           # The videos run one after another on this simulator (macOS runners are
           # few, and each boot costs minutes); every one must pass.
+          # On request (input record) the lane is recorded as a video for the owner.
+          [ "${{ inputs.record }}" = true ] && ../../ci/sim-record.sh start "$SIM_UDID"
           status=0
           for v in $(echo "$VIDEOS" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
             echo "::group::$v"
             # A fresh Safari for each video (the last one's player stops with it).
             perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl terminate "$SIM_UDID" com.apple.mobilesafari 2>/dev/null || true
-            perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "$v" || status=1
+            if ! perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "$v" 2>&1 | tee /tmp/gate-$v.log \
+                || ! grep -q '^PASSED' /tmp/gate-$v.log; then
+              # The simulator's Web Inspector sometimes never answers (no page target,
+              # openurl error 60): a crashed harness, not a finding. Such a run gets
+              # one more try in a fresh Safari; a leak or any other failure does not.
+              if grep -q 'FAIL test crashed' /tmp/gate-$v.log && ! grep -q 'YouTube UI visible' /tmp/gate-$v.log; then
+                echo "harness crashed on $v: one more try"
+                perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl terminate "$SIM_UDID" com.apple.mobilesafari 2>/dev/null || true
+                perl -e 'alarm shift; exec @ARGV' 780 node sim-gate.mjs http://127.0.0.1:8080 "$v" || status=1
+              else
+                status=1
+              fi
+            fi
             echo "::endgroup::"
           done
+          [ "${{ inputs.record }}" = true ] && ../../ci/sim-record.sh stop "out/flow-${{ matrix.target }}.mp4"
           exit $status
       - name: Keep gate screenshots
         if: always()

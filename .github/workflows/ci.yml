@@ -95,7 +95,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -116,7 +116,9 @@ jobs:
         with: {node-version: 22}
       - run: go vet ./...
       - name: Tests (race detector, coverage of every package by every test)
-        run: go test -race -count=1 -coverpkg=./... -coverprofile=cover.out ./...
+        # One package at a time: the packages share one test database and Redis db (each
+        # resets the schema), so side by side they block each other.
+        run: go test -race -count=1 -p 1 -timeout 30m -coverpkg=./... -coverprofile=cover.out ./...
         env:
           TEST_DATABASE_URL: postgres://solotube:solotube@localhost:5432/solotube_test?sslmode=disable
           TEST_REDIS_URL: redis://localhost:6379/15
@@ -173,7 +175,7 @@ jobs:
         timeout-minutes: 5
       - uses: actions/setup-java@v4
         timeout-minutes: 5
-        with: {distribution: temurin, java-version: "17"}
+        with: {distribution: temurin, java-version: "21"}
       # Gradle's dependency cache: Maven Central answers 429 to runners now and then
       # (see android.yml).
       - uses: gradle/actions/setup-gradle@v4

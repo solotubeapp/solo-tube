@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,6 +27,7 @@ import 'limit_sheet.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/nav.dart';
 import '../../widgets/tap_target.dart';
+import '../../core/platform/app_platform.dart';
 
 /// Opens dictation (all sentences, or one video's), or the "come back tomorrow"
 /// sheet over the current screen when today's Free sentences are used up. Entry
@@ -180,7 +180,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen> {
   void refocusAfterTurn() {
     if (!mounted || _result != null || _fieldKey.currentContext == null) return;
     if (_focus.hasFocus) {
-      if (!kIsWeb) return; // natively the moved field keeps its focus and keyboard
+      if (!AppPlatform.isWeb) return; // natively the moved field keeps its focus and keyboard
       // Flutter still has the focus; the browser's field may not: hand it over again.
       _focus.unfocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {

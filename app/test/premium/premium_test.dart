@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/auth/auth_service.dart';
+import 'package:solo_tube/core/config.dart';
 import 'package:solo_tube/core/device_identity.dart';
 import 'package:solo_tube/core/entitlements.dart';
 import 'package:solo_tube/core/onboarding_gate.dart';
+import 'package:solo_tube/core/platform/app_platform.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/premium/billing.dart';
@@ -18,8 +22,10 @@ import 'package:solo_tube/features/premium/premium_screen.dart';
 import 'package:solo_tube/features/premium/purchase_controller.dart';
 import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/models/premium.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import '../support/fakes.dart';
+import '../support/fake_url_launcher.dart';
 import '../support/harness.dart';
 
 /// A store that the test drives.
@@ -48,10 +54,18 @@ class FakeBilling implements Billing {
   Stream<List<StorePurchase>> get updates => ctrl.stream;
   @override
   Future<bool> available() async => storeAvailable;
+  /// Errors the store answers with.
+  Object? plansError, buyError, restoreError;
+
   @override
-  Future<List<StorePlan>> plans() async => storePlans;
+  Future<List<StorePlan>> plans() async {
+    if (plansError != null) throw plansError!;
+    return storePlans;
+  }
+
   @override
   Future<void> buy(StorePlan plan, {String? accountId}) async {
+    if (buyError != null) throw buyError!;
     bought.add((plan.productId, accountId));
     final r = onBuy?.call(plan);
     if (r != null) scheduleMicrotask(() => ctrl.add(r));
@@ -60,6 +74,7 @@ class FakeBilling implements Billing {
   @override
   Future<void> restore() async {
     restores++;
+    if (restoreError != null) throw restoreError!;
     final r = onRestore?.call();
     if (r != null) scheduleMicrotask(() => ctrl.add(r));
   }
@@ -403,6 +418,41 @@ void main() {
     });
   });
 
+  group('store failures', () {
+    test('plans that fail to load, a purchase that cannot start and a failed restore each say so', () async {
+      final (c, billing, _, _) = await container();
+      final ctrl = c.read(purchaseControllerProvider.notifier);
+      billing.plansError = Exception('network');
+      await ctrl.loadPlans();
+      expect(c.read(purchaseControllerProvider).storeReady, isFalse);
+      expect(c.read(purchaseControllerProvider).message, 'Plans couldn’t be loaded from the store. Check your connection and try again.');
+
+      billing.buyError = Exception('sheet');
+      await ctrl.buy(billing.storePlans.first);
+      expect(c.read(purchaseControllerProvider).phase, PurchasePhase.idle);
+      expect(c.read(purchaseControllerProvider).message, 'The purchase couldn’t start. Try again.');
+
+      billing.restoreError = Exception('network');
+      await ctrl.restore();
+      expect(c.read(purchaseControllerProvider).phase, PurchasePhase.idle);
+      expect(c.read(purchaseControllerProvider).message, 'Purchases couldn’t be restored. Check your connection and try again.');
+    });
+
+    test('the app sells through the platform store only where there is one', () {
+      addTearDown(AppPlatform.reset);
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(c.read(billingProvider), isA<NoBilling>(), reason: 'flutter test: no store plugin');
+      AppPlatform.hasStore = true;
+      // A platform without a store plugin, so nothing reaches a channel.
+      debugDefaultTargetPlatformOverride = TargetPlatform.fuchsia;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final c2 = ProviderContainer();
+      addTearDown(c2.dispose);
+      expect(c2.read(billingProvider), isA<InAppBilling>());
+    });
+  });
+
   group('Premium screen', () {
     final now = DateTime(2026, 12, 18, 9);
 
@@ -609,6 +659,68 @@ void main() {
       await pumpApp(tester, location: '/premium', now: now, repo: repo);
       await tester.pumpAndSettle();
       expect(find.text('Your 12-month plan ends on 18/12/2027. It won’t renew. This is a store test purchase.'), findsOneWidget);
+    });
+
+    testWidgets('a purchase that cannot start is said and felt (a haptic tap)', (tester) async {
+      final haptics = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') haptics.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final billing = FakeBilling()..buyError = Exception('sheet');
+      await pumpApp(tester, location: '/premium', now: now, repo: StoreRepo(), overrides: [billingProvider.overrideWithValue(billing)]);
+      await tester.tap(find.byKey(const ValueKey('premium-cta')));
+      await tester.pumpAndSettle();
+      expect(find.text('The purchase couldn’t start. Try again.'), findsOneWidget);
+      expect(haptics.last, 'HapticFeedbackType.mediumImpact', reason: 'the CTA itself taps lightly');
+    });
+
+    testWidgets('Premium without a store plan (an invite bonus) says how long it lasts', (tester) async {
+      final repo = FakeRepo()..entitlementAnswer = Entitlement(isPremium: true, accountPremium: true, premiumUntil: premiumUntil, device: DeviceAccess.ok);
+      await pumpApp(tester, location: '/premium', now: now, repo: repo);
+      expect(find.text('Premium until 18/12/2027.'), findsOneWidget);
+      expect(find.text('Manage subscription'), findsNothing);
+    });
+
+    testWidgets('Premium with no end date is simply on', (tester) async {
+      final repo = FakeRepo()..entitlementAnswer = const Entitlement(isPremium: true, accountPremium: true, device: DeviceAccess.ok);
+      await pumpApp(tester, location: '/premium', now: now, repo: repo);
+      expect(find.text('Premium is on for this account.'), findsOneWidget);
+    });
+
+    testWidgets('a free trial says when the plan starts, and whether it was cancelled', (tester) async {
+      final repo = FakeRepo()..entitlementAnswer = premiumEnt(trial: true);
+      await pumpApp(tester, location: '/premium', now: now, repo: repo);
+      expect(find.text('Free trial until 18/12/2027. Then your 12-month plan starts.'), findsOneWidget);
+    });
+
+    testWidgets('a cancelled trial says the plan will not start', (tester) async {
+      final repo = FakeRepo()..entitlementAnswer = premiumEnt(trial: true, autoRenew: false);
+      await pumpApp(tester, location: '/premium', now: now, repo: repo);
+      expect(find.text('Free trial until 18/12/2027. Then your 12-month plan starts unless you cancelled it.'), findsOneWidget);
+    });
+
+    testWidgets('Manage subscription opens the store the plan was bought in', (tester) async {
+      final launcher = useFakeUrlLauncher();
+      final repo = FakeRepo()..entitlementAnswer = premiumEnt();
+      await pumpApp(tester, location: '/premium', now: now, repo: repo);
+      await tester.scrollUntilVisible(find.text('Manage subscription'), 200);
+      await tester.tap(find.text('Manage subscription'));
+      await tester.pumpAndSettle();
+      expect(launcher.opened.single.$1,
+          'https://play.google.com/store/account/subscriptions?sku=${PremiumProducts.twelveMonths}&package=${AppConfig.androidPackage}');
+      expect(launcher.opened.single.$2, PreferredLaunchMode.externalApplication);
+      // A launcher that fails leaves the page as it is.
+      launcher.error = Exception('no browser');
+      await tester.tap(find.text('Manage subscription'));
+      await tester.pumpAndSettle();
+      expect(find.text('You’re Premium'), findsOneWidget);
+    });
+
+    test('an App Store plan is managed in the App Store', () {
+      const s = SubscriptionInfo(platform: 'apple', productId: PremiumProducts.sixMonths, status: 'active');
+      expect(manageSubscriptionUrl(s).toString(), 'https://apps.apple.com/account/subscriptions');
     });
   });
 }

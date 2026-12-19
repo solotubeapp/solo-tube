@@ -29,7 +29,7 @@ class FlashcardScreen extends ConsumerStatefulWidget {
 }
 
 class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
-  late final FlashcardSession _session;
+  late FlashcardSession _session;
   late final SavedWordsNotifier _words;
   final _focus = FocusNode();
   final _card = GlobalKey<_SwipeCardState>();
@@ -73,6 +73,19 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
     while (!_session.finished && _words.find(_session.current!) == null) {
       _session.skip();
     }
+  }
+
+  /// Another round with the words that are due now, in place: replacing the route
+  /// with itself kept this screen (and its finished session) when /flashcards was the
+  /// first page, as after a reload or a link.
+  void _again() {
+    _words.endSession();
+    setState(() {
+      _session = FlashcardSession.forWords(ref.read(savedWordsProvider), ref.read(clockProvider)());
+      _shown++;
+      _shownAt = DateTime.now();
+    });
+    _words.beginSession();
   }
 
   void _undo() {
@@ -164,7 +177,7 @@ class _FlashcardScreenState extends ConsumerState<FlashcardScreen> {
                   ),
                 )
               else if (finished)
-                Expanded(child: _Summary(session: _session, onUndo: _session.canUndo ? _undo : null))
+                Expanded(child: _Summary(session: _session, onUndo: _session.canUndo ? _undo : null, onAgain: _again))
               else
                 Expanded(
                   child: LayoutBuilder(
@@ -835,8 +848,11 @@ class _RoundButton extends StatelessWidget {
 // ---------------------------------------------------------------- summary
 
 class _Summary extends ConsumerWidget {
-  const _Summary({required this.session, this.onUndo});
+  const _Summary({required this.session, required this.onAgain, this.onUndo});
   final FlashcardSession session;
+
+  /// Starts another round with the words due now.
+  final VoidCallback onAgain;
 
   /// Takes back the last answer (QA round 4 #14: a wrong grade on the last card
   /// could not be undone).
@@ -908,7 +924,7 @@ class _Summary extends ConsumerWidget {
           ],
           const Spacer(),
           if (dueLeft > 0) ...[
-            SecondaryButton(label: 'Review $dueLeft more', onPressed: () => pushReplacementInHistory(context, '/flashcards')),
+            SecondaryButton(label: 'Review $dueLeft more', onPressed: onAgain),
             const SizedBox(height: 10),
           ],
           PrimaryButton(label: 'Done', onPressed: () => _leave(context)),

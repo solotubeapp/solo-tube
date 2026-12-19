@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solo_tube/features/share/share_card.dart';
+import 'package:solo_tube/core/platform/browser_host.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/seasonal/seasonal_controller.dart';
@@ -25,7 +26,9 @@ import 'package:solo_tube/theme/colors.dart';
 import 'package:solo_tube/theme/seasonal.dart';
 import 'package:solo_tube/theme/seasonal_art.dart';
 
+import '../discover/fakes.dart' show card;
 import '../support/contrast.dart';
+import '../support/fake_browser.dart';
 import '../support/fakes.dart';
 import '../support/harness.dart' show loadFonts;
 
@@ -309,6 +312,25 @@ void main() {
       });
     });
 
+    test('the pack changes when a window closes and the next one opens, while the app is open', () {
+      fakeAsync((async) {
+        var clock = ict(2026, 12, 26, 23);
+        late ProviderContainer c;
+        seasonContainer(now: clock, source: FakeSource(() => SeasonalFetch(packs: schedule)), clock: () => clock).then((v) => c = v);
+        async.flushMicrotasks();
+        final seen = <String?>[];
+        c.listen(activeSeasonProvider, (_, next) => seen.add(next?.id), fireImmediately: true);
+        async.flushMicrotasks();
+        expect(c.read(activeSeasonProvider)?.id, 'noel');
+        // Midnight: Noël ends, New Year starts (the boundary timer, 1 s after).
+        clock = clock.add(const Duration(hours: 1, seconds: 1));
+        async.elapse(const Duration(hours: 1, seconds: 1));
+        expect(c.read(activeSeasonProvider)?.id, 'new_year');
+        expect(seen.last, 'new_year');
+        expect(c.read(seasonalThemeProvider).tick, 1);
+      });
+    });
+
     test('refresh(ifOlderThan) skips a fresh config', () async {
       final src = FakeSource(() => SeasonalFetch(packs: [schedule.first], etag: '"t1"'));
       final c = await seasonContainer(now: now, source: src);
@@ -335,6 +357,24 @@ void main() {
       expect(c.read(seasonalEffectsOnProvider), isFalse);
       expect(c.read(seasonalShareCardThemeProvider)(Brightness.dark), isNull);
       expect(c.read(localStoreProvider).settings[SeasonalPrefsNotifier.themesKey], false);
+    });
+
+    test('in a season the share card takes the pack\'s look', () async {
+      final c = await seasonContainer(
+        now: now,
+        source: FakeSource(() => SeasonalFetch(packs: [schedule.first])),
+      );
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      final pack = c.read(activeSeasonProvider)!;
+      for (final b in Brightness.values) {
+        final theme = c.read(seasonalShareCardThemeProvider)(b)!;
+        final want = ShareCardTheme.seasonal(pack, b);
+        expect(theme.brightness, b);
+        expect(theme.background, want.background);
+        expect(theme.text, want.text);
+        expect(theme.decoration, isNotNull);
+      }
     });
 
     test('Effects off keeps the theme; the server can turn effects off too', () async {
@@ -387,6 +427,31 @@ void main() {
       final bogus = await seasonContainer(now: now, preview: 'easter');
       expect(bogus.read(activeSeasonProvider), isNull);
     });
+
+    test('?theme= for a pack the server lists shows that pack (its colours and playlist), forced now', () async {
+      final c = await seasonContainer(now: now, preview: 'tet', source: FakeSource(() => SeasonalFetch(packs: schedule)));
+      c.listen(activeSeasonProvider, (_, _) {});
+      await settle();
+      final pack = c.read(activeSeasonProvider)!;
+      expect(pack.id, 'tet');
+      expect(pack.forced, isTrue);
+      expect(pack.activeAt(now), isTrue);
+      expect(pack.name, schedule[2].name);
+    });
+
+    test('the preview is read from the web page address, in debug builds only', () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(c.read(seasonalPreviewProvider), isNull, reason: 'not on the web');
+      useWeb(host: FakeBrowserHost(locationHref: 'https://app.test/home?theme=tet'));
+      final web = ProviderContainer();
+      addTearDown(web.dispose);
+      expect(web.read(seasonalPreviewProvider), 'tet');
+      BrowserHost.instance = FakeBrowserHost(locationHref: 'https://app.test/home?theme=');
+      final empty = ProviderContainer();
+      addTearDown(empty.dispose);
+      expect(empty.read(seasonalPreviewProvider), isNull);
+    });
   });
 
   group('Home decoration', () {
@@ -438,6 +503,15 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
       await tester.pump(const Duration(milliseconds: 16));
       expect(tester.binding.hasScheduledFrame, isFalse, reason: 'the ticker stops after its run');
+      // Back in the app: another run.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse, reason: 'not on leaving');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump(const Duration(milliseconds: 16));
     });
 
     testWidgets('Effects off: art only', (tester) async {
@@ -570,7 +644,14 @@ void main() {
   });
 
   group('playlist screen', () {
-    Future<void> pumpPlaylist(WidgetTester tester, String id, {List<SeasonalPack> listed = const [], Object? error, bool light = false}) async {
+    Future<void> pumpPlaylist(
+      WidgetTester tester,
+      String id, {
+      List<SeasonalPack> listed = const [],
+      Object? Function()? error,
+      List<VideoCard> videos = const [],
+      bool light = false,
+    }) async {
       final c = await seasonContainer(
         now: ict(2026, 12, 18, 9),
         source: FakeSource(() => SeasonalFetch(packs: listed)),
@@ -592,8 +673,9 @@ void main() {
             parent: c,
             overrides: [
               seasonalPlaylistProvider.overrideWith((ref, id) async {
-                if (error != null) throw error;
-                return const <VideoCard>[];
+                final e = error?.call();
+                if (e != null) throw e;
+                return videos;
               }),
             ],
           ),
@@ -618,8 +700,18 @@ void main() {
     }
 
     testWidgets('the server does not know the season: not found', (tester) async {
-      await pumpPlaylist(tester, 'tet', error: const NotFoundException());
+      await pumpPlaylist(tester, 'tet', error: () => const NotFoundException());
       expect(find.text('Playlist not found'), findsOneWidget);
+    });
+
+    testWidgets('a playlist that could not load offers Try again, which shows its videos', (tester) async {
+      Object? failure = Exception('offline');
+      await pumpPlaylist(tester, 'tet', error: () => failure, videos: [card('vidtet00001', title: 'Tết at home')]);
+      expect(find.text("Can't load this playlist"), findsOneWidget);
+      failure = null;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tết at home'), findsOneWidget);
     });
 
     testWidgets('a season that is not on now still says its videos are a sample (static preview)', (tester) async {

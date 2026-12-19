@@ -336,6 +336,87 @@ void main() {
     });
   });
 
+  group('identities and the outbox', () {
+    test("a guest's word saved offline is sent to the account they sign in to once, not twice", () async {
+      final e = await makeEnv(now: () => now);
+      e.repo.offline = true;
+      await e.words.save(word('commute', savedAt: now));
+      await e.words.save(word('grind', savedAt: now));
+      await e.words.sync();
+      expect(e.words.pendingChanges, 2);
+      e.repo.offline = false;
+      e.auth.switchTo(const AuthState(AuthKind.account, uid: 'acct-1'));
+      await settle();
+      await e.words.sync();
+      await settle();
+      expect(e.repo.calls.where((c) => c == 'put commute'), hasLength(1));
+      expect(e.repo.calls.where((c) => c == 'put grind'), hasLength(1));
+      expect(e.words.pendingChanges, 0);
+    });
+
+    test("an account's parked changes and a guest's unsent ones (words and answers) all go to the account", () async {
+      final e = await makeEnv(auth: FakeAuth(state: const AuthState(AuthKind.account, uid: 'acct-1')), now: () => now);
+      e.repo.offline = true;
+      await e.words.save(word('grind', savedAt: now));
+      // Signed out offline: parked for acct-1.
+      e.auth.switchTo(const AuthState(AuthKind.guest, uid: 'guest-9'));
+      await settle();
+      await e.words.sync();
+      // The guest saves a word and answers its flashcard, still offline.
+      await e.words.save(word('punctual', savedAt: now));
+      e.words.review('punctual', Rating.good);
+      await settle();
+      // The guest signs in to acct-1 and is online again.
+      e.repo.offline = false;
+      e.auth.switchTo(const AuthState(AuthKind.account, uid: 'acct-1'));
+      await settle();
+      await e.words.sync();
+      await settle();
+      expect(e.repo.server.keys, containsAll(['grind', 'punctual']));
+      expect(e.repo.reviews.map((r) => r['lemma']), ['punctual']);
+      expect(e.read(savedWordsProvider).map((w) => w.key).toSet(), {'grind', 'punctual'});
+      expect(e.words.pendingChanges, 0);
+    });
+
+    test('a change of a kind this version does not know (from a newer app) is dropped, not retried', () async {
+      final e = await makeEnv(
+        now: () => now,
+        prefs: {
+          'words_sync': jsonEncode({
+            'owner': 'guest-1',
+            'cursor': '0',
+            'outbox': [
+              {'op': 'archive', 'key': 'commute'},
+            ],
+          }),
+        },
+      );
+      await settle();
+      expect(e.words.pendingChanges, 1);
+      await e.words.sync();
+      await settle();
+      expect(e.words.pendingChanges, 0);
+      expect(e.repo.calls.where((c) => c.contains('commute')), isEmpty);
+    });
+
+    test('a word over the limit that reaches the server from another device is no longer marked', () async {
+      final repo = FakeRepo()
+        ..limit = 1
+        ..putRejections = {'grind'};
+      repo.serverPut(word('other'));
+      final e = await makeEnv(repo: repo);
+      await e.words.save(word('grind'));
+      await e.words.sync();
+      await settle();
+      expect(e.read(wordsOverLimitProvider), {'grind'});
+      repo.serverPut(word('grind')); // saved on a Premium device meanwhile
+      await e.words.sync();
+      await settle();
+      expect(e.read(wordsOverLimitProvider), isEmpty);
+      expect(e.words.contains('grind'), isTrue);
+    });
+  });
+
   group('reviews', () {
     test('a review reschedules on the device, counts for the streak and syncs', () async {
       final e = await makeEnv(now: () => now);
@@ -406,6 +487,9 @@ void main() {
       expect(label(7), 'In 1 week');
       expect(label(16), 'In 2 weeks');
       expect(label(45), 'In 1 month');
+      expect(label(100), 'In 3 months');
+      expect(label(400), 'In 1 year');
+      expect(label(800), 'In 2 years');
       expect(dueLabel(word('x', card: reviewCard(local, inDays: 30, stability: 30)), local), 'Mastered');
     });
   });

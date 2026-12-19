@@ -32,6 +32,12 @@ class FakeAudioPlayer extends Fake implements AudioPlayer {
   /// What the next play() does.
   String mode = 'plays'; // plays | refused
 
+  /// Errors pause() and dispose() fail with.
+  Object? pauseError, disposeError;
+
+  /// The platform reports a playback error on the state stream.
+  void streamError(Object err) => _states.addError(err);
+
   void _emit() => _states.add(PlayerState(_playing, _ps));
 
   /// The browser refuses the pending play() (NotAllowedError).
@@ -89,6 +95,7 @@ class FakeAudioPlayer extends Fake implements AudioPlayer {
   @override
   Future<void> pause() async {
     log.add('pause');
+    if (pauseError != null) throw pauseError!;
     _playing = false;
     _emit();
     final c = _playCall;
@@ -98,6 +105,7 @@ class FakeAudioPlayer extends Fake implements AudioPlayer {
   @override
   Future<void> dispose() async {
     log.add('dispose');
+    if (disposeError != null) throw disposeError!;
     disposed = true;
     _playing = false;
     final c = _playCall;
@@ -374,6 +382,57 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         expect(played, ['$base/a/us.mp3']);
         expect(players.single.disposed, isTrue);
+      });
+    });
+  });
+
+  group('platform errors', () {
+    test('an error from the player while starting fails the play (so the device voice speaks)', () {
+      fakeAsync((async) {
+        final p = player(web: true);
+        Object? error;
+        p.play(url).catchError((Object e) {
+          error = e;
+        });
+        async.flushMicrotasks();
+        fake().streamError(StateError('decoder failed'));
+        async.flushMicrotasks();
+        expect(error, isA<StateError>());
+      });
+    });
+
+    test('an error after the clip started playing is only logged', () {
+      fakeAsync((async) {
+        final p = player(web: false);
+        var done = false;
+        Object? error;
+        p.play(url).then((_) => done = true, onError: (Object e) {
+          error = e;
+          return false;
+        });
+        async.flushMicrotasks();
+        expect(done, isTrue);
+        fake().refuse(); // play() fails late (the stream dropped mid-clip)
+        async.flushMicrotasks();
+        expect(error, isNull);
+      });
+    });
+
+    test('a player that fails to pause or to be disposed does not break stop() or dispose()', () {
+      fakeAsync((async) {
+        final p = player(web: false);
+        p.play(url);
+        async.flushMicrotasks();
+        fake()
+          ..pauseError = StateError('gone')
+          ..disposeError = StateError('gone');
+        Object? error;
+        p.stop().catchError((Object e) => error = e);
+        async.flushMicrotasks();
+        p.dispose().catchError((Object e) => error = e);
+        async.flushMicrotasks();
+        expect(error, isNull);
+        expect(fake().log, containsAllInOrder(['pause', 'dispose']));
       });
     });
   });

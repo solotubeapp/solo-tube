@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import
 
 import 'package:solo_tube/app.dart';
+import 'package:solo_tube/bootstrap.dart';
 import 'package:solo_tube/auth/auth_service.dart';
 import 'package:solo_tube/auth/firebase_auth_service.dart';
 import 'package:solo_tube/auth/local_auth.dart';
@@ -19,25 +20,20 @@ import 'package:solo_tube/core/onboarding_gate.dart';
 import 'package:solo_tube/core/orientation.dart';
 import 'package:solo_tube/core/platform/back_trap.dart';
 import 'package:solo_tube/core/platform/browser_bar.dart';
+import 'package:solo_tube/core/platform/app_platform.dart';
+import 'package:solo_tube/core/platform/browser_host.dart';
+import 'package:solo_tube/core/platform/browser_host_stub.dart';
 import 'package:solo_tube/core/platform/browser_fullscreen.dart';
-import 'package:solo_tube/core/platform/browser_fullscreen_stub.dart';
 import 'package:solo_tube/core/platform/browser_history.dart';
-import 'package:solo_tube/core/platform/browser_history_stub.dart';
 import 'package:solo_tube/core/platform/legacy_hash.dart';
 import 'package:solo_tube/core/platform/online_events.dart';
-import 'package:solo_tube/core/platform/online_events_stub.dart';
 import 'package:solo_tube/core/platform/route_back_trap.dart';
 import 'package:solo_tube/core/platform/screen_size.dart';
-import 'package:solo_tube/core/platform/screen_size_stub.dart';
 import 'package:solo_tube/core/platform/web_files.dart';
-import 'package:solo_tube/core/platform/web_files_stub.dart';
 import 'package:solo_tube/core/platform/web_share.dart';
-import 'package:solo_tube/core/platform/web_share_stub.dart';
 import 'package:solo_tube/core/platform/web_url.dart';
-import 'package:solo_tube/core/platform/web_url_stub.dart';
 import 'package:solo_tube/core/platform/youtube_embed.dart';
 import 'package:solo_tube/core/platform/yt_direct.dart';
-import 'package:solo_tube/core/platform/yt_direct_stub.dart';
 import 'package:solo_tube/core/pos.dart';
 import 'package:solo_tube/core/providers.dart';
 import 'package:solo_tube/core/share_link.dart';

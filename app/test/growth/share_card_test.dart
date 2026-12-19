@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -19,6 +20,7 @@ import 'package:solo_tube/models/models.dart';
 import 'package:solo_tube/theme/app_theme.dart';
 import 'package:solo_tube/widgets/logo.dart';
 
+import '../support/fake_browser.dart';
 import '../support/fakes.dart' show FakeAuth;
 import '../support/harness.dart' show loadFonts;
 import '../support/touch_area.dart';
@@ -82,7 +84,7 @@ final cards = <ShareCardData>[
   return (d.getUint32(16), d.getUint32(20));
 }
 
-Future<ProviderContainer> _container({FakeGrowth? growth}) async {
+Future<ProviderContainer> _container({FakeGrowth? growth, List<Override> overrides = const []}) async {
   SharedPreferences.setMockInitialValues({});
   final local = LocalStore(await SharedPreferences.getInstance());
   final c = ProviderContainer(
@@ -90,6 +92,7 @@ Future<ProviderContainer> _container({FakeGrowth? growth}) async {
       localStoreProvider.overrideWithValue(local),
       authServiceProvider.overrideWithValue(FakeAuth()),
       growthRepositoryProvider.overrideWithValue(growth ?? FakeGrowth()),
+      ...overrides,
     ],
   );
   addTearDown(c.dispose);
@@ -166,6 +169,55 @@ void main() {
     }
   }
 
+  group('share text', () {
+    final clip = (cards[1] as ClipCardData).clip;
+    test('a clip names its title, or the video\'s when it has none, and the channel', () {
+      expect(ClipCardData(clip).shareText, 'Why rent in London is so high · Rail Stories. Learn English with bilingual subtitles on Solo Tube:');
+      final untitled = Clip(
+        id: clip.id,
+        videoId: clip.videoId,
+        startSec: clip.startSec,
+        endSec: clip.endSec,
+        firstCue: clip.firstCue,
+        lastCue: clip.lastCue,
+        title: '',
+        level: clip.level,
+        quality: clip.quality,
+        video: clip.video,
+      );
+      expect(ClipCardData(untitled).shareText, startsWith('I tried living on \$10 a day in London · Rail Stories.'));
+      expect(ClipCardData(clip).title, 'A clip on Solo Tube');
+      expect(ClipCardData(clip).fileName, 'solo-tube-clip.png');
+    });
+
+    test('a word and a streak', () {
+      expect((cards[2] as WordCardData).shareText, 'commute — đi lại (đi làm hằng ngày). Learn English words from real YouTube videos on Solo Tube:');
+      expect((cards[2] as WordCardData).title, 'A word from Solo Tube');
+      expect(const WordCardData(word: 'a', meaning: 'b').cta, 'Learn it on Solo Tube');
+      expect((cards[3] as StreakCardData).shareText, 'I’m on a 45-day streak learning English with real YouTube videos on Solo Tube!');
+      expect(const StreakCardData(days: 0, tzOffsetMinutes: 0).shareText, 'I’m learning English with real YouTube videos on Solo Tube.');
+      expect((cards[3] as StreakCardData).title, 'My Solo Tube streak');
+    });
+  });
+
+  testWidgets('a clip card shows the spoken line and its translation', (tester) async {
+    final clip = (cards[1] as ClipCardData).clip;
+    Future<void> show(ClipCardData d) => tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: FittedBox(child: ShareCard(data: d, theme: ShareCardTheme.dark, url: null)),
+        ),
+      ),
+    );
+    await show(ClipCardData(clip, line: 'Rent is high.', lineNative: 'Tiền thuê cao.'));
+    expect(find.text('“Rent is high.”'), findsOneWidget);
+    expect(find.text('Tiền thuê cao.'), findsOneWidget);
+    await show(ClipCardData(clip, line: 'Rent is high.'));
+    expect(find.text('“Rent is high.”'), findsOneWidget);
+    expect(find.text('Tiền thuê cao.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('long text stays on the card', (tester) async {
     await tester.runAsync(loadFonts);
     final long = SentenceCardData(
@@ -235,13 +287,19 @@ void main() {
   });
 
   group('Share screen', () {
-    Future<(ProviderContainer, FakeGrowth)> pumpScreen(WidgetTester tester, ShareCardData data, {FakeGrowth? growth, bool light = false}) async {
+    Future<(ProviderContainer, FakeGrowth)> pumpScreen(
+      WidgetTester tester,
+      ShareCardData data, {
+      FakeGrowth? growth,
+      bool light = false,
+      List<Override> overrides = const [],
+    }) async {
       await tester.runAsync(loadFonts);
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       final g = growth ?? FakeGrowth();
-      final c = await _container(growth: g);
+      final c = await _container(growth: g, overrides: overrides);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: c,
@@ -409,6 +467,87 @@ void main() {
       });
       await tester.pump();
       expect(find.text("Couldn't share or copy the link on this device. Copy it from here:"), findsOneWidget);
+    });
+
+    /// Taps [label] and lets the real image rendering run until [done].
+    Future<void> tapAndWait(WidgetTester tester, String label, bool Function() done) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.text(label).last);
+        for (var i = 0; i < 40 && !done(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
+    }
+
+    testWidgets('Save image hands the PNG alone to the share sheet (Save Image, Files)', (tester) async {
+      final calls = mockShare(tester);
+      await pumpScreen(tester, sentence);
+      await tapAndWait(tester, 'Save image', () => calls.isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(1));
+      expect('${calls.single.arguments}', contains('solo-tube-sentence.png'));
+      expect('${calls.single.arguments}', isNot(contains('https://solo.test')));
+    });
+
+    testWidgets('an image that cannot be made says so and nothing is shared', (tester) async {
+      final calls = mockShare(tester);
+      await pumpScreen(
+        tester,
+        sentence,
+        overrides: [cardPngRendererProvider.overrideWithValue((_) async => throw StateError('out of memory'))],
+      );
+      await tapAndWait(tester, 'Save image', () => find.byType(SnackBar).evaluate().isNotEmpty);
+      expect(find.text("Couldn't make the image. Try again."), findsOneWidget);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('Save image without a share sheet says so', (tester) async {
+      mockShare(tester, fail: true);
+      await pumpScreen(tester, sentence);
+      await tapAndWait(tester, 'Save image', () => find.byType(SnackBar).evaluate().isNotEmpty);
+      expect(find.text("Couldn't save the image on this device."), findsOneWidget);
+    });
+
+    group('in a browser', () {
+      testWidgets('Share sends the PNG and the link through the Web Share API', (tester) async {
+        final host = useWeb(host: FakeBrowserHost())!;
+        await pumpScreen(tester, sentence);
+        await tapAndWait(tester, 'Share', () => host.shares.isNotEmpty);
+        expect(host.shares, hasLength(1));
+        final shared = host.shares.single;
+        expect(shared.file!.name, 'solo-tube-sentence.png');
+        expect(shared.file!.mime, 'image/png');
+        expect(shared.text, endsWith(' https://solo.test/s/Ab3dE6gH'));
+        expect(shared.title, sentence.title);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+
+      testWidgets('a browser that cannot share files copies the link', (tester) async {
+        useWeb(host: FakeBrowserHost()..canShareFiles = false);
+        final copied = mockClipboard(tester);
+        await pumpScreen(tester, sentence);
+        await tapAndWait(tester, 'Share', () => copied.isNotEmpty);
+        expect(copied, ['https://solo.test/s/Ab3dE6gH']);
+        expect(find.text('Link copied. Save the image to post it as a story.'), findsOneWidget);
+      });
+
+      testWidgets('Save image downloads the PNG', (tester) async {
+        final host = useWeb(host: FakeBrowserHost())!;
+        await pumpScreen(tester, sentence);
+        await tapAndWait(tester, 'Save image', () => host.downloads.isNotEmpty);
+        expect(host.downloads.single.name, 'solo-tube-sentence.png');
+        expect(host.objectUrls.values.single.mime, 'image/png');
+        expect(find.text('Image downloaded'), findsOneWidget);
+      });
+
+      testWidgets('a refused download says so', (tester) async {
+        useWeb(host: FakeBrowserHost()..downloadError = StateError('blocked'));
+        await pumpScreen(tester, sentence);
+        await tapAndWait(tester, 'Save image', () => find.byType(SnackBar).evaluate().isNotEmpty);
+        expect(find.text("Couldn't download the image."), findsOneWidget);
+      });
     });
 
     testWidgets('offline: the card carries the long app link', (tester) async {

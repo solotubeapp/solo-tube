@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'package:solo_tube/core/app_frame.dart';
 import 'package:solo_tube/core/config.dart';
 import 'package:solo_tube/core/orientation.dart';
 import 'package:solo_tube/data/install_secrets.dart';
+import 'package:solo_tube/data/install_secrets_stub.dart' as stub;
 import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/features/notifications/push_messaging.dart';
 import 'package:solo_tube/features/notifications/system_notifications.dart';
@@ -102,6 +104,15 @@ void main() {
       expect(again.deviceId, id);
       expect(again.deviceKey, key);
       expect(again.pendingMerge?.$1, 'guest-token');
+
+      // A value set to null is gone, for this launch and the next.
+      await secrets.set(InstallSecrets.keys.first, null);
+      expect(secrets.get(InstallSecrets.keys.first), isNull);
+      expect((await AsyncInstallSecrets.open(SharedPreferencesAsync())).get(InstallSecrets.keys.first), isNull);
+    });
+
+    test('the web build has no Android backup to keep the secrets out of', () async {
+      expect(await stub.openAndroidInstallSecrets(), isNull);
     });
 
     test('a restored install (old phone\'s preferences, empty install store) gets a new id and key', () async {
@@ -247,6 +258,16 @@ void main() {
       expect(calls, isEmpty);
       expect(await n.openSettings(), isTrue);
       expect(launched.toString(), 'app-settings:');
+    });
+
+    test('without a platform given it follows the one the app runs on', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await SystemNotifications(launch: (_) async => true).show(title: 'x', body: 'y');
+      expect(calls, isEmpty, reason: 'iOS shows foreground pushes itself');
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await SystemNotifications().show(title: 'x', body: 'y');
+      expect(calls.single.method, 'show');
     });
 
     test('Android opens the app\'s notification settings through the activity', () async {

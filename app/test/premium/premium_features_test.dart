@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +17,8 @@ import 'package:solo_tube/data/local_store.dart';
 import 'package:solo_tube/data/repository.dart';
 import 'package:solo_tube/data/static_repository.dart';
 import 'package:solo_tube/features/premium/premium_startup.dart';
+import 'package:solo_tube/bootstrap.dart' show appRetry;
+import 'package:solo_tube/features/premium/premium_screen.dart';
 import 'package:solo_tube/features/premium/stats_screen.dart';
 import 'package:solo_tube/features/words/words_pdf.dart';
 import 'package:solo_tube/models/models.dart';
@@ -109,6 +113,47 @@ void main() {
       });
     }
 
+    Future<FakeRepo> pumpFailing(WidgetTester tester, Object error) async {
+      final repo = FakeRepo()
+        ..statsError = error
+        ..entitlementAnswer = const Entitlement(isPremium: true, device: DeviceAccess.ok);
+      await pumpApp(
+        tester,
+        location: '/stats',
+        now: now,
+        repo: repo,
+        retry: appRetry,
+        prefs: {
+          'settings': jsonEncode({'dev_premium': true}),
+        },
+      );
+      await tester.pumpAndSettle();
+      return repo;
+    }
+
+    testWidgets('the server says Premium is needed on this device: the way to Premium, asked once', (tester) async {
+      final repo = await pumpFailing(tester, const PremiumRequiredException());
+      expect(find.text('Detailed stats need Premium on this device.'), findsOneWidget);
+      expect(repo.calls.where((c) => c.startsWith('stats')), hasLength(1));
+      await tester.tap(find.text('See Premium'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PremiumScreen>(find.byType(PremiumScreen)).feature, 'Detailed stats');
+    });
+
+    testWidgets('a failed load offers Try again; pulling down reloads the stats', (tester) async {
+      final repo = await pumpFailing(tester, DioException(requestOptions: RequestOptions(path: '/v1/me/stats'), response: Response<void>(requestOptions: RequestOptions(path: '/v1/me/stats'), statusCode: 400)));
+      expect(find.text('Couldn’t load your stats. Check your connection.'), findsOneWidget);
+      repo
+        ..statsError = null
+        ..statsAnswer = sampleStats();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('3h 25m'), findsOneWidget);
+      await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(repo.calls.where((c) => c.startsWith('stats')), hasLength(3));
+    });
+
     testWidgets('Free: a blurred teaser and the way to Premium, no stats call', (tester) async {
       final repo = FakeRepo();
       await pumpApp(tester, location: '/stats', now: now, repo: repo, light: true);
@@ -188,6 +233,24 @@ void main() {
       final empty = await buildWordsPdf(const [], fonts: fonts, now: now);
       expect(latin1.decode(empty).startsWith('%PDF'), isTrue);
     });
+
+    test("the export builds the PDF with the app's fonts and hands it to the share sheet, named for the day", () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final shared = <Map<Object?, Object?>>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(const MethodChannel('net.nfet.printing'), (call) async {
+        if (call.method == 'sharePdf') shared.add(call.arguments as Map<Object?, Object?>);
+        return 1;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(const MethodChannel('net.nfet.printing'), null));
+      await exportWordsPdf([word('commute', meaning: 'quãng đường đi làm')], now: now);
+      expect(shared.single['name'], 'solo-tube-words-2026-12-18.pdf');
+      expect(latin1.decode((shared.single['doc'] as List<int>).take(5).toList()), '%PDF-');
+      // Without a date it is named for today.
+      final today = DateTime.now();
+      await exportWordsPdf(const []);
+      expect(shared.last['name'], wordsPdfName(today));
+    });
   });
 
   group('startup', () {
@@ -229,6 +292,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.calls, contains('entitlement'));
       expect(h.container.read(entitlementProvider).hasAccountPremium, isFalse);
+
+      // Coming back to the app right after a refresh does not ask the server again.
+      repo.calls.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(repo.calls, isNot(contains('entitlement')));
     });
 
     test('device ids live on the device', () async {

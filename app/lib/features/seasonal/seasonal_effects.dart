@@ -96,10 +96,6 @@ class _SeasonalEffectLayerState extends State<SeasonalEffectLayer> with SingleTi
     super.dispose();
   }
 
-  /// Whether a run is playing (tests).
-  @visibleForTesting
-  bool get running => _ticker.isActive;
-
   final _self = GlobalKey();
 
   /// Where the [SeasonalEffectLayer.keepClear] widgets are, in this layer's space.

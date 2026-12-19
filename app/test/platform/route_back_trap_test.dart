@@ -101,6 +101,17 @@ void main() {
       expect(h.routerSaw, [0]);
     });
 
+    test('arming an armed trap only swaps its callback (no second entry)', () {
+      final h = FakeHistory();
+      final events = <String>[];
+      final trap = BackTrap(h)..arm(() => events.add('first'));
+      trap.arm(() => events.add('second'));
+      expect(h.index, 1);
+      h.pressBack();
+      expect(events, ['second']);
+      trap.dispose();
+    });
+
     test('close with onlyIf false keeps the entry (the app moved on)', () {
       final h = FakeHistory();
       final trap = BackTrap(h)..arm(() {});
@@ -175,6 +186,23 @@ void main() {
                               },
                               child: const Text('Go'),
                             ),
+                            // Replaces the sheet with a full-screen overlay.
+                            TextButton(
+                              onPressed: () => Navigator.of(c).pushReplacement(
+                                MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('the overlay'))),
+                              ),
+                              child: const Text('Swap'),
+                            ),
+                            // A page over the open sheet.
+                            TextButton(onPressed: () => context.push('/other'), child: const Text('Page')),
+                            // A sheet inside that must not close now.
+                            TextButton(
+                              onPressed: () => showAppSheet<void>(
+                                context: c,
+                                builder: (_) => const PopScope(canPop: false, child: SheetSurface(child: Text('busy sheet'))),
+                              ),
+                              child: const Text('Busy'),
+                            ),
                           ],
                         ),
                       ),
@@ -227,6 +255,49 @@ void main() {
       expect(find.text('the sheet'), findsNothing);
       expect(h.routerSaw, isNotEmpty, reason: 'the Back went through the sheet\'s stale entry to the router');
       expect(h.listener, isNull, reason: 'no trap is left listening');
+    });
+
+    testWidgets('a sheet replaced by an overlay hands its entry over: Back closes the overlay', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Swap'));
+      await tester.pumpAndSettle();
+      expect(find.text('the overlay'), findsOneWidget);
+      expect(h.index, 1, reason: "the sheet's entry dropped, the overlay's added");
+      h.pressBack();
+      await tester.pumpAndSettle();
+      expect(find.text('the overlay'), findsNothing);
+      expect(h.routerSaw, isEmpty);
+    });
+
+    testWidgets('a sheet that refuses to close keeps its place for the next Back', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Busy'));
+      await tester.pumpAndSettle();
+      expect(find.text('busy sheet'), findsOneWidget);
+      expect(h.index, 2);
+      h.pressBack();
+      await tester.pumpAndSettle();
+      expect(find.text('busy sheet'), findsOneWidget);
+      expect(h.index, 2, reason: 'armed again: a new entry for the next Back (it was not: the next Back changed the page under the sheet)');
+      expect(h.routerSaw, isEmpty);
+      h.pressBack();
+      await tester.pumpAndSettle();
+      expect(find.text('busy sheet'), findsOneWidget);
+      expect(h.routerSaw, isEmpty);
+    });
+
+    testWidgets('a Back for a sheet under another page takes the sheet away, not the page', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Page'));
+      await tester.pumpAndSettle();
+      expect(find.text('route:other'), findsOneWidget);
+      h.pressBack();
+      await tester.pumpAndSettle();
+      expect(find.text('route:other'), findsOneWidget);
+      expect(h.routerSaw, isEmpty);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('the sheet'), findsNothing, reason: 'the sheet was removed under the page');
     });
 
     testWidgets('closing the sheet to go to another page keeps that navigation', (tester) async {

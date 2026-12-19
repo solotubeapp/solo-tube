@@ -39,8 +39,6 @@ class DictationToken {
   /// What the learner typed for it ('' for correct and missing words).
   final String typed;
 
-  bool get isRight => mark == WordMark.correct || mark == WordMark.typo;
-
   @override
   String toString() => '${mark.name}(${[if (text.isNotEmpty) text, if (typed.isNotEmpty) '<$typed>'].join(' ')})';
 }

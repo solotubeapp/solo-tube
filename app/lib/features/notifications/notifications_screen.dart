@@ -26,7 +26,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(inboxProvider.notifier).refresh());
+    // A first read loads the list itself; a list kept from an earlier visit is reloaded.
+    if (ref.read(inboxProvider).loadedOnce) Future.microtask(() => ref.read(inboxProvider.notifier).refresh());
   }
 
   @override

@@ -76,10 +76,10 @@ class ReferralNotifier extends AsyncNotifier<ReferralInfo?> {
     if (!auth.signedIn) return null;
     try {
       return await repo.referral();
-    } on RedeemException catch (e) {
-      // The token is still a guest's (sign-in in progress): same as a guest.
-      if (e.code == 'sign_in_required') return null;
-      rethrow;
+    } on RedeemException {
+      // referral() refuses only with sign_in_required: the token is still a guest's
+      // (sign-in in progress), same as a guest.
+      return null;
     }
   }
 

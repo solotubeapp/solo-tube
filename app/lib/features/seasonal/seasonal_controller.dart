@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/config.dart';
 import '../../core/providers.dart';
 import '../../theme/seasonal.dart';
+import '../../core/platform/app_platform.dart';
+import '../../core/platform/browser_host.dart';
 
 /// Seasonal themes (wave 3): which pack Home shows, and the learner's switches.
 ///
@@ -114,9 +116,9 @@ final seasonalClockProvider = Provider<DateTime Function()>((ref) => DateTime.no
 /// `?theme=tet` (or `?theme=none`) on the web: forces a pack for a visual check. Only
 /// in debug builds and the static preview, never in a production build.
 final seasonalPreviewProvider = Provider<String?>((ref) {
-  if (!kIsWeb || !(kDebugMode || AppConfig.isStatic || const bool.fromEnvironment('THEME_PREVIEW'))) return null;
-  final v = Uri.base.queryParameters['theme'];
-  return v == null || v.isEmpty ? null : v;
+  if (!AppPlatform.isWeb || !(kDebugMode || AppConfig.isStatic || const bool.fromEnvironment('THEME_PREVIEW'))) return null;
+  final v = Uri.tryParse(BrowserHost.instance?.locationHref ?? '')?.queryParameters['theme'] ?? '';
+  return v.isEmpty ? null : v;
 });
 
 @immutable

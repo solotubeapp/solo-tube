@@ -30,9 +30,15 @@ const cityId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
 class ScreensRepo extends FakeRepo {
   var followed = <ChannelSummary>[];
   final muted = <String, bool>{};
+  bool followedFails = false;
+  int followedCalls = 0;
 
   @override
-  Future<List<ChannelSummary>> followedChannels() async => followed;
+  Future<List<ChannelSummary>> followedChannels() async {
+    followedCalls++;
+    if (followedFails) throw Exception('offline');
+    return followed;
+  }
 
   @override
   Future<ChannelSummary> channel(String id) async =>
@@ -124,8 +130,155 @@ Future<void> loadInter() async {
   await loader.load();
 }
 
+/// The inbox fails until [fail] is cleared.
+class _FailingInboxRepo extends ScreensRepo {
+  bool fail = true;
+  int calls = 0;
+  @override
+  Future<InboxPage> notifications({String? cursor}) async {
+    calls++;
+    if (fail) throw Exception('offline');
+    return super.notifications(cursor: cursor);
+  }
+}
+
+/// Two pages of inbox rows: 20 today, then 20 more behind a cursor.
+class _PagedInboxRepo extends ScreensRepo {
+  final cursors = <String?>[];
+  @override
+  Future<InboxPage> notifications({String? cursor}) async {
+    cursors.add(cursor);
+    final base = cursor == null ? 0 : 20;
+    return InboxPage([for (var i = 0; i < 20; i++) inboxItem('${base + i}')], cursor == null ? 'next' : null, 0);
+  }
+}
+
 void main() {
   setUpAll(loadInter);
+  group('notifications screen corners', () {
+    testWidgets('Back goes to the page below', (t) async {
+      await pump(t, '/notifications', ScreensRepo());
+      await t.tap(find.byTooltip('Back'));
+      await t.pumpAndSettle();
+      expect(find.text('HOME'), findsOneWidget);
+    });
+
+    testWidgets('a failed inbox offers Try again, which loads it', (t) async {
+      final repo = _FailingInboxRepo()..inbox = [inboxItem('1')];
+      await pump(t, '/notifications', repo);
+      expect(find.text("Can't load notifications"), findsOneWidget);
+      expect(repo.readCalls, isEmpty, reason: 'nothing is marked read while the list failed');
+      expect(find.byTooltip('Notification settings'), findsNothing);
+      repo.fail = false;
+      await t.tap(find.text('Try again'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Video 1'), findsOneWidget);
+      expect(repo.calls, 2, reason: 'one load on opening, one on Try again');
+    });
+
+    testWidgets('opening the inbox loads it once; coming back reloads it', (t) async {
+      final repo = _FailingInboxRepo()..fail = false;
+      final (_, router) = await pump(t, '/notifications', repo);
+      expect(repo.calls, 1);
+      router.pop();
+      await t.pumpAndSettle();
+      router.push('/notifications');
+      await t.pumpAndSettle();
+      expect(repo.calls, 2);
+    });
+
+    testWidgets('the empty inbox sends the learner to search', (t) async {
+      await pump(t, '/notifications', ScreensRepo());
+      await t.tap(find.text('Find channels'));
+      await t.pumpAndSettle();
+      expect(find.byType(SearchScreen), findsOneWidget);
+    });
+
+    testWidgets('scrolling near the end loads the next page once', (t) async {
+      final repo = _PagedInboxRepo();
+      await pump(t, '/notifications', repo);
+      expect(repo.cursors, [null]);
+      await t.drag(find.byType(ListView), const Offset(0, -3000));
+      await t.pumpAndSettle();
+      expect(repo.cursors, [null, 'next']);
+      await t.drag(find.byType(ListView), const Offset(0, -6000));
+      await t.pumpAndSettle();
+      expect(repo.cursors, [null, 'next'], reason: 'no cursor left, no more calls');
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('the gear opens the settings sheet; its channels row opens Following', (t) async {
+      final repo = ScreensRepo()..inbox = [inboxItem('1')];
+      await pump(t, '/notifications', repo);
+      await t.tap(find.byTooltip('Notification settings'));
+      await t.pumpAndSettle();
+      expect(find.text('Notification settings'), findsOneWidget);
+      expect(find.textContaining('At most 3 a day'), findsOneWidget);
+      await t.tap(find.text('Channels you follow'));
+      await t.pumpAndSettle();
+      expect(find.byType(FollowingScreen), findsOneWidget);
+    });
+
+    testWidgets('the bell opens the inbox', (t) async {
+      final c = ProviderContainer(
+        overrides: [
+          localStoreProvider.overrideWithValue(await memoryStore()),
+          repositoryProvider.overrideWithValue(ScreensRepo()),
+          authServiceProvider.overrideWithValue(FakeAuth()),
+        ],
+      );
+      addTearDown(c.dispose);
+      final r = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const Scaffold(body: NotificationBell())),
+          GoRoute(path: '/notifications', builder: (_, _) => const Scaffold(body: Text('INBOX'))),
+        ],
+      );
+      addTearDown(r.dispose);
+      await t.pumpWidget(UncontrolledProviderScope(container: c, child: MaterialApp.router(theme: buildTheme(Brightness.dark), routerConfig: r)));
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel('Notifications'));
+      await t.pumpAndSettle();
+      expect(find.text('INBOX'), findsOneWidget);
+    });
+  });
+
+  group('quiet hours picker', () {
+    testWidgets('Cancel on the first picker keeps the hours', (t) async {
+      final (c, _) = await pump(t, '/tiles', ScreensRepo());
+      await t.tap(find.text('Quiet hours'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(find.text('ALERTS UNTIL'), findsNothing);
+      expect(c.read(notificationSettingsProvider).activeStartMin, 8 * 60);
+    });
+
+    testWidgets('Cancel on the second picker keeps the hours', (t) async {
+      final (c, _) = await pump(t, '/tiles', ScreensRepo());
+      await t.tap(find.text('Quiet hours'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(c.read(notificationSettingsProvider).activeEndMin, 22 * 60);
+    });
+
+    testWidgets('the same start and end warn that alerts can come any time', (t) async {
+      final (c, _) = await pump(t, '/tiles', ScreensRepo());
+      final n = c.read(notificationSettingsProvider.notifier);
+      await n.update(c.read(notificationSettingsProvider).copyWith(activeStartMin: 9 * 60, activeEndMin: 9 * 60));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Quiet hours'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(find.text('Same start and end: alerts can come any time.'), findsOneWidget);
+    });
+  });
   testWidgets('search: recent searches and topics, then results and the empty state', (t) async {
     final repo = ScreensRepo()
       ..onSearch = (q, f, topic, cur) => q == 'walk'
@@ -473,9 +626,42 @@ void main() {
     });
   }
 
-  testWidgets('channels you follow: empty', (t) async {
+  testWidgets('channels you follow: empty; Find channels opens search', (t) async {
     await pump(t, '/following', ScreensRepo());
     expect(find.text('No channels yet'), findsOneWidget);
+    await t.tap(find.text('Find channels'));
+    await t.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+  });
+
+  testWidgets('channels you follow: a failed load offers Try again', (t) async {
+    final repo = ScreensRepo()..followedFails = true;
+    await pump(t, '/following', repo);
+    expect(find.text("Can't load your channels"), findsOneWidget);
+    repo
+      ..followedFails = false
+      ..followed = [const ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', following: true)];
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text('City Diaries'), findsOneWidget);
+  });
+
+  testWidgets('channels you follow: a pull reloads the list; a row opens the channel; Back goes back', (t) async {
+    final repo = ScreensRepo()..followed = [const ChannelSummary(id: cityId, title: 'City Diaries', thumbnailUrl: '', following: true)];
+    await pump(t, '/following', repo);
+    final calls = repo.followedCalls;
+    await t.fling(find.byType(ListView), const Offset(0, 400), 1500);
+    await t.pumpAndSettle();
+    expect(repo.followedCalls, calls + 1);
+    await t.tap(find.text('City Diaries'));
+    await t.pumpAndSettle();
+    expect(find.byType(ChannelScreen), findsOneWidget);
+    await t.tap(find.byTooltip('Back').first);
+    await t.pumpAndSettle();
+    expect(find.byType(FollowingScreen), findsOneWidget);
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text('HOME'), findsOneWidget);
   });
 
   testWidgets('channel page: videos latest or easiest first', (t) async {

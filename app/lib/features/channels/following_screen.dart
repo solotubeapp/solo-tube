@@ -59,6 +59,7 @@ class FollowingScreen extends ConsumerWidget {
                     : RefreshIndicator(
                         onRefresh: () => ref.refresh(followedChannelsProvider.future),
                         child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(), // a short list can be pulled too
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                           children: [
                             Text(

@@ -9,6 +9,7 @@ import '../../core/config.dart';
 import '../../core/providers.dart';
 import '../../models/discover_models.dart';
 import 'push_messaging.dart';
+import '../../core/platform/app_platform.dart';
 
 // ---------------------------------------------------------------- inbox
 
@@ -335,7 +336,7 @@ class NotifPermissionFlow {
       return false;
     }
     // Without push (web preview) the screen explains that alerts come with the app.
-    if (!push.supported && !AppConfig.isStatic && !kIsWeb) return false;
+    if (!push.supported && !AppConfig.isStatic && !AppPlatform.isWeb) return false;
     await local.setNotifPermissionAsked(true);
     open('/notifications/permission');
     return true;

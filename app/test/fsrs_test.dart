@@ -177,4 +177,8 @@ void main() {
     final fresh = FsrsCard.fresh(t0);
     expect(FsrsCard.fromJson(fresh.toJson()), fresh);
   });
+
+  test('intervals round like Python: halves go to the even neighbour', () {
+    expect([roundHalfEven(2.5), roundHalfEven(3.5), roundHalfEven(2.49), roundHalfEven(2.51), roundHalfEven(4.0)], [2, 4, 2, 3, 4]);
+  });
 }

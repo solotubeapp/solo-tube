@@ -163,6 +163,50 @@ void main() {
     expect(exported.single.length, sample().length);
   });
 
+  group('export corners', () {
+    final premium = {
+      'settings': jsonEncode({'dev_premium': true}),
+    };
+
+    testWidgets('nothing saved: no export button', (tester) async {
+      await pumpApp(tester, now: now, prefs: premium);
+      expect(find.byKey(const ValueKey('words-export')), findsNothing);
+    });
+
+    testWidgets('a failed PDF says so, and export works again after', (tester) async {
+      var fail = true, made = 0;
+      await pumpApp(
+        tester,
+        now: now,
+        words: sample(),
+        prefs: premium,
+        overrides: [
+          wordsPdfExporterProvider.overrideWithValue((w) async {
+            if (fail) throw StateError('no fonts');
+            made++;
+          }),
+        ],
+      );
+      await tester.tap(find.byTooltip('Export to PDF'));
+      await tester.pump();
+      expect(find.text('Couldn’t create the PDF. Try again.'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.byTooltip('Export to PDF'));
+      await tester.pumpAndSettle();
+      expect(made, 1);
+    });
+  });
+
+  testWidgets('an empty filter says what would be there', (tester) async {
+    await pumpApp(tester, now: now, words: [word('commute', card: reviewCard(now, inDays: 3))]);
+    await tester.tap(find.text('Review 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing to review right now. Nice work!'), findsOneWidget);
+    await tester.tap(find.text('Mastered 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Words you know well for weeks show up here.'), findsOneWidget);
+  });
+
   testWidgets('sheets from the Words tab cover the tab bar and are opaque', (tester) async {
     await pumpApp(tester, now: now, words: sample());
     final screen = tester.getSize(find.byType(MaterialApp));
@@ -244,6 +288,37 @@ void main() {
     expect(find.text('Removed 1 mastered word'), findsOneWidget);
     expect(h.words, hasLength(49));
     expect(await h.container.read(savedWordsProvider.notifier).save(word('extra')), SaveResult.saved);
+  });
+
+  testWidgets('the limit sheet\'s Premium option closes it and opens Premium', (tester) async {
+    final full = [for (var i = 0; i < 50; i++) word('w$i', card: reviewCard(now, inDays: 2))];
+    await pumpApp(tester, now: now, words: full);
+    showWordLimitSheet(tester.element(find.text('My words')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try Premium free for 7 days'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your word list is full'), findsNothing);
+    expect(find.byType(PremiumScreen), findsOneWidget);
+  });
+
+  testWidgets('the word detail sheet pronounces the word', (tester) async {
+    final h = await pumpApp(tester, now: now, words: sample());
+    await tester.tap(find.text('commute n.', findRichText: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Play pronunciation'));
+    await tester.pump();
+    expect(h.pronouncer.spoken, ['commute']);
+  });
+
+  testWidgets('a sentence without the saved form highlights the dictionary form', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(child: HighlightedSentence(sentence: 'I commute by train.', word: 'commuting', lemma: 'commute')),
+      ),
+    );
+    final rich = tester.widget<Text>(find.byType(Text)).textSpan! as TextSpan;
+    final bold = rich.children!.whereType<TextSpan>().singleWhere((s) => s.style?.fontWeight == FontWeight.w700);
+    expect(bold.text, 'commute');
   });
 
   testWidgets('the limit sheet opened from the player\'s word sheet keeps its room under the subtitle line (QA round 7 iPad M1)', (tester) async {

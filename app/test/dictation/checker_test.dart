@@ -192,4 +192,11 @@ void main() {
       expect(wordCount('  '), 0);
     });
   });
+
+  group('other apostrophes', () {
+    test("a word with an apostrophe that is no contraction matches without it", () {
+      expectAllRight("It is five o'clock.", 'it is five oclock');
+      expectAllRight("Yes ma'am.", "yes ma'am");
+    });
+  });
 }

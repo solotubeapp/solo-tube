@@ -112,6 +112,7 @@ class FakeRepo implements SoloRepository {
 
   // AI explain behaviour.
   ExplainFailure? explainFails;
+  Object? explainError; // any other failure (no connection)
   ExplainFailure? followupFails;
   int freeUsed = 0;
   bool chargesExplain = true; // false: a sentence explained before (free to re-open)
@@ -155,6 +156,7 @@ class FakeRepo implements SoloRepository {
     lastFocus = focus;
     await explainGate?.future;
     if (explainFails != null) throw ExplainException(explainFails!);
+    if (explainError != null) throw explainError!;
     if (chargesExplain) freeUsed++;
     return _result();
   }
@@ -294,7 +296,7 @@ Future<LocalStore> freshStore([Map<String, Object> values = const {}]) async {
 
 /// Wraps [child] in a ProviderScope + MaterialApp with the app theme.
 /// [routed]: [child] is the /dictation route of a router whose /words and /signin
-/// routes show "route:words" and "route:signin", so leaving the screen can be checked.
+/// routes show "route:words", "route:signin" and "route:premium FEATURE", so leaving the screen can be checked.
 Widget harness({
   required LocalStore local,
   required SoloRepository repo,
@@ -316,8 +318,16 @@ Widget harness({
               builder: (_, _) => const Scaffold(body: Text('route:words')),
             ),
             GoRoute(
+              path: '/home',
+              builder: (_, _) => const Scaffold(body: Text('route:home')),
+            ),
+            GoRoute(
               path: '/signin',
               builder: (_, _) => const Scaffold(body: Text('route:signin')),
+            ),
+            GoRoute(
+              path: '/premium',
+              builder: (_, s) => Scaffold(body: Text('route:premium ${s.uri.queryParameters['feature']}')),
             ),
           ],
         )

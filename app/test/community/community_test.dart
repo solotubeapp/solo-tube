@@ -64,7 +64,7 @@ class CommunityRepo extends FakeRepo implements CommunityRepository {
   final votes = <(int, bool)>[];
   final suggestions = <String>[];
   final reports = <(String, UnavailableReason)>[];
-  ChannelVoteException? voteError;
+  Object? voteError;
   Completer<void>? voteGate;
   SuggestResult Function(String)? onSuggest;
   int loads = 0;
@@ -263,6 +263,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('214'), findsOneWidget);
       expect(find.text('You’ve used your 3 votes this week.'), findsOneWidget);
+    });
+
+    testWidgets('a vote lost on the way is rolled back and the learner asked to try again', (tester) async {
+      final repo = CommunityRepo()..voteError = Exception('connection reset');
+      await pumpScreen(tester, voteScreen, repo: repo);
+      await tester.tap(find.text('Slow News Daily'));
+      await tester.pumpAndSettle();
+      expect(repo.votes, hasLength(1));
+      expect(find.text('214'), findsOneWidget, reason: 'the count it had');
+      expect(find.text('Couldn’t send your vote. Check your connection and try again.'), findsOneWidget);
     });
 
     testWidgets('guests get the sign-in sheet instead of a vote', (tester) async {
@@ -586,6 +596,60 @@ void main() {
       expect(ref.read(localStoreProvider).settings['guest_prompt_shown'], true);
     });
 
+    Future<void> openSheet(WidgetTester tester, AuthService auth) async {
+      await pumpScreen(
+        tester,
+        () => Scaffold(
+          body: Consumer(
+            builder: (context, r, _) => TextButton(
+              onPressed: () => showSignInSheet(context, r, icon: Icons.how_to_vote_rounded, title: 'Sign in to vote', body: 'Body'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        auth: auth,
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a sign-in that fails says why, and the buttons work again', (tester) async {
+      final auth = _FailingAuth()..error = const AuthException('That Google account is disabled.');
+      await openSheet(tester, auth);
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'busy while Google answers');
+      auth.gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('That Google account is disabled.'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.byType(SignInSheet), findsOneWidget);
+    });
+
+    testWidgets("Google's mark is drawn in its four colours and never repainted", (tester) async {
+      await openSheet(tester, SignInAuth());
+      final mark = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GoogleMarkPainter);
+      expect(
+        mark,
+        paints
+          ..arc(color: const Color(0xFFEA4335))
+          ..arc(color: const Color(0xFFFBBC05))
+          ..arc(color: const Color(0xFF34A853))
+          ..arc(color: const Color(0xFF4285F4))
+          ..rect(color: const Color(0xFF4285F4)),
+      );
+      expect(const GoogleMarkPainter().shouldRepaint(const GoogleMarkPainter()), isFalse);
+    });
+
+    testWidgets('an unexpected failure says something went wrong', (tester) async {
+      final auth = _FailingAuth()..error = StateError('plugin');
+      auth.gate.complete();
+      await openSheet(tester, auth);
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
+    });
+
     testWidgets('a preview without sign-in says so', (tester) async {
       await pumpScreen(
         tester,
@@ -604,4 +668,14 @@ void main() {
       expect(find.text('Continue with Google'), findsNothing);
     });
   });
+}
+
+class _FailingAuth extends SignInAuth {
+  Object error = StateError('none');
+  final gate = Completer<void>();
+  @override
+  Future<void> signInWithGoogle() async {
+    await gate.future;
+    throw error;
+  }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+import '../../core/platform/app_platform.dart';
 
 /// The player page Solo Tube loads instead of youtube_player_iframe's own: the same
 /// page (same bridge, same placeholders) that keeps YouTube's own UI (title bar,
@@ -34,7 +35,7 @@ class CroppedYoutubePlayerController extends YoutubePlayerController {
   @override
   Future<void> load({required YoutubePlayerParams params, String? baseUrl, String id = 'player'}) async {
     final page = await (_bundle ?? rootBundle).loadString(playerPageAsset);
-    final platform = kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
+    final platform = AppPlatform.isWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
     await webViewController.loadHtmlString(
       fillPlayerPage(page, {
         'playerId': id,

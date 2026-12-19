@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solo_tube/core/entitlements.dart';
 import 'package:solo_tube/core/streak.dart';
+import 'package:solo_tube/core/words.dart';
 import 'package:solo_tube/features/flashcards/flashcard_screen.dart';
 import 'package:solo_tube/models/fsrs.dart';
 import 'package:solo_tube/models/models.dart';
@@ -180,6 +181,83 @@ void main() {
   testWidgets('no words at all', (tester) async {
     await pumpApp(tester, location: '/flashcards', now: now);
     expect(find.text('No words to review'), findsOneWidget);
+  });
+
+  group('session corners', () {
+    testWidgets('a word deleted while its card waits is skipped', (tester) async {
+      final h = await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      await h.container.read(savedWordsProvider.notifier).remove('grind');
+      await tester.tap(find.byKey(const ValueKey('answer-Got it')));
+      await tester.pumpAndSettle();
+      expect(find.text('punctual'), findsOneWidget, reason: 'grind was deleted, so punctual is next');
+    });
+
+    testWidgets('keyboard: the left arrow is Study again', (tester) async {
+      await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(counter(tester, 'Study again'), '1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pumpAndSettle();
+      expect(counter(tester, 'Study again'), '1', reason: 'other keys do nothing');
+    });
+
+    testWidgets('screen readers answer through the card\'s actions', (tester) async {
+      await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      Map<CustomSemanticsAction, VoidCallback> actions() => tester
+          .widget<Semantics>(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Flashcard, tap to flip'))
+          .properties
+          .customSemanticsActions!;
+      actions()[const CustomSemanticsAction(label: 'Study again')]!();
+      await tester.pumpAndSettle();
+      expect(counter(tester, 'Study again'), '1');
+      actions()[const CustomSemanticsAction(label: 'Got it')]!();
+      await tester.pumpAndSettle();
+      expect(counter(tester, 'Got it'), '1');
+    });
+
+    testWidgets('Back leaves for My words', (tester) async {
+      await pumpApp(tester, location: '/flashcards', now: now, words: due3());
+      await tester.tap(find.byTooltip('Back to My words'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review flashcards'), findsOneWidget);
+    });
+
+    testWidgets('no words: Find a video goes Home', (tester) async {
+      await pumpApp(tester, location: '/flashcards', now: now);
+      await tester.tap(find.text('Find a video'));
+      await tester.pumpAndSettle();
+      expect(find.text('route:home'), findsOneWidget);
+    });
+
+    testWidgets('the back shows the dictionary definition when there is one', (tester) async {
+      final w = due3().first;
+      final withDef = SavedWord(
+        word: w.word,
+        entry: DictEntry(lemma: 'commute', ipaUs: '', ipaUk: '', pos: 'noun', meaning: w.entry.meaning, definition: 'a regular journey to work', tip: ''),
+        sentence: w.sentence,
+        videoId: w.videoId,
+        at: w.at,
+        savedAt: w.savedAt,
+        card: w.flashcard,
+      );
+      await pumpApp(tester, location: '/flashcards', now: now, words: [withDef]);
+      await tester.tap(find.text('Tap to flip').last);
+      await tester.pumpAndSettle();
+      expect(find.text('a regular journey to work'), findsOneWidget);
+    });
+
+    testWidgets('words that fell due during the session: the summary starts another round, also when the screen was opened by a link', (tester) async {
+      final h = await pumpApp(tester, location: '/flashcards', now: now, words: [due3().first]);
+      await h.container.read(savedWordsProvider.notifier).save(word('late', card: reviewCard(now, inDays: -0.2)));
+      await tester.tap(find.byKey(const ValueKey('answer-Got it')));
+      await tester.pumpAndSettle();
+      expect(find.text('Session complete'), findsOneWidget);
+      await tester.tap(find.text('Review 1 more'));
+      await tester.pumpAndSettle();
+      expect(find.text('late'), findsOneWidget);
+      expect(find.text('1 of 1'), findsOneWidget);
+    });
   });
 
   group('review #12 and #28', () {

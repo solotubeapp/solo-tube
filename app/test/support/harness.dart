@@ -82,6 +82,7 @@ Future<Harness> pumpApp(
   FakeRepo? repo,
   FakeAuth? auth,
   List<Override> overrides = const [],
+  Duration? Function(int, Object)? retry,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -97,6 +98,7 @@ Future<Harness> pumpApp(
   final pron = FakePronouncer();
   final clock = now ?? DateTime.now();
   final container = ProviderContainer(
+    retry: retry,
     overrides: [
       localStoreProvider.overrideWithValue(local),
       authServiceProvider.overrideWithValue(auth ?? FakeAuth()),
@@ -119,6 +121,7 @@ Future<Harness> pumpApp(
       GoRoute(path: '/watch/:id', builder: (_, s) => placeholder('watch ${s.pathParameters['id']} t=${s.uri.queryParameters['t']}')),
       // Profile pages (wave 2).
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+      GoRoute(path: '/settings/topics', builder: (_, _) => placeholder('topics')),
       GoRoute(path: '/saved', builder: (_, _) => const SavedVideosScreen()),
       GoRoute(path: '/history', builder: (_, _) => const WatchHistoryScreen()),
       GoRoute(path: '/following', builder: (_, _) => placeholder('following')),

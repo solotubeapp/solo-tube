@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +7,7 @@ import '../../core/app_frame.dart';
 import '../../core/words.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
+import '../../core/platform/app_platform.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.shell});
@@ -141,7 +141,7 @@ class TabBackToHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopScope<Object?>(
-    canPop: kIsWeb || shell.currentIndex == 0,
+    canPop: AppPlatform.isWeb || shell.currentIndex == 0,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) shell.goBranch(0);
     },

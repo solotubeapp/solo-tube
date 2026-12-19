@@ -37,9 +37,10 @@ import '../../widgets/speed_choices.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_target.dart';
 import '../../widgets/nav.dart';
+import '../../core/platform/app_platform.dart';
 
 /// The browser side of the web fullscreen; null in the native apps (tests fake it).
-final webFullscreenProvider = Provider<WebFullscreen?>((_) => kIsWeb ? const WebFullscreen() : null);
+final webFullscreenProvider = Provider<WebFullscreen?>((_) => AppPlatform.isWeb ? const WebFullscreen() : null);
 
 class PlayerScreen extends ConsumerStatefulWidget {
   const PlayerScreen({super.key, required this.videoId, this.startAt = 0});
@@ -453,7 +454,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       immersive: immersive,
       share: _transcriptOpen && mq.size.width > mq.size.height ? transcriptVideoShare : maxVideoShare,
     );
-    final nativeRefused = !kIsWeb && s.playerError != null;
+    final nativeRefused = !AppPlatform.isWeb && s.playerError != null;
     return PopScope(
       canPop: !s.pseudoFullscreen,
       onPopInvokedWithResult: (didPop, _) {
@@ -471,7 +472,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 Center(child: nativeRefused ? _RefusedVideo(session: s) : player),
                 // Natively the player is drawn in an overlay above this screen, so
                 // its back button lives in the player's overlay (PlayerOverlay).
-                if (!immersive && (kIsWeb || nativeRefused))
+                if (!immersive && (AppPlatform.isWeb || nativeRefused))
                   Positioned(left: 8, top: 8, child: _BackButton(onTap: () => popOrGo(context, '/home'))),
                 // YouTube's loading cover hides our controls until the video is cued:
                 // a loading sign over it, and where the page under the video is
@@ -1010,7 +1011,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
               return _AdOverlay(
                 // Fullscreen and a sideways phone hide the screen's back button, and
                 // natively the screen's is under the player: the overlay has one.
-                showBack: fullscreen || inFullscreen || !kIsWeb,
+                showBack: fullscreen || inFullscreen || !AppPlatform.isWeb,
                 onBack: inFullscreen ? s.exitFullscreen : widget.onLeave,
                 exits: inFullscreen,
                 // No band under the video to say it: the label does.
@@ -1094,7 +1095,7 @@ class _PlayerOverlayState extends ConsumerState<PlayerOverlay> {
                     ),
                     // Natively the screen's back button is under the player (see
                     // _portrait); this one stays visible with or without controls.
-                    if (!kIsWeb && !fullscreen && !s.pseudoFullscreen)
+                    if (!AppPlatform.isWeb && !fullscreen && !s.pseudoFullscreen)
                       Positioned(left: 8, top: 8, child: _BackButton(onTap: widget.onLeave)),
                     // Hidden controls stay reachable for VoiceOver / TalkBack (QA round 4
                     // #6): invisible buttons where the real ones were.

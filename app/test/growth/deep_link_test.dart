@@ -127,6 +127,20 @@ void main() {
     expect(find.text('route:/home'), findsOneWidget);
   });
 
+  testWidgets('/s/<id> offline says to check the connection; Try again opens it', (tester) async {
+    final growth = FakeGrowth()
+      ..links['Ab3dE6gH'] = const ResolvedLink(kind: 'sentence', path: '/watch/vid1?t=42')
+      ..resolveOffline = true;
+    final app = await _pump(tester, growth: growth);
+    await _open(tester, app, '/s/Ab3dE6gH');
+    expect(find.text("Couldn't open the link"), findsOneWidget);
+    expect(find.text('Check your connection and try again.'), findsOneWidget);
+    growth.resolveOffline = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('route:/watch/vid1?t=42'), findsOneWidget);
+  });
+
   testWidgets('in the static preview a short link says it opens in the app', (tester) async {
     final app = await _pump(tester, growth: FakeGrowth(online: false));
     await _open(tester, app, '/s/Ab3dE6gH');

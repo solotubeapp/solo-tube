@@ -1,3 +1,4 @@
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:solo_tube/auth/local_auth.dart';
 import 'package:solo_tube/core/device_identity.dart';
 import 'package:solo_tube/core/share_link.dart';
 import 'package:solo_tube/data/local_store.dart';
+
+import '../support/fake_browser.dart';
 
 const _deviceInfo = MethodChannel('dev.fluttercommunity.plus/device_info');
 const _share = MethodChannel('dev.fluttercommunity.plus/share');
@@ -97,6 +100,30 @@ void main() {
       expect((d.platform, d.name), ('other', ''));
     });
 
+    test('web: the browser and system the page reports', () async {
+      useWeb();
+      final info = DeviceInfoPlugin.setMockInitialValues(
+        webBrowserInfo: WebBrowserInfo(
+          appCodeName: 'Mozilla',
+          appName: 'Netscape',
+          appVersion: '5.0',
+          deviceMemory: 8,
+          language: 'vi',
+          languages: const ['vi'],
+          platform: 'MacIntel',
+          product: 'Gecko',
+          productSub: '20030107',
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          vendor: 'Google Inc.',
+          vendorSub: '',
+          maxTouchPoints: 0,
+          hardwareConcurrency: 8,
+        ),
+      );
+      final d = await DeviceIdentity.load(local, info: info);
+      expect((d.platform, d.name), ('web', 'Chrome on Mac'));
+    });
+
     test('webName covers every browser and system', () {
       expect(DeviceIdentity.webName('opera', '', 'Mozilla/5.0 (X11; Linux x86_64)'), 'Opera on Linux');
       expect(DeviceIdentity.webName('samsungInternet', '', 'Mozilla/5.0 (Linux; Android 14)'), 'Samsung Internet on Android');
@@ -175,6 +202,17 @@ void main() {
       expect(clip, 'Only text', reason: 'no link: no trailing newline');
       clipboard(fail: true);
       expect(await shareLink(title: 'T', text: 'x', url: 'u'), ShareOutcome.failed);
+    });
+
+    test("web: the browser's share sheet, else a copy", () async {
+      final host = useWeb(host: FakeBrowserHost())!;
+      clipboard();
+      expect(await shareLink(title: 'T', text: 'Learn with me', url: 'https://x.y/i/ab'), ShareOutcome.shared);
+      expect(host.shares.single.url, 'https://x.y/i/ab');
+      expect(clip, isNull);
+      host.navigator = {}; // desktop Firefox: no Web Share
+      expect(await shareLink(title: 'T', text: 'Learn with me', url: 'https://x.y/i/ab'), ShareOutcome.copied);
+      expect(clip, 'Learn with me\nhttps://x.y/i/ab');
     });
 
     testWidgets('showShareOutcome tells the learner, except when the sheet opened', (t) async {

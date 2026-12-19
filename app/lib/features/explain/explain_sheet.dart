@@ -196,7 +196,6 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
   String? _pending; // follow-up question being answered
   String? _pendingKey;
   ExplainFailure? _followError;
-  String? _note; // short inline note (static preview, no follow-ups left)
   int? _usedBefore; // Free uses spent before this opening, when known
 
   @override
@@ -247,15 +246,9 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
   Future<void> _send(String question) async {
     final q = question.trim();
     final r = _r;
+    // The question field and the suggestions are only there while a question can
+    // be asked (follow-ups supported, some left); see _inputBar and _answer.
     if (q.isEmpty || r == null || _pending != null) return;
-    if (!r.followupsSupported) {
-      setState(() => _note = 'Follow-up questions work in the full app.');
-      return;
-    }
-    if (r.followupsLeft <= 0) {
-      setState(() => _note = 'No follow-up questions left for this sentence.');
-      return;
-    }
     HapticFeedback.lightImpact();
     FocusScope.of(context).unfocus();
     // Resending the same question after an error reuses its key.
@@ -265,7 +258,6 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
       _pendingKey = key;
       _lastQuestion = q;
       _followError = null;
-      _note = null;
       _ask.clear();
     });
     _scrollToEnd();
@@ -511,7 +503,6 @@ class _ExplainSheetState extends ConsumerState<ExplainSheet> {
           _followupErrorText(_followError!),
           retry: _followError == ExplainFailure.unavailable || _followError == ExplainFailure.network ? () => _send(_lastQuestion ?? '') : null,
         ),
-      if (_note != null) _inlineNote(_note!),
       if (canAsk && suggestions.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 2),

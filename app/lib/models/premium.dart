@@ -207,8 +207,6 @@ class PremiumDevice {
 
   /// "Solo Tube app", "Web".
   String get kind => platform == 'web' ? 'Web' : (platform.isEmpty ? 'Device' : 'Solo Tube app');
-
-  bool get isWeb => platform == 'web';
 }
 
 class DeviceList {

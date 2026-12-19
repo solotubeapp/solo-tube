@@ -132,8 +132,6 @@ class InboxItem {
   final ChannelRef channel;
   final VideoCard? video;
 
-  InboxItem asRead() => InboxItem(id: id, kind: kind, createdAt: createdAt, read: true, channel: channel, video: video);
-
   factory InboxItem.fromJson(Map<String, dynamic> j) {
     final v = j['video'];
     return InboxItem(

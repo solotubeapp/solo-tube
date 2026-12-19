@@ -457,6 +457,23 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         expect(h.listener, isNull, reason: 'no trap left behind');
       });
+
+      testWidgets("web: unpicking back to under 3 lets the browser's Back leave again", (tester) async {
+        final h = FakeHistory()
+          ..entries = 2
+          ..index = 1;
+        await pumpFromProfile(tester, const ['7'], history: h);
+        await pick(tester, ['Tech & AI', 'Travel', 'Food & Cooking']);
+        expect(h.index, 2);
+        await pick(tester, ['Travel']);
+        expect(find.text('2 selected'), findsOneWidget);
+        expect(h.index, 1, reason: 'nothing to lose: the trap and its extra entry are gone');
+        expect(h.routerSaw, isEmpty, reason: 'the trap\'s own Back is not a page change');
+        h.pressBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Save your topics?'), findsNothing);
+        expect(h.routerSaw, [0], reason: 'Back goes to the router: the page is left');
+      });
     });
   });
 

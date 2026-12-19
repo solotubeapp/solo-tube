@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../core/platform/web_url.dart';
 import '../../core/providers.dart';
 import '../../models/models.dart';
+import '../../core/platform/app_platform.dart';
 
 enum Voice { us, uk, slow }
 
@@ -152,7 +153,7 @@ Uri? resolveAudioUrl(String raw, {Uri? base}) {
   final u = Uri.tryParse(raw);
   if (u == null) return null;
   if (u.hasScheme) return u.isScheme('http') || u.isScheme('https') ? u : null;
-  final b = base ?? (kIsWeb ? appBaseUri() : null); // the app's <base href>, not the page (/channel/x)
+  final b = base ?? (AppPlatform.isWeb ? appBaseUri() : null); // the app's <base href>, not the page (/channel/x)
   if (b == null) return null;
   final r = b.resolveUri(u);
   return r.isScheme('http') || r.isScheme('https') ? r : null;
@@ -174,10 +175,13 @@ class JustAudioClipPlayer implements ClipPlayer {
     @visibleForTesting this._configureSession = true,
     @visibleForTesting bool? web,
     @visibleForTesting this.startGrace = const Duration(milliseconds: 300),
+    @visibleForTesting Future<AudioSession> Function()? audioSession,
   }) : _create = createPlayer ?? AudioPlayer.new,
-       _web = web ?? kIsWeb;
+       _audioSession = audioSession ?? (() => AudioSession.instance),
+       _web = web ?? AppPlatform.isWeb;
 
   final AudioPlayer Function() _create;
+  final Future<AudioSession> Function() _audioSession;
   final bool _configureSession, _web;
 
   /// Web: how long playback must run without the browser refusing it before the
@@ -198,7 +202,7 @@ class JustAudioClipPlayer implements ClipPlayer {
   Future<void> _configure() => _session ??= () async {
     if (!_configureSession) return;
     try {
-      final s = await AudioSession.instance;
+      final s = await _audioSession();
       await s.configure(
         const AudioSessionConfiguration.speech().copyWith(
           avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.duckOthers,
@@ -215,7 +219,7 @@ class JustAudioClipPlayer implements ClipPlayer {
   Future<void> _release() async {
     if (_web || !_configureSession) return;
     try {
-      await (await AudioSession.instance).setActive(false);
+      await (await _audioSession()).setActive(false);
     } catch (_) {}
   }
 
@@ -382,7 +386,7 @@ class DeviceSpeech implements SpeechFallback {
   Future<void> _init() => _ready ??= () async {
     await _tts.awaitSpeakCompletion(false);
     await _tts.setVolume(1);
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    if (!AppPlatform.isWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       await _tts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback, [
         IosTextToSpeechAudioCategoryOptions.duckOthers,
       ], IosTextToSpeechAudioMode.spokenAudio);

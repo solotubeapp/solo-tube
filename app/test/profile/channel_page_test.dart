@@ -180,4 +180,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Remove from Saved videos'), findsOneWidget);
   });
+
+  testWidgets('videos that failed to load come back on a pull, as the message says', (tester) async {
+    final repo = _PagedChannelRepo()..videosFail = true;
+    await _pump(tester, repo);
+    expect(find.text("Can't load videos. Pull to try again."), findsOneWidget);
+    repo.videosFail = false;
+    await tester.fling(find.byType(ListView), const Offset(0, 400), 1500);
+    await tester.pumpAndSettle();
+    expect(find.text('Video one'), findsOneWidget);
+  });
+
+  testWidgets('a short first page of videos or clips loads the rest, without repeats', (tester) async {
+    final repo = _PagedChannelRepo();
+    await _pump(tester, repo);
+    expect(find.text('Video one'), findsOneWidget);
+    expect(find.text('Video two'), findsOneWidget);
+    expect(repo.videoCursors, [null, '1']);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.tap(find.text('Clips'));
+    await tester.pumpAndSettle();
+    expect(repo.clipCursors, [null, '1']);
+    expect(find.text('Clip k1'), findsOneWidget);
+    await tester.ensureVisible(find.text('Clip k3'));
+    expect(find.text('Clip k3'), findsOneWidget);
+
+    // A pull on the Clips tab loads the clips again from the first page.
+    await tester.drag(find.byType(ListView), const Offset(0, 2000)); // back to the top and past it
+    await tester.pumpAndSettle();
+    expect(repo.clipCursors, [null, '1', null, '1']);
+  });
+}
+
+/// Videos and clips in two pages each; the second repeats the first's last item.
+class _PagedChannelRepo extends ChannelRepo {
+  bool videosFail = false;
+  final videoCursors = <String?>[], clipCursors = <String?>[];
+
+  @override
+  Future<FeedPage> channelVideos(String id, {ChannelSort sort = ChannelSort.latest, String? cursor}) async {
+    videoCursors.add(cursor);
+    if (videosFail) throw Exception('offline');
+    return cursor == null
+        ? FeedPage([card('vidone00000', title: 'Video one')], '1')
+        : FeedPage([card('vidone00000', title: 'Video one'), card('vidtwo00000', title: 'Video two')], null);
+  }
+
+  @override
+  Future<ClipPage> channelClips(String channelId, {String? cursor}) async {
+    clipCursors.add(cursor);
+    final k1 = makeClip('k1', channel: cityId), k3 = makeClip('k3', channel: cityId);
+    return cursor == null ? ClipPage([k1], '1') : ClipPage([k1, k3], null);
+  }
 }

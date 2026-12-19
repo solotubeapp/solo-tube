@@ -141,12 +141,7 @@ class WatchHistoryScreen extends ConsumerWidget {
             padding: const EdgeInsets.only(bottom: 32),
             itemCount: s.items.length + (s.cursor != null ? 1 : 0),
             itemBuilder: (_, i) {
-              if (i == s.items.length) {
-                return const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                );
-              }
+              if (i == s.items.length) return LoadMoreRow(onShown: ref.read(watchHistoryProvider.notifier).loadMore);
               final ListedVideo v = s.items[i];
               final when = v.video.completed ? 'Watched ${timeAgo(v.at, now: now)}' : 'Last watched ${timeAgo(v.at, now: now)}';
               return Padding(

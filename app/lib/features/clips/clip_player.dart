@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -118,7 +118,7 @@ abstract class ClipPlayback extends ChangeNotifier {
   /// Lifts the crop and lets taps reach the player during an ad ([ad] true), or puts
   /// both back.
   @protected
-  void playerSetAd(bool ad) {}
+  void playerSetAd(bool ad);
 
   // Player hooks --------------------------------------------------------------
   @protected

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +42,11 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   final _scroll = ScrollController();
   int _shown = -2;
   bool _userScrolling = false;
+  Timer? _resumeFollowing;
+
+  /// How long after the learner's own scroll the transcript waits before following
+  /// the playing line again.
+  static const followPause = Duration(seconds: 3);
 
   TranscriptSource get s => widget.session;
 
@@ -53,6 +60,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   @override
   void dispose() {
     s.removeListener(_follow);
+    _resumeFollowing?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -148,9 +156,15 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
           Expanded(
             child: NotificationListener<ScrollNotification>(
               onNotification: (n) {
+                // The learner scrolls: stop following the playing line, until 3 s
+                // after they let go (it used to follow again at once).
                 if (n is UserScrollNotification) {
-                  _userScrolling = n.direction != ScrollDirection.idle;
-                  if (!_userScrolling) Future.delayed(const Duration(seconds: 3), () => _userScrolling = false);
+                  _resumeFollowing?.cancel();
+                  if (n.direction != ScrollDirection.idle) {
+                    _userScrolling = true;
+                  } else {
+                    _resumeFollowing = Timer(followPause, () => _userScrolling = false);
+                  }
                 }
                 return false;
               },

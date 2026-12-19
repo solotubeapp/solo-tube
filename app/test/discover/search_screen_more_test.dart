@@ -99,6 +99,34 @@ void main() {
     expect(find.text('p2 11'), findsOneWidget);
   });
 
+  testWidgets('a search on its way shows a spinner in place of topics; a next page on its way shows one under the results', (t) async {
+    final repo = ScreensRepo()..searchGate = Completer();
+    await pump(t, '/search', repo);
+    await t.enterText(find.byType(TextField), 'walk');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Browse topics'), findsNothing);
+    final first = repo.searchGate!;
+    repo.searchGate = Completer();
+    first.complete(SearchResult(videos: [for (var i = 0; i < 12; i++) card('a${'$i'.padLeft(10, '0')}', title: 'first $i')], nextCursor: 'p2'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('first 0'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await t.fling(find.byType(ListView).first, const Offset(0, -3000), 3000);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(repo.searchCalls, ['walk', 'walk']);
+    await t.scrollUntilVisible(find.byType(CircularProgressIndicator), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'the next page is on its way');
+    repo.searchGate!.complete(SearchResult(videos: [card('b0000000000', title: 'second 0')]));
+    await t.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await t.scrollUntilVisible(find.text('second 0'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('second 0'), findsOneWidget);
+  });
+
   testWidgets('recent searches: tap to search again, remove one, clear all', (t) async {
     final repo = ScreensRepo()..onSearch = (q, f, topic, cur) => SearchResult(videos: [card('aaaaaaaaaaa', title: 'Food $q')]);
     final local = await memoryStore({
