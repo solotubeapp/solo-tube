@@ -18,11 +18,28 @@
   <title>Solo Tube</title>
   <link rel="manifest" href="manifest.json">
   <style>
+    /* Until the app draws: the learner's theme (Settings > Appearance, else the system's),
+       not always dark (QA round 6 Android L2). The script below picks .light / .dark. */
     html, body { margin: 0; height: 100%; background: #212121; }
+    @media (prefers-color-scheme: light) { html, body { background: #ffffff; } }
+    html.light, html.light body { background: #ffffff; }
+    html.dark, html.dark body { background: #212121; }
     #splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
     #splash img { width: 72px; height: 72px; border-radius: 16px; animation: pulse 1.4s ease-in-out infinite; }
     @keyframes pulse { 50% { opacity: .55; transform: scale(.96); } }
   </style>
+  <script id="splash-theme">
+    // Settings > Appearance as the app saved it (shared_preferences: "flutter.settings",
+    // a JSON string holding {"theme_mode": "light" | "dark" | "system"}).
+    (function () {
+      var mode;
+      try { mode = JSON.parse(JSON.parse(localStorage.getItem('flutter.settings') || '"{}"')).theme_mode; } catch (e) {}
+      var light = mode === 'light' || (mode !== 'dark' && !!window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.className = light ? 'light' : 'dark';
+      var bar = document.getElementById('flutterweb-theme');
+      if (bar) bar.setAttribute('content', light ? '#ffffff' : '#212121');
+    })();
+  </script>
 </head>
 <body>
   <div id="splash"><img src="icons/Icon-192.png" alt="Solo Tube"></div>
