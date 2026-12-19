@@ -1,0 +1,100 @@
+'use client';
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Cue } from '@/lib/catalog/types';
+import { PlayerSession, type PlayerSnapshot, type SessionHooks } from '@/lib/player/session';
+import { loadYouTubeApi, playerVars } from '@/lib/player/youtube';
+import { noSubscribe } from '@/lib/store/store';
+
+export interface PlayerOptions {
+  videoId: string;
+  cues: readonly Cue[];
+  duration: number;
+  startAt: number;
+  rate: number;
+  autoPause: boolean;
+  hooks: SessionHooks;
+}
+
+const IDLE: PlayerSnapshot = new PlayerSession({
+  videoId: '',
+  cues: [],
+  duration: 0,
+}).get();
+
+/**
+ * Binds a PlayerSession to a YouTube IFrame player created inside `host`. A new session
+ * (and player) is made per video and per retry; the old one is disposed, which saves its
+ * progress. `failed` is set when YouTube's script can't load (offline, blocked).
+ */
+export function usePlayer(o: PlayerOptions) {
+  const host = useRef<HTMLDivElement>(null);
+  const latest = useRef(o);
+  useEffect(() => {
+    latest.current = o;
+  });
+  const [session, setSession] = useState<PlayerSession | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const opts = latest.current;
+    const s = new PlayerSession({
+      videoId: opts.videoId,
+      cues: opts.cues,
+      duration: opts.duration,
+      startAt: opts.startAt,
+      rate: opts.rate,
+      autoPause: opts.autoPause,
+      // Hooks read the latest callbacks, so the session never holds stale closures.
+      hooks: {
+        onProgress: (t, d) => latest.current.hooks.onProgress?.(t, d),
+        onWatched: (sec) => latest.current.hooks.onWatched?.(sec),
+        onEnded: () => latest.current.hooks.onEnded?.(),
+      },
+    });
+    setSession(s);
+    setFailed(false);
+    const box = host.current!;
+    let cancelled = false;
+    let cleanupPlayer = () => {};
+    loadYouTubeApi().then(
+      (YT) => {
+        if (cancelled) return;
+        const el = document.createElement('div');
+        box.appendChild(el);
+        const player = new YT.Player(el, {
+          videoId: opts.videoId,
+          width: '100%',
+          height: '100%',
+          playerVars: playerVars(s.startSeconds, window.location.origin),
+          events: {
+            onReady: (e) => (cancelled ? e.target.destroy() : s.attach(e.target)),
+            onStateChange: (e) => s.onState(e.data),
+            onError: (e) => s.onError(e.data),
+          },
+        });
+        // Destroyed with the session once ready; before that, the effect cleanup does it.
+        cleanupPlayer = () => {
+          if (!s.get().ready) player.destroy();
+        };
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+      cleanupPlayer();
+      s.dispose();
+      box.replaceChildren();
+    };
+  }, [o.videoId, attempt]);
+
+  const snap = useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.get() ?? IDLE,
+    () => IDLE,
+  );
+  return { host, session, snap, failed, retry: () => setAttempt((n) => n + 1) };
+}

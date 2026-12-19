@@ -23,10 +23,21 @@ describe('tokenize', () => {
 describe('dictionary', () => {
   const raw = {
     entries: {
-      resource: { lemma: 'resource', pos: 'noun', ipa_us: '/ˈrisɔrs/', ipa_uk: '/rɪˈzɔːs/', meaning: 'tài nguyên', definition: 'd', tip: 't', audio_us: 'data/audio/v1/r/us.mp3', audio_uk: 'https://cdn/x.mp3' },
+      resource: {
+        lemma: 'resource',
+        pos: 'noun',
+        ipa_us: '/ˈrisɔrs/',
+        ipa_uk: '/rɪˈzɔːs/',
+        meaning: 'tài nguyên',
+        definition: 'd',
+        tip: 't',
+        audio_us: 'data/audio/v1/r/us.mp3',
+        audio_uk: 'https://cdn/x.mp3',
+      },
       skip: 'not an object',
     },
     forms: { resources: 'resource', bad: 3 },
+    vocab: [{ lemma: 'resource', tier: 2, n: 4 }, { lemma: 'resource' }, { lemma: 'gone', tier: 3, n: 1 }, null, { lemma: 7 }],
   };
   const dict = toDict(raw, '/x');
 
@@ -34,8 +45,12 @@ describe('dictionary', () => {
     expect(dict.entries.resource).toMatchObject({ ipaUs: '/ˈrisɔrs/', audio: { us: '/x/data/audio/v1/r/us.mp3', uk: 'https://cdn/x.mp3', usSlow: '' } });
     expect(Object.keys(dict.entries)).toEqual(['resource']);
     expect(dict.forms).toEqual({ resources: 'resource' });
-    expect(toDict(null)).toEqual({ entries: {}, forms: {} });
-    expect(toDict({})).toEqual({ entries: {}, forms: {} });
+    expect(dict.vocab).toEqual([
+      { lemma: 'resource', tier: 2, n: 4 },
+      { lemma: 'resource', tier: 3, n: 1 },
+    ]);
+    expect(toDict(null)).toEqual({ entries: {}, forms: {}, vocab: [] });
+    expect(toDict({})).toEqual({ entries: {}, forms: {}, vocab: [] });
     expect(toEntry({ lemma: 3 }).lemma).toBe('');
   });
 
@@ -47,7 +62,7 @@ describe('dictionary', () => {
     expect(lookup(dict, 'resources')?.meaning).toBe('tài nguyên');
     expect(lookup(dict, 'nope')).toBeNull();
     // A form that points at a missing lemma falls back to the word itself.
-    expect(lemmaOf({ entries: { lives: dict.entries.resource! }, forms: { lives: 'life' } }, 'lives')).toBe('lives');
+    expect(lemmaOf({ entries: { lives: dict.entries.resource! }, forms: { lives: 'life' }, vocab: [] }, 'lives')).toBe('lives');
   });
 
   it('describes the form', () => {

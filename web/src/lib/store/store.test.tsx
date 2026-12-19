@@ -42,7 +42,14 @@ describe('LearnerStore', () => {
   });
 
   it('survives storage that throws or is missing', () => {
-    const broken = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('full'); } } as unknown as Storage;
+    const broken = {
+      getItem: () => {
+        throw new Error('x');
+      },
+      setItem: () => {
+        throw new Error('full');
+      },
+    } as unknown as Storage;
     const store = new LearnerStore(broken);
     expect(store.get()).toEqual(emptyState());
     store.update((s) => toggleIn(s, 'follows', 'a'));

@@ -42,7 +42,7 @@ describe('structured data', () => {
     const ld = videoJsonLd(video, { base: 'https://watchsolotube.com', transcript: [{ s: 0, en: 'Hello.', vi: 'Chào.' }] });
     expect(ld['@type']).toBe('VideoObject');
     expect(ld.embedUrl).toBe('https://www.youtube-nocookie.com/embed/FbSNfj2S6Pw');
-    expect(ld.url).toBe('https://watchsolotube.com/videos/FbSNfj2S6Pw');
+    expect(ld.url).toBe('https://watchsolotube.com/watch/FbSNfj2S6Pw');
     expect(ld.duration).toBe('PT13M58S');
     expect(ld.uploadDate).toBe('2021-05-21T14:03:18Z');
     expect(ld.transcript).toBe('Hello.');
@@ -94,7 +94,7 @@ describe('sitemap', () => {
     expect(urls).toContain('https://watchsolotube.com/privacy');
     expect(urls).toContain('https://watchsolotube.com/topics/tech');
     expect(urls).toContain('https://watchsolotube.com/channels/UCoOae5nYA7VqaXzerajD0lg');
-    const v = map.find((e) => e.url.endsWith('/videos/FbSNfj2S6Pw'));
+    const v = map.find((e) => e.url.endsWith('/watch/FbSNfj2S6Pw'));
     expect(v?.lastModified).toEqual(new Date('2026-12-01T00:00:00Z'));
     expect(map.find((e) => e.url.includes('/channels/'))?.lastModified).toEqual(now);
     expect(map[0]?.alternates?.languages).toEqual({ en: 'https://watchsolotube.com/', vi: 'https://watchsolotube.com/vi' });

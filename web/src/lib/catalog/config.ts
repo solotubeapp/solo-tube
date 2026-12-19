@@ -8,10 +8,10 @@ export function trimBase(url: string | undefined, fallback = ''): string {
 
 /** Public site settings. Read on the server (build time for static pages, request time for ISR). */
 export const config = {
-  /** Canonical origin of this site: https://watchsolotube.com once the domain is live. */
-  siteBase: trimBase(process.env.SITE_BASE, 'https://solotube-preview.web.app'),
-  /** The Flutter web app (interactive player). Links go to `${appBase}/watch/<id>`. */
-  appBase: trimBase(process.env.APP_BASE, 'https://solotube-preview.web.app'),
+  /** Canonical origin of the web app (this site). */
+  siteBase: trimBase(process.env.SITE_BASE, 'https://solotube-web.web.app'),
+  /** The landing site (marketing, legal pages). */
+  landingBase: trimBase(process.env.LANDING_BASE, 'https://solotube-landing.web.app'),
   /** Go API origin. Empty = static fallback data (deploy/web-preview/data). */
   apiBase: trimBase(process.env.API_BASE),
   /** Store listings. Empty = "coming soon" badge. */
@@ -31,11 +31,12 @@ export function absoluteUrl(pathname: string, base: string = config.siteBase): s
   return `${trimBase(base)}${pathname.startsWith('/') ? '' : '/'}${pathname}`;
 }
 
-/** Deep link into the Flutter web app's player. */
-export function watchUrl(videoId: string, base: string = config.appBase): string {
+/** Absolute URL of a video's Watch page. */
+export function watchUrl(videoId: string, base: string = config.siteBase): string {
   return `${trimBase(base)}/watch/${encodeURIComponent(videoId)}`;
 }
 
-export function appChannelUrl(channelId: string, base: string = config.appBase): string {
-  return `${trimBase(base)}/channel/${encodeURIComponent(channelId)}`;
+/** A page of the landing site (privacy, terms, support). */
+export function landingUrl(path: string, base: string = config.landingBase): string {
+  return absoluteUrl(path, base);
 }

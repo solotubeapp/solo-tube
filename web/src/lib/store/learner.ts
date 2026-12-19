@@ -96,7 +96,15 @@ export function parseState(text: string | null): LearnerState {
   const words = (Array.isArray(r.words) ? r.words : [])
     .map(obj)
     .filter((w) => typeof w.lemma === 'string' && w.lemma !== '')
-    .map((w) => ({ lemma: str(w.lemma), word: str(w.word) || str(w.lemma), videoId: str(w.videoId), t: num(w.t), en: str(w.en), vi: str(w.vi), savedAt: num(w.savedAt) }));
+    .map((w) => ({
+      lemma: str(w.lemma),
+      word: str(w.word) || str(w.lemma),
+      videoId: str(w.videoId),
+      t: num(w.t),
+      en: str(w.en),
+      vi: str(w.vi),
+      savedAt: num(w.savedAt),
+    }));
   const progress: Record<string, Progress> = {};
   for (const [k, v] of Object.entries(obj(r.progress))) {
     const p = obj(v);
@@ -177,7 +185,7 @@ export function saveProgress(s: LearnerState, videoId: string, t: number, dur: n
 export const isFinished = (p: Progress) => p.dur > 0 && p.t >= p.dur * 0.95;
 
 /** Videos to continue, most recent first. */
-export function continueWatching(s: LearnerState): { id: string; p: Progress }[] {
+export function continueWatching(s: Pick<LearnerState, 'progress'>): { id: string; p: Progress }[] {
   return Object.entries(s.progress)
     .filter(([, p]) => !isFinished(p))
     .sort((a, b) => b[1].at - a[1].at)

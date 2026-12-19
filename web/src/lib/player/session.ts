@@ -165,6 +165,8 @@ export class PlayerSession {
     const yt = STATES[code] ?? 'unknown';
     const playing = yt === 'playing';
     if (playing && !this.snap.playing) {
+      // Extrapolation restarts from YouTube's own clock.
+      if (this.player) this.reported = { t: this.player.getCurrentTime(), at: this.now() };
       this.markSeek(!this.snap.started);
       this.hideYoutubeCaptions();
       if (this.snap.rate !== 1) this.player?.setPlaybackRate(this.snap.rate);
@@ -173,7 +175,7 @@ export class PlayerSession {
     if (!playing && this.snap.playing) {
       this.stopTicking();
       this.sample();
-      this.flushProgress(true);
+      this.flushProgress();
     }
     const ended = yt === 'ended';
     if (ended && !this.snap.ended) this.hooks.onEnded?.();
@@ -197,7 +199,6 @@ export class PlayerSession {
   // Clock ------------------------------------------------------------------------
 
   private startTicking() {
-    if (this.tick) return;
     this.tick = setInterval(() => this.sample(), TICK_MS);
   }
 
@@ -238,19 +239,18 @@ export class PlayerSession {
       }
     }
     this.set({ position: t, index, ad, duration: !ad && d > 0 ? d : this.snap.duration });
-    if (this.snap.playing && this.now() - this.lastProgressAt >= PROGRESS_EVERY_S * 1000) this.flushProgress(false);
+    if (this.snap.playing && this.now() - this.lastProgressAt >= PROGRESS_EVERY_S * 1000) this.flushProgress();
   }
 
-  private flushProgress(force: boolean) {
+  /** Reports watched time and the position (every 10 s while playing, on pause, end and close). */
+  private flushProgress() {
     if (this.snap.ad) return;
     if (this.watchedPending > 0) {
       this.hooks.onWatched?.(this.watchedPending);
       this.watchedPending = 0;
     }
-    if (force || this.snap.playing) {
-      this.lastProgressAt = this.now();
-      this.hooks.onProgress?.(this.snap.position, this.snap.duration);
-    }
+    this.lastProgressAt = this.now();
+    this.hooks.onProgress?.(this.snap.position, this.snap.duration);
   }
 
   // Masks --------------------------------------------------------------------------
@@ -263,10 +263,13 @@ export class PlayerSession {
     if (this.maskTimer) clearTimeout(this.maskTimer);
     const until = Math.max(this.seekMaskUntil, this.firstTopUntil);
     const refresh = (at: number) => {
-      this.maskTimer = setTimeout(() => {
-        this.set({});
-        if (this.now() < until) refresh(until);
-      }, Math.max(0, at - this.now()) + 20);
+      this.maskTimer = setTimeout(
+        () => {
+          this.set({});
+          if (this.now() < until) refresh(until);
+        },
+        Math.max(0, at - this.now()) + 20,
+      );
     };
     refresh(this.seekMaskUntil);
     this.set({});
@@ -392,7 +395,7 @@ export class PlayerSession {
   dispose(): void {
     if (this.disposed) return;
     this.sample();
-    this.flushProgress(true);
+    this.flushProgress();
     this.disposed = true;
     this.stopTicking();
     if (this.maskTimer) clearTimeout(this.maskTimer);

@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { audioOf, dictSubset, normalizeWord, prepare, wordsOf } from './prepare-data.mjs';
+import { audioOf, dictSubset, lemmaHits, normalizeWord, parseTiers, prepare, rankVocab, wordsOf } from './prepare-data.mjs';
 
 const dict = {
   entries: {
@@ -28,6 +28,53 @@ describe('prepare-data helpers', () => {
   });
 });
 
+describe('vocab ranking', () => {
+  it('reads the tiers file', () => {
+    const t = parseTiers('# note\nignored\n[tier1]\nthe\nhave\n\n[tier2]\nhouse\nthe\n');
+    expect([...t]).toEqual([
+      ['the', 1],
+      ['have', 1],
+      ['house', 2],
+    ]);
+  });
+
+  it('counts dictionary lemmas through their forms', () => {
+    const sub = dictSubset(dict, new Set(['resources', 'have']));
+    expect([...lemmaHits([{ en: 'Resources, resources — have x' }, {}], sub)]).toEqual([
+      ['resource', 2],
+      ['have', 1],
+    ]);
+  });
+
+  it('ranks frequent, catalog-rare, non-basic plain words', () => {
+    const tiers = new Map([
+      ['have', 1],
+      ['house', 2],
+    ]);
+    const hits = new Map([
+      ['resource', 3],
+      ['have', 9],
+      ['house', 1],
+      ['colony', 1],
+      ['Singapore', 4],
+      ['ok', 2],
+      ['zeal', 1],
+    ]);
+    const df = new Map([
+      ['resource', 1],
+      ['house', 1],
+      ['colony', 2],
+    ]);
+    expect(rankVocab(hits, df, 4, tiers)).toEqual([
+      { lemma: 'resource', tier: 3, n: 3 },
+      { lemma: 'house', tier: 2, n: 1 },
+      { lemma: 'zeal', tier: 3, n: 1 },
+      { lemma: 'colony', tier: 3, n: 1 },
+    ]);
+    expect(rankVocab(hits, df, 4, tiers, 1)).toHaveLength(1);
+  });
+});
+
 describe('prepare', () => {
   it('writes per-video dictionaries, explanations and audio', async () => {
     const src = await mkdtemp(path.join(os.tmpdir(), 'st-src-'));
@@ -41,18 +88,21 @@ describe('prepare', () => {
     await writeFile(path.join(src, 'subs/bbbbbbbbbbb.vi.json'), JSON.stringify({}));
     await writeFile(path.join(src, 'explain/aaaaaaaaaaa.vi.json'), '{"items":[]}');
     await writeFile(path.join(src, 'audio/v1/r/us.mp3'), 'mp3');
+    const tiersFile = path.join(src, 'basic.txt');
+    await writeFile(tiersFile, '[tier1]\nhave\n');
     const log = vi.fn();
-    expect(await prepare({ src, out, log })).toEqual({ videos: 2, audio: 2 });
+    expect(await prepare({ src, out, tiersFile, log })).toEqual({ videos: 2, audio: 2 });
+    expect(JSON.parse(await readFile(path.join(out, 'dict/aaaaaaaaaaa.json'), 'utf8')).vocab).toEqual([{ lemma: 'resource', tier: 3, n: 1 }]);
     expect(JSON.parse(await readFile(path.join(out, 'dict/aaaaaaaaaaa.json'), 'utf8')).forms).toEqual({ resources: 'resource' });
-    expect(JSON.parse(await readFile(path.join(out, 'dict/bbbbbbbbbbb.json'), 'utf8'))).toEqual({ entries: {}, forms: {} });
+    expect(JSON.parse(await readFile(path.join(out, 'dict/bbbbbbbbbbb.json'), 'utf8'))).toEqual({ entries: {}, forms: {}, vocab: [] });
     expect(await readFile(path.join(out, 'explain/aaaaaaaaaaa.json'), 'utf8')).toBe('{"items":[]}');
     expect((await stat(path.join(out, 'audio/v1/r/us.mp3'))).size).toBe(3);
     expect(log).toHaveBeenCalledWith('missing audio data/audio/v1/h/us.mp3');
     expect(log).toHaveBeenLastCalledWith('prepared 2 videos, 2 dictionaries, 2 audio files');
     // No subtitles file at all, and the default logger.
     await writeFile(path.join(src, 'catalog.json'), JSON.stringify({ videos: [{ id: 'ccccccccccc' }] }));
-    expect(await prepare({ src, out })).toEqual({ videos: 1, audio: 0 });
+    expect(await prepare({ src, out, tiersFile })).toEqual({ videos: 1, audio: 0 });
     await writeFile(path.join(src, 'catalog.json'), '{}');
-    expect(await prepare({ src, out })).toEqual({ videos: 0, audio: 0 });
+    expect(await prepare({ src, out, tiersFile })).toEqual({ videos: 0, audio: 0 });
   });
 });

@@ -44,6 +44,54 @@ export function dictSubset(dict, words) {
   return { entries, forms };
 }
 
+/** Tiers from backend/internal/vocab/basic_en.txt: 1 basic (never shown), 2 everyday (shown below B1). */
+export function parseTiers(text) {
+  const out = new Map();
+  let tier = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line === '[tier1]') tier = 1;
+    else if (line === '[tier2]') tier = 2;
+    else if (tier && !out.has(line)) out.set(line, tier);
+  }
+  return out;
+}
+
+/** How often each dictionary lemma occurs in the cues (lemma -> hits). */
+export function lemmaHits(cues, sub) {
+  const hits = new Map();
+  for (const c of cues) {
+    for (const part of String(c.en ?? '').split(' ')) {
+      const m = WORD.exec(part);
+      if (!m) continue;
+      const w = normalizeWord(m[0]);
+      const lemma = sub.forms[w] ?? w;
+      if (sub.entries[lemma]) hits.set(lemma, (hits.get(lemma) ?? 0) + 1);
+    }
+  }
+  return hits;
+}
+
+/**
+ * "New words for you" on the Watch page: the video's words ranked like the API ranks a
+ * channel's (internal/vocab Rank): frequent here (damped), rare in the catalog (idf).
+ * Basic words and anything but plain lower-case words are left out; tier 2 words are
+ * kept with their tier so the page can hide them from B1 up.
+ */
+export function rankVocab(hits, df, catalogSize, tiers, max = 30) {
+  const out = [];
+  for (const [lemma, n] of hits) {
+    if (!/^[a-z]{3,40}$/.test(lemma)) continue;
+    const tier = tiers.get(lemma) ?? 3;
+    if (tier === 1) continue;
+    const idf = Math.log((catalogSize + 1) / ((df.get(lemma) ?? 1) + 1)) + 1;
+    out.push({ lemma, tier, n, score: Math.round(Math.log1p(n) * idf * 1000) / 1000 });
+  }
+  out.sort((a, b) => b.score - a.score || (a.lemma < b.lemma ? -1 : 1));
+  return out.slice(0, max).map(({ lemma, tier, n }) => ({ lemma, tier, n }));
+}
+
 const AUDIO_KEYS = ['audio_us', 'audio_uk', 'audio_us_slow', 'audio_uk_slow'];
 
 /** Relative audio paths ("data/audio/v1/…") the entries point to. */
@@ -58,15 +106,16 @@ export function audioOf(entries) {
   return out;
 }
 
-export async function prepare({ src, out, log = () => {} }) {
+export async function prepare({ src, out, tiersFile, log = () => {} }) {
   const read = async (p) => JSON.parse(await readFile(path.join(src, p), 'utf8'));
   const catalog = await read('catalog.json');
   const dict = await read('dict.vi.json');
+  const tiers = parseTiers(await readFile(tiersFile, 'utf8'));
   await rm(out, { recursive: true, force: true });
   await mkdir(path.join(out, 'dict'), { recursive: true });
   await mkdir(path.join(out, 'explain'), { recursive: true });
   const audio = new Set();
-  let videos = 0;
+  const perVideo = [];
   for (const v of catalog.videos ?? []) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(String(v.id))) continue;
     let cues = [];
@@ -76,15 +125,21 @@ export async function prepare({ src, out, log = () => {} }) {
       // No subtitles: the Watch page shows "no subtitles yet".
     }
     const sub = dictSubset(dict, wordsOf(cues));
+    perVideo.push({ id: v.id, sub, hits: lemmaHits(cues, sub) });
+  }
+  const df = new Map();
+  for (const { hits } of perVideo) for (const lemma of hits.keys()) df.set(lemma, (df.get(lemma) ?? 0) + 1);
+  for (const { id, sub, hits } of perVideo) {
     for (const a of audioOf(sub.entries)) audio.add(a);
-    await writeFile(path.join(out, 'dict', `${v.id}.json`), JSON.stringify(sub));
+    const vocab = rankVocab(hits, df, perVideo.length, tiers);
+    await writeFile(path.join(out, 'dict', `${id}.json`), JSON.stringify({ ...sub, vocab }));
     try {
-      await copyFile(path.join(src, 'explain', `${v.id}.vi.json`), path.join(out, 'explain', `${v.id}.json`));
+      await copyFile(path.join(src, 'explain', `${id}.vi.json`), path.join(out, 'explain', `${id}.json`));
     } catch {
       // Not generated for this video yet: AI explain says so.
     }
-    videos++;
   }
+  const videos = perVideo.length;
   for (const a of audio) {
     const to = path.join(out, a.slice('data/'.length));
     await mkdir(path.dirname(to), { recursive: true });
@@ -99,6 +154,6 @@ export async function prepare({ src, out, log = () => {} }) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const src = process.env.STATIC_DATA_DIR ? path.resolve(process.env.STATIC_DATA_DIR) : path.resolve(root, '../deploy/web-preview/data');
-  await prepare({ src, out: path.join(root, 'public/data'), log: console.log });
+  await prepare({ src, out: path.join(root, 'public/data'), tiersFile: path.resolve(root, '../backend/internal/vocab/basic_en.txt'), log: console.log });
 }
 /* v8 ignore stop */

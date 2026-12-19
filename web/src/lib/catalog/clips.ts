@@ -29,7 +29,12 @@ export function toClip(raw: unknown): Clip | null {
     title: typeof r.title === 'string' ? r.title : '',
     cefr: typeof r.cefr === 'string' ? r.cefr : '',
   };
-  const ok = /^[A-Za-z0-9-]{1,64}$/.test(c.id) && /^[A-Za-z0-9_-]{11}$/.test(c.videoId) && c.end > c.start && c.title !== '' && [c.firstCue, c.lastCue].every(Number.isFinite);
+  const ok =
+    /^[A-Za-z0-9-]{1,64}$/.test(c.id) &&
+    /^[A-Za-z0-9_-]{11}$/.test(c.videoId) &&
+    c.end > c.start &&
+    c.title !== '' &&
+    [c.firstCue, c.lastCue].every(Number.isFinite);
   return ok ? c : null;
 }
 

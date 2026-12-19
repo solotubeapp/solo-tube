@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absoluteUrl, appChannelUrl, trimBase, watchUrl } from './config';
+import { absoluteUrl, config, landingUrl, trimBase, watchUrl } from './config';
 import { youtubeThumb } from './thumbs';
 
 describe('config helpers', () => {
@@ -14,7 +14,9 @@ describe('config helpers', () => {
     expect(absoluteUrl('privacy', 'https://a.test')).toBe('https://a.test/privacy');
     expect(absoluteUrl('https://other.test/x', 'https://a.test')).toBe('https://other.test/x');
     expect(watchUrl('FbSNfj2S6Pw', 'https://app.test/')).toBe('https://app.test/watch/FbSNfj2S6Pw');
-    expect(appChannelUrl('UCoOae5nYA7VqaXzerajD0lg', 'https://app.test')).toBe('https://app.test/channel/UCoOae5nYA7VqaXzerajD0lg');
+    expect(watchUrl('FbSNfj2S6Pw')).toBe(`${config.siteBase}/watch/FbSNfj2S6Pw`);
+    expect(landingUrl('/privacy', 'https://l.test/')).toBe('https://l.test/privacy');
+    expect(landingUrl('/terms')).toBe(`${config.landingBase}/terms`);
   });
 
   it('links thumbnails straight to i.ytimg.com', () => {

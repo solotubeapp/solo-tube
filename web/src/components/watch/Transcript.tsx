@@ -1,0 +1,159 @@
+'use client';
+
+import { Icon } from '@solotube/ui';
+import { useEffect, useRef, useState } from 'react';
+import { useT } from '@/i18n';
+import type { Cue } from '@/lib/catalog/types';
+import { stamp } from '@/lib/player/rules';
+import type { Dict } from '@/lib/words/dict';
+import { Words, type WordHit } from './Player';
+import w from './Watch.module.css';
+
+/**
+ * Transcript: every line with its real start time, EN and VI. Clicking a line plays it,
+ * clicking a word looks it up. "Follow along" keeps the current line in view; scrolling
+ * by hand pauses that until "Jump to current".
+ */
+export function Transcript({
+  cues,
+  index,
+  showEn,
+  showVi,
+  onEn,
+  onVi,
+  followAlong,
+  onFollow,
+  dict,
+  saved,
+  active,
+  onWord,
+  onLine,
+  loop,
+  onLoop,
+  touch,
+  phone,
+}: {
+  cues: readonly Cue[];
+  index: number;
+  showEn: boolean;
+  showVi: boolean;
+  onEn(): void;
+  onVi(): void;
+  followAlong: boolean;
+  onFollow(): void;
+  dict: Dict | null;
+  saved: ReadonlySet<string>;
+  active: WordHit | null;
+  onWord(hit: WordHit, el: HTMLElement): void;
+  onLine(i: number): void;
+  loop: boolean;
+  onLoop(): void;
+  touch: boolean;
+  phone: boolean;
+}) {
+  const t = useT();
+  const list = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
+  const auto = useRef(0);
+
+  useEffect(() => {
+    if (!followAlong || away || index < 0) return;
+    const el = list.current?.querySelector<HTMLElement>(`[data-i="${index}"]`);
+    if (!el) return;
+    auto.current = Date.now();
+    if (phone) {
+      // The page scrolls on phones (the player is sticky): keep the line below the player.
+      const playerBottom = document.querySelector('[data-state]')?.getBoundingClientRect().bottom ?? 0;
+      const r = el.getBoundingClientRect();
+      if (r.top < playerBottom + 8 || r.bottom > window.innerHeight - 8) window.scrollBy({ top: r.top - playerBottom - 64, behavior: 'smooth' });
+    } else {
+      const box = list.current!;
+      box.scrollTo({
+        top: el.offsetTop - box.clientHeight / 3,
+        behavior: 'smooth',
+      });
+    }
+  }, [index, followAlong, away, phone]);
+
+  const onScroll = () => {
+    // Our own smooth scrolls fire scroll events too; only a scroll by hand pauses following.
+    if (Date.now() - auto.current > 800) setAway(true);
+  };
+
+  return (
+    <div className={w.tr}>
+      <div className={w.trh}>
+        <div className="grow">
+          <div style={{ fontWeight: 700, fontSize: 15 }}>{t.watch.transcript}</div>
+          <div className="cap">{touch ? t.watch.tapWord : t.watch.clickWord}</div>
+        </div>
+        <button type="button" className="lb" style={{ height: 36, fontSize: 12 }} aria-pressed={showEn} aria-label={t.watch.en} onClick={onEn}>
+          EN
+        </button>
+        <button type="button" className="lb" style={{ height: 36, fontSize: 12 }} aria-pressed={showVi} aria-label={t.watch.vi} onClick={onVi}>
+          VI
+        </button>
+      </div>
+      <div className={w.trBar}>
+        <button type="button" role="switch" aria-checked={followAlong} className={w.switchRow} onClick={onFollow}>
+          {t.watch.followAlong}
+          <i className={w.toggle} />
+        </button>
+        <span className="grow" />
+        <span className="row" style={{ gap: 6 }}>
+          <span className="w-saved" style={{ color: 'var(--t1)' }}>
+            {t.watch.savedLegendWord}
+          </span>
+          = {t.watch.savedLegend}
+        </span>
+      </div>
+      <div ref={list} className={w.trList} onScroll={phone ? undefined : onScroll} onWheel={() => setAway(true)} onTouchMove={() => setAway(true)}>
+        {cues.map((c, i) => {
+          const cls = i < index ? w.past : i === index ? w.cur : '';
+          return (
+            <div key={c.i} data-i={i} className={`${w.tline} ${cls}`} aria-current={i === index || undefined} onClick={() => onLine(i)}>
+              <button type="button" className={w.ts} aria-label={t.watch.playFrom(stamp(c.s))} onClick={(e) => (e.stopPropagation(), onLine(i))}>
+                {stamp(c.s)}
+              </button>
+              <div className="grow">
+                {showEn && (
+                  <div className={w.ten} lang="en">
+                    <Words line={c.en} cue={i} dict={dict} saved={saved} active={active} onWord={onWord} />
+                  </div>
+                )}
+                {showVi && c.vi && (
+                  <div className={w.tvi} lang="vi">
+                    {c.vi}
+                  </div>
+                )}
+              </div>
+              {i === index && (
+                <button
+                  type="button"
+                  className="ibtn"
+                  style={{
+                    color: loop ? 'var(--gt)' : 'var(--t2)',
+                    alignSelf: 'center',
+                    marginRight: -8,
+                  }}
+                  aria-label={t.watch.loopThis}
+                  title={t.watch.loopThis}
+                  aria-pressed={loop}
+                  onClick={(e) => (e.stopPropagation(), onLoop())}
+                >
+                  <Icon name="loop" size={18} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {away && followAlong && index >= 0 && (
+        <button type="button" className={`btn tonal sm ${w.jump}`} onClick={() => setAway(false)}>
+          <Icon name="arrowDown" size={15} />
+          {t.watch.jump}
+        </button>
+      )}
+    </div>
+  );
+}

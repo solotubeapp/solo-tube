@@ -74,7 +74,7 @@ export function videoJsonLd(v: VideoDetail, opts: { transcript?: readonly Transc
     ...(v.publishedAt ? { uploadDate: v.publishedAt } : {}),
     duration: isoDuration(v.durationSec),
     embedUrl: `https://www.youtube-nocookie.com/embed/${v.id}`,
-    url: absoluteUrl(`/videos/${v.id}`, base),
+    url: absoluteUrl(`/watch/${v.id}`, base),
     inLanguage: 'en',
     ...(transcript ? { transcript } : {}),
     author: { '@type': 'Person', name: v.channel.title, url: `https://www.youtube.com/channel/${v.channel.id}` },
@@ -96,7 +96,7 @@ export function itemListJsonLd(name: string, videos: readonly VideoCard[], base:
     '@context': 'https://schema.org',
     '@type': 'ItemList',
     name,
-    itemListElement: videos.map((v, i) => ({ '@type': 'ListItem', position: i + 1, url: absoluteUrl(`/videos/${v.id}`, base), name: v.title })),
+    itemListElement: videos.map((v, i) => ({ '@type': 'ListItem', position: i + 1, url: absoluteUrl(`/watch/${v.id}`, base), name: v.title })),
   };
 }
 
@@ -152,7 +152,7 @@ export function buildSitemap(data: SitemapData, base: string = config.siteBase, 
       priority: 0.6,
     })),
     ...data.videos.map((v) => ({
-      url: absoluteUrl(`/videos/${v.id}`, base),
+      url: absoluteUrl(`/watch/${v.id}`, base),
       lastModified: date(v.updatedAt),
       changeFrequency: 'monthly' as const,
       priority: 0.7,

@@ -12,10 +12,18 @@ export interface DictEntry {
   audio: { us: string; uk: string; usSlow: string; ukSlow: string };
 }
 
+/** A ranked word of a video ("New words for you"); tier 2 = everyday word, hidden from B1 up. */
+export interface VocabWord {
+  lemma: string;
+  tier: number;
+  n: number;
+}
+
 /** A dictionary, or the slice of one a video needs: entries by lemma, inflected forms -> lemma. */
 export interface Dict {
   entries: Record<string, DictEntry>;
   forms: Record<string, string>;
+  vocab: VocabWord[];
 }
 
 type Raw = Record<string, unknown>;
@@ -48,7 +56,11 @@ export function toDict(raw: unknown, audioBase = ''): Dict {
   }
   const forms: Record<string, string> = {};
   for (const [k, v] of Object.entries((r.forms as Raw | undefined) ?? {})) if (typeof v === 'string') forms[k] = v;
-  return { entries, forms };
+  const vocab: VocabWord[] = [];
+  for (const v of Array.isArray(r.vocab) ? (r.vocab as Raw[]) : []) {
+    if (v && typeof v.lemma === 'string' && entries[v.lemma]) vocab.push({ lemma: v.lemma, tier: Number(v.tier) || 3, n: Number(v.n) || 1 });
+  }
+  return { entries, forms, vocab };
 }
 
 /** The lemma a clicked word belongs to ("resources" -> "resource"), or null if unknown. */
