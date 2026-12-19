@@ -86,9 +86,11 @@ class _DemoPlayer extends StatelessWidget {
   static const narrowWidth = 300.0;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => _build(box.maxWidth < narrowWidth));
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => _build(context, box.maxWidth < narrowWidth));
 
-  Widget _build(bool narrow) {
+  Widget _build(BuildContext context, bool narrow) {
+    // Under the level badge (its text grows with the text size).
+    final popupTop = 10 + 6 + MediaQuery.textScalerOf(context).scale(11) * 1.3 + 4;
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: ColoredBox(
@@ -204,14 +206,19 @@ class _DemoPlayer extends StatelessWidget {
             // stays just above the subtitle, however tall it gets, and a narrow player
             // gives it the whole width so it stays short (QA round 5, iPhone L6: it
             // covered "My daily commute costs more…" at 320x568).
+            // Large text (QA round 8 Android, 130% at 320 dp): the card would grow over
+            // the subtitle and the badge; it is drawn smaller instead.
             Positioned(
               left: narrow ? 12 : 56,
               right: 12,
-              top: 0,
-              height: sceneHeight + 4, // the subtitle starts 10 px below the scene
+              top: popupTop,
+              height: sceneHeight + 4 - popupTop, // the subtitle starts 10 px below the scene
               child: Align(
                 alignment: Alignment.bottomLeft,
-                child: Container(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomLeft,
+                  child: Container(
                   key: const ValueKey('demo-word-popup'),
                   constraints: const BoxConstraints(maxWidth: 250),
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -248,6 +255,7 @@ class _DemoPlayer extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
                 ),
               ),
             ),
