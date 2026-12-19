@@ -1,5 +1,5 @@
 import { Wordmark } from '@solotube/ui';
-import { homePath, type Landing } from '@/content/landing';
+import { homePath, sectionHref, type Landing } from '@/content/landing';
 import l from './Landing.module.css';
 import { LangSwitch } from './Nav';
 
@@ -7,18 +7,26 @@ import { LangSwitch } from './Nav';
 export function Footer({ t, appBase, supportEmail }: { t: Landing; appBase: string; supportEmail: string }) {
   const f = t.footer;
   const home = homePath(t.locale);
-  const anchor = (id: string) => (home === '/' ? `/#${id}` : `${home}#${id}`);
-  const cols: { h: string; links: [string, string][] }[] = [
-    { h: f.product, links: [[f.links.features, anchor('features')], [f.links.pricing, anchor('pricing')], [f.links.faq, anchor('faq')], [f.links.open, appBase]] },
-    { h: f.support, links: [[f.links.help, '/support'], [f.links.contact, `mailto:${supportEmail}`], [f.links.deleteAccount, '/delete-account']] },
-    { h: f.legal, links: [[f.links.privacy, '/privacy'], [f.links.terms, '/terms']] },
+  const en = f.inEnglish;
+  const cols: { h: string; links: [string, string, boolean?][] }[] = [
+    {
+      h: f.product,
+      links: [
+        [f.links.features, sectionHref(t.locale, 'features')],
+        [f.links.pricing, sectionHref(t.locale, 'pricing')],
+        [f.links.faq, sectionHref(t.locale, 'faq')],
+        [f.links.open, appBase],
+      ],
+    },
+    { h: f.support, links: [[f.links.help, '/support', true], [f.links.contact, `mailto:${supportEmail}`], [f.links.deleteAccount, '/delete-account', true]] },
+    { h: f.legal, links: [[f.links.privacy, '/privacy', true], [f.links.terms, '/terms', true]] },
   ];
   return (
     <footer className={l.foot}>
       <div className={l.wrap}>
         <div className={l.fcols}>
           <div className={l.fbrand}>
-            <a href={home} aria-label="Solo Tube">
+            <a className={l.home} href={home} aria-label="Solo Tube">
               <Wordmark size={32} fontSize={20} />
             </a>
             <p>{f.tagline}</p>
@@ -28,9 +36,19 @@ export function Footer({ t, appBase, supportEmail }: { t: Landing; appBase: stri
             <nav key={c.h} aria-label={c.h}>
               <h2 className={l.fh}>{c.h}</h2>
               <ul className={l.fl}>
-                {c.links.map(([label, href]) => (
+                {c.links.map(([label, href, english]) => (
                   <li key={href}>
-                    <a href={href}>{label}</a>
+                    <a href={href} hrefLang={english && en ? 'en' : undefined}>
+                      <span>
+                        {label}
+                        {english && en ? (
+                          <>
+                            {' '}
+                            <span className={l.nowrap}>{en}</span>
+                          </>
+                        ) : null}
+                      </span>
+                    </a>
                   </li>
                 ))}
               </ul>

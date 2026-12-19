@@ -13,6 +13,7 @@
   top: 0;
   z-index: 30;
   height: 72px;
+  background: var(--bg);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -35,9 +36,32 @@
   display: inline-flex;
   align-items: center;
   min-height: 40px;
+  white-space: nowrap;
 }
-.navLinks a:hover {
-  color: var(--t1);
+@media (pointer: coarse) {
+  .navLinks a {
+    min-height: 44px;
+  }
+}
+@media (hover: hover) {
+  .navLinks a:hover {
+    color: var(--t1);
+  }
+}
+/* Five section links + language + theme + "Open" need about 1140 px on one line. */
+@media (min-width: 1000px) and (max-width: 1179px) {
+  .nav .wrap {
+    gap: 28px;
+  }
+  .navLinks {
+    gap: 20px;
+  }
+}
+.home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  flex: none;
 }
 .navEnd {
   display: flex;
@@ -46,8 +70,15 @@
   margin-left: auto;
 }
 .open {
+  position: relative;
   height: 40px;
   padding: 0 20px;
+}
+/* The phone button is 36 px tall; its hit area is 44 px. */
+.open::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 .menuBtn {
   display: none;
@@ -80,6 +111,8 @@
 .seg a {
   position: relative;
   height: 28px;
+  min-width: 40px;
+  justify-content: center;
   padding: 0 10px;
   border-radius: 999px;
   display: flex;
@@ -90,6 +123,16 @@
   content: '';
   position: absolute;
   inset: -6px -2px;
+}
+/* 44 px targets on touch screens (visual size unchanged). */
+@media (pointer: coarse) {
+  .seg a {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .seg a::after {
+    inset: -8px -2px;
+  }
 }
 .seg a[aria-current='page'] {
   background: var(--s3);
@@ -145,6 +188,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-top: 20px;
+}
+.sheetOpen {
+  width: 100%;
   margin-top: 20px;
 }
 
@@ -256,14 +303,13 @@
 .heroPhone {
   display: none;
   margin: 44px auto 0;
-  width: 300px;
+  width: 322px;
   max-width: 100%;
 }
 
 /* ---------- sections ---------- */
 .sec {
   padding: 120px 0;
-  scroll-margin-top: 72px;
 }
 .alt {
   background: var(--s1);
@@ -485,6 +531,11 @@
   position: absolute;
   inset: -6px -2px;
 }
+@media (pointer: coarse) {
+  .aud::after {
+    inset: -8px -2px;
+  }
+}
 .aud :global(.ic) {
   color: #21ca59;
 }
@@ -536,6 +587,11 @@
 .clip {
   margin-top: 24px;
   position: relative;
+}
+.clip :global(.tbadge) svg {
+  position: static;
+  width: 12px;
+  height: 12px;
 }
 .clipTitle {
   font-weight: 600;
@@ -785,7 +841,7 @@
 /* pricing */
 .priceGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   margin: 56px auto 0;
   max-width: 960px;
@@ -887,10 +943,16 @@
   opacity: 0;
   pointer-events: none;
 }
-.plan:has(input:checked) {
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.plan input:checked + .ring {
   box-shadow: inset 0 0 0 2px var(--green);
 }
-.plan:has(input:focus-visible) {
+.plan input:focus-visible + .ring {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -907,7 +969,7 @@
   box-shadow: inset 0 0 0 2px var(--t3);
   flex: none;
 }
-.plan:has(input:checked) .rad {
+.plan input:checked ~ .planTop .rad {
   background: var(--green);
   box-shadow: inset 0 0 0 5px var(--s2);
 }
@@ -966,6 +1028,7 @@
 /* notify form */
 .notify {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
 }
@@ -981,7 +1044,8 @@
   box-shadow: inset 0 0 0 1px var(--line2);
   color: var(--t2);
   font-size: 15px;
-  min-width: 0;
+  /* Narrow cards put the button on its own line instead of squeezing the field. */
+  min-width: min(100%, 160px);
 }
 .field:focus-within {
   box-shadow: inset 0 0 0 2px var(--focus);
@@ -999,6 +1063,14 @@
 .field input::placeholder {
   color: var(--t2);
 }
+/* The rounded field draws the focus ring (:focus-within); no second ring on the input.
+   In the base layer: the design system's focus ring there is !important, and a layered
+   !important beats an unlayered one. */
+@layer base {
+  .field input:focus-visible {
+    outline: none !important;
+  }
+}
 .notifyMsg {
   margin-top: 10px;
   font-size: 13px;
@@ -1012,6 +1084,10 @@
 }
 :global(.t-light) .notifyErr {
   color: #c62828;
+}
+/* The preview site: information, not an error. */
+.notifyInfo {
+  color: var(--t2);
 }
 .dark .field {
   background: #151515;
@@ -1032,6 +1108,9 @@
 }
 .dark .notifyErr {
   color: #ff8a80;
+}
+.dark .notifyInfo {
+  color: #b0b0b0;
 }
 .lightBtn {
   background: #fafafa;
@@ -1143,7 +1222,7 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 .badgeSmall {
-  font-size: 11px;
+  font-size: 12px;
   color: #b0b0b0;
   font-weight: 600;
 }
@@ -1166,6 +1245,9 @@
   width: 280px;
   flex: none;
   margin: -8px 0;
+}
+.dlClips {
+  display: none;
 }
 
 /* footer */
@@ -1199,17 +1281,31 @@
 .fl {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   font-size: 15px;
   list-style: none;
 }
 .fl a {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 6px 0;
+  line-height: 1.35;
+  overflow-wrap: break-word;
 }
-.fl a:hover {
-  color: var(--gt);
+/* Keeps "(tiếng Anh)" whole; the break goes before it. */
+.nowrap {
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .fl a {
+    min-height: 44px;
+  }
+}
+@media (hover: hover) {
+  .fl a:hover {
+    color: var(--gt);
+  }
 }
 .fbottom {
   display: flex;
@@ -1219,6 +1315,9 @@
   border-top: 1px solid var(--line);
   font-size: 13px;
   color: var(--t2);
+}
+.fbottom span:first-child {
+  white-space: nowrap;
 }
 .fbottom span:last-child {
   max-width: 640px;
@@ -1259,6 +1358,13 @@
     grid-template-columns: minmax(0, 1fr);
     max-width: 560px;
   }
+  /* One step per row: three columns are too narrow for the step pictures below 1000 px. */
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+  }
   .faqRow {
     flex-direction: column;
     gap: 32px;
@@ -1274,7 +1380,7 @@
     width: 220px;
   }
   .fcols {
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .fbrand {
     grid-column: span 3;
@@ -1301,6 +1407,7 @@
     padding: 0 14px;
     font-size: 13px;
   }
+
   .menuBtn {
     display: inline-flex;
   }
@@ -1341,7 +1448,6 @@
   }
   .sec {
     padding: 72px 0;
-    scroll-margin-top: 60px;
   }
   .sec .center {
     text-align: left;
@@ -1406,7 +1512,6 @@
     flex-direction: column;
   }
   .steps {
-    grid-template-columns: 1fr;
     margin-top: 32px;
   }
   .levelsHead {
@@ -1415,7 +1520,7 @@
     gap: 16px;
   }
   .lvls {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     margin-top: 32px;
   }
   .lv {
@@ -1431,6 +1536,7 @@
   }
   .lv > div:nth-child(2) {
     flex: 1;
+    min-width: 0;
   }
   .lvName {
     margin-top: 0;
@@ -1452,10 +1558,13 @@
   }
   .notify {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
   }
   .field {
     flex: none;
+    width: 100%;
+    min-width: 0;
   }
   .q summary {
     font-size: 16px;
@@ -1470,11 +1579,17 @@
     gap: 32px;
   }
   .dlPhone {
-    width: 260px;
+    width: min(260px, 100%);
     margin: 0 auto;
   }
+  .dlWatch {
+    display: none;
+  }
+  .dlClips {
+    display: block;
+  }
   .fcols {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 32px;
   }
   .fbrand {
@@ -1504,5 +1619,15 @@
   }
   .plans {
     flex-direction: column;
+  }
+}
+
+/* Very narrow screens (large text or zoom): keep the logo and the menu button on screen. */
+@media (max-width: 319px) {
+  .open {
+    display: none;
+  }
+  .fbrand .seg {
+    flex-wrap: wrap;
   }
 }

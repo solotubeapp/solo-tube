@@ -1,0 +1,93 @@
+# Landing site QA on any branch, without deploying: builds the static site, then runs the
+# user-level checks against that build in every engine and device class (Playwright:
+# Chrome, Firefox, Safari/WebKit desktop, iPhone, iPhone SE, iPad portrait + landscape,
+# Android Pixel 7) and in the real Safari on macOS. Screenshots go to a prerelease
+# (ui-landing-qa-<run>-*) so they can be reviewed from anywhere. The deploy and the checks
+# of the deployed site stay in websites.yml.
+name: landing-qa
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [claude/project-thread-3fwwwf]
+    paths: ["landing/**", "packages/ui/**", ".github/workflows/landing-qa.yml"]
+permissions:
+  contents: write
+concurrency: {group: "landing-qa-${{ github.ref_name }}", cancel-in-progress: true}
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  SITE_BASE: https://solotube-landing.web.app
+  APP_BASE: https://solotube-web.web.app
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - name: Lint, typecheck, unit tests (100 % coverage)
+        working-directory: landing
+        run: npm run lint && npm run typecheck && npm test
+      - name: Build
+        working-directory: landing
+        run: npx next build
+      - uses: actions/upload-artifact@v4
+        with: {name: landing-out, path: landing/out, retention-days: 3}
+
+  playwright:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: {name: landing-out, path: landing/out}
+      - run: npx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 10
+      - name: Playwright (all engines and devices, against the build)
+        working-directory: landing
+        env: {E2E_SHOTS_DIR: "${{ github.workspace }}/shots"}
+        run: npx playwright test --trace off
+        timeout-minutes: 15
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots >/dev/null 2>&1 || exit 0
+          tag="ui-landing-qa-${{ github.run_id }}-pw"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Landing QA screenshots (Playwright) ${{ github.run_id }}" --notes "Branch ${{ github.ref_name }}, run ${{ github.run_id }}"
+
+  safari:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: actions/download-artifact@v4
+        with: {name: landing-out, path: out}
+      - run: sudo safaridriver --enable
+      - run: npm i --prefix /tmp/sd --no-audit --no-fund selenium-webdriver@4 serve@14
+      - name: Serve the build
+        run: |
+          nohup /tmp/sd/node_modules/.bin/serve out -l 4310 --no-clipboard > /tmp/serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:4310/ >/dev/null && exit 0; sleep 1; done
+          cat /tmp/serve.log; exit 1
+      - name: Desktop Safari checks
+        env: {NODE_PATH: /tmp/sd/node_modules}
+        run: cp landing/e2e/safari.mjs /tmp/sd/ && node /tmp/sd/safari.mjs http://localhost:4310 "$PWD/shots"
+        timeout-minutes: 10
+      - name: Publish screenshots
+        if: always()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls shots >/dev/null 2>&1 || exit 0
+          tag="ui-landing-qa-${{ github.run_id }}-safari"
+          gh release create "$tag" shots/*.png --prerelease --target "${{ github.sha }}" \
+            --title "Landing QA screenshots (Safari) ${{ github.run_id }}" --notes "Branch ${{ github.ref_name }}, run ${{ github.run_id }}"

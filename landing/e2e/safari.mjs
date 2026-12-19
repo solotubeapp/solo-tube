@@ -45,6 +45,24 @@ try {
   const six = await driver.findElement(By.css('#pricing input[type=radio][value="6 months"]'));
   await driver.executeScript('arguments[0].click()', six);
   check(await six.isSelected(), 'pricing: 6-month plan selectable');
+  // Anchors land below the sticky header (scroll-padding), also from a legal page.
+  const gap = (sel) =>
+    driver.executeScript(
+      `return Math.round(document.querySelector('${sel}').getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom)`,
+    );
+  await driver.executeScript("document.querySelector('a[href=\"#download\"]').click()");
+  await driver.sleep(1500);
+  check((await gap('#download')) >= -1, 'hero "Notify me" shows the whole download card');
+  check(
+    (await driver.executeScript('return document.activeElement && document.activeElement.id')) === 'download-email',
+    'hero "Notify me" leaves the cursor in the download email field',
+  );
+  await driver.get(base + '/privacy');
+  await driver.findElement(By.css('header nav a[href="/#pricing"]')).click();
+  await driver.wait(until.urlContains('/#pricing'), 10_000);
+  await driver.sleep(1500);
+  check((await gap('#pricing')) >= -1, 'Pricing link on a legal page lands on the section');
+  writeFileSync(`${dir}/desktop-safari-real--privacy-to-pricing.png`, await driver.takeScreenshot(), 'base64');
 } finally {
   await driver.quit();
 }

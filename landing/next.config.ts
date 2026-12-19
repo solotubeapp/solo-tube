@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
 // The landing site is fully static (Firebase Hosting / any CDN): `next build` writes
-// out/. Security headers live in the host config (deploy/landing/firebase.json).
+// out/. Security headers live in the host config (deploy/websites/firebase.json).
 const nextConfig: NextConfig = {
   output: 'export',
   trailingSlash: false,

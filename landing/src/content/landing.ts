@@ -28,6 +28,8 @@ export interface Landing {
     closeMenu: string;
     skip: string;
     language: string;
+    /** Name of the section-links navigation. */
+    sections: string;
     toDark: string;
     toLight: string;
   };
@@ -86,7 +88,19 @@ export interface Landing {
     note: string;
   };
   faq: { kicker: string; title: [string, string]; lead: string; contact: string; items: { q: string; a: string }[] };
-  download: { title: string; body: string; soon: string; appStore: string; googlePlay: string; once: string; phoneAlt: string };
+  download: {
+    title: string;
+    body: string;
+    soon: string;
+    appStore: string;
+    googlePlay: string;
+    /** Small line of a live store badge: "Download on the" (App Store), "Get it on" (Google Play). */
+    onAppStore: string;
+    onGooglePlay: string;
+    once: string;
+    phoneAlt: string;
+    clipsAlt: string;
+  };
   notify: {
     label: string;
     placeholder: string;
@@ -115,6 +129,8 @@ export interface Landing {
     };
     rights: string;
     disclaimer: string;
+    /** Marks links to pages that only exist in English ('' on the English site). */
+    inEnglish: string;
   };
   /** Words in the product shots (the real Watch screen, cue 11 of "Why is Singapore so rich?"). */
   shot: {
@@ -134,6 +150,24 @@ export interface Landing {
     lookupsLeft: string;
     plural: string;
     play: string;
+    /** Part of speech of the shot's word. */
+    noun: string;
+    /** {level} is replaced: "B1 word". */
+    levelWord: string;
+    challenge: string;
+    follow: string;
+    channelMeta: string;
+    /** Names of the pronunciation buttons; {word} is replaced. */
+    listen: { us: string; uk: string; slow: string };
+    /** The Clips phone screen (download card on phones). */
+    clips: {
+      chips: [string, string, string, string];
+      words: string;
+      saved: string;
+      share: string;
+      next: string;
+      tabs: [string, string, string, string];
+    };
   };
 }
 
@@ -153,6 +187,7 @@ export const en: Landing = {
     closeMenu: 'Close menu',
     skip: 'Skip to content',
     language: 'Language',
+    sections: 'Sections',
     toDark: 'Switch to dark mode',
     toLight: 'Switch to light mode',
   },
@@ -310,8 +345,11 @@ export const en: Landing = {
     soon: 'Coming soon',
     appStore: 'App Store',
     googlePlay: 'Google Play',
+    onAppStore: 'Download on the',
+    onGooglePlay: 'Get it on',
     once: 'One email on launch day. Nothing else.',
     phoneAlt: 'Solo Tube on a phone',
+    clipsAlt: 'The Clips screen of Solo Tube on a phone, with English and Vietnamese subtitles',
   },
   notify: {
     label: 'Email address',
@@ -341,6 +379,7 @@ export const en: Landing = {
     },
     rights: '© 2026 Solo Tube',
     disclaimer: 'YouTube is a trademark of Google LLC. Solo Tube is an independent app and is not affiliated with or endorsed by YouTube or Google.',
+    inEnglish: '',
   },
   shot: {
     paused: 'Paused',
@@ -358,6 +397,20 @@ export const en: Landing = {
     lookupsLeft: '17 of 20 free lookups left today',
     plural: 'plural of',
     play: 'Play',
+    noun: 'noun',
+    listen: { us: 'Play the US pronunciation of {word}', uk: 'Play the UK pronunciation of {word}', slow: 'Play {word} slowly' },
+    levelWord: '{level} word',
+    challenge: 'A little challenge',
+    follow: 'Follow',
+    channelMeta: '1 video · 4 clips on Solo Tube',
+    clips: {
+      chips: ['For you', 'At your level', 'Following', 'Science'],
+      words: '6 words',
+      saved: 'Saved',
+      share: 'Share',
+      next: 'NEXT · swipe up',
+      tabs: ['Home', 'Clips', 'Words', 'Library'],
+    },
   },
 };
 
@@ -377,6 +430,7 @@ export const vi: Landing = {
     closeMenu: 'Đóng menu',
     skip: 'Chuyển đến nội dung',
     language: 'Ngôn ngữ',
+    sections: 'Các mục',
     toDark: 'Chuyển sang giao diện tối',
     toLight: 'Chuyển sang giao diện sáng',
   },
@@ -399,14 +453,14 @@ export const vi: Landing = {
   },
   library: {
     kicker: 'Thư viện hôm nay',
-    note: 'Đếm từ thư viện Solo Tube hiện tại · {month}. Thư viện tăng thêm mỗi tuần.',
+    note: 'Số liệu lấy từ thư viện Solo Tube hiện tại · {month}. Thư viện tăng thêm mỗi tuần.',
     labels: ['video đầy đủ, có trình độ CEFR', 'clip ngắn cắt từ các video đó', 'câu phụ đề đã dịch sang tiếng Việt', 'từ có nghĩa, phiên âm IPA và âm thanh'],
   },
   features: {
     kicker: 'Tính năng',
-    title: ['Mọi thứ bạn cần để', 'hiểu tiếng Anh thật'],
+    title: ['Mọi thứ bạn cần', 'để hiểu tiếng Anh thật'],
     subtitles: {
-      title: 'Hai dòng phụ đề, một cái nhìn',
+      title: 'Hai dòng phụ đề, đọc một lần là hiểu',
       body: 'Tiếng Anh ở trên, tiếng Việt ngay bên dưới, khớp với từng câu nói. Hiểu nghĩa mà không cần dừng video.',
       hint: 'Tắt bớt một dòng khi bạn đã sẵn sàng',
       frameAlt: 'Khung hình video với phụ đề tiếng Anh và bản dịch tiếng Việt bên dưới',
@@ -424,14 +478,14 @@ export const vi: Landing = {
         touch: 'Cùng một thứ tự ở mọi nơi: Câu trước · Câu sau · Tốc độ · EN · VI · Lặp câu',
       },
     },
-    clips: { title: 'Clips', body: 'Một ý trong chưa đầy một phút, cắt từ video thật. Vừa đủ cho một lúc nghỉ uống cà phê.' },
+    clips: { title: 'Clip', body: 'Một ý trong chưa đầy một phút, cắt từ video thật. Vừa đủ cho một lúc nghỉ uống cà phê.' },
     ai: {
       title: 'AI giải thích',
       body: 'Ngữ pháp, thành ngữ và sắc thái câu nói được giải thích bằng tiếng Việt, kèm ví dụ.',
       label: 'AI GIẢI THÍCH',
       answer: ['', 'tiny', ' mang sắc thái nhỏ bé hơn ', 'small', ', nhấn mạnh sự tí hon của đất nước này.'],
     },
-    flashcards: { title: 'Flashcard từ chính từ bạn lưu', body: 'Mỗi từ bạn lưu sẽ quay lại thành flashcard, kèm đoạn clip nơi bạn đã nghe nó.', due: 'Đến hạn' },
+    flashcards: { title: 'Flashcard từ những từ bạn đã lưu', body: 'Mỗi từ bạn lưu sẽ quay lại thành flashcard, kèm đoạn clip nơi bạn đã nghe nó.', due: 'Đến hạn' },
   },
   how: {
     kicker: 'Cách học',
@@ -494,7 +548,7 @@ export const vi: Landing = {
       opensTitle: 'Premium mở cùng lúc với ứng dụng',
       opensBody: 'Để lại email, chúng tôi sẽ gửi đúng một thư vào ngày ra mắt.',
     },
-    note: 'Mọi thứ trong gói Miễn phí đã dùng được ngay hôm nay. Premium sẽ được mua trong ứng dụng iPhone / Android và mở khóa trên web với cùng tài khoản.',
+    note: 'Mọi thứ trong gói Miễn phí đã dùng được ngay hôm nay. Bạn sẽ mua Premium trong ứng dụng iPhone / Android và mở khóa trên web với cùng tài khoản.',
   },
   faq: {
     kicker: 'Hỏi đáp',
@@ -534,8 +588,11 @@ export const vi: Landing = {
     soon: 'Sắp ra mắt',
     appStore: 'App Store',
     googlePlay: 'Google Play',
-    once: 'Chỉ một email vào ngày ra mắt. Không gì khác.',
+    onAppStore: 'Tải về trên',
+    onGooglePlay: 'Tải về trên',
+    once: 'Chỉ một email vào ngày ra mắt. Ngoài ra không gửi gì thêm.',
     phoneAlt: 'Solo Tube trên điện thoại',
+    clipsAlt: 'Màn hình Clip của Solo Tube trên điện thoại, có phụ đề tiếng Anh và tiếng Việt',
   },
   notify: {
     label: 'Địa chỉ email',
@@ -565,9 +622,10 @@ export const vi: Landing = {
     },
     rights: '© 2026 Solo Tube',
     disclaimer: 'YouTube là nhãn hiệu của Google LLC. Solo Tube là ứng dụng độc lập, không liên kết với và không được YouTube hay Google bảo trợ.',
+    inEnglish: '(tiếng Anh)',
   },
   shot: {
-    paused: 'Đã dừng',
+    paused: 'Đã tạm dừng',
     pausedHint: '— đóng thẻ để xem tiếp',
     prev: 'Câu trước',
     next: 'Câu sau',
@@ -578,10 +636,24 @@ export const vi: Landing = {
     aiExplain: 'AI giải thích',
     tip: 'Mẹo phát âm',
     slow: 'Chậm',
-    alsoAt: 'Cũng có ở 0:07',
-    lookupsLeft: 'Còn 17 / 20 lượt tra miễn phí hôm nay',
+    alsoAt: 'Cũng xuất hiện ở 0:07',
+    lookupsLeft: 'Còn 17/20 lượt tra hôm nay',
     plural: 'số nhiều của',
     play: 'Phát',
+    noun: 'danh từ',
+    listen: { us: 'Nghe giọng Mỹ đọc {word}', uk: 'Nghe giọng Anh đọc {word}', slow: 'Nghe đọc chậm {word}' },
+    levelWord: 'Từ {level}',
+    challenge: 'Hơi thử thách',
+    follow: 'Theo dõi',
+    channelMeta: '1 video · 4 clip trên Solo Tube',
+    clips: {
+      chips: ['Cho bạn', 'Vừa sức bạn', 'Đang theo dõi', 'Khoa học'],
+      words: '6 từ',
+      saved: 'Đã lưu',
+      share: 'Chia sẻ',
+      next: 'TIẾP THEO · vuốt lên',
+      tabs: ['Trang chủ', 'Clip', 'Từ vựng', 'Thư viện'],
+    },
   },
 };
 
@@ -590,6 +662,14 @@ export const copy: Record<Locale, Landing> = { en, vi };
 /** Path of the landing page in a language. */
 export function homePath(locale: Locale): string {
   return locale === 'vi' ? '/vi' : '/';
+}
+
+/**
+ * Link to a section of the landing page. Absolute (/#faq, /vi#faq) so it works from every
+ * page; on the landing page itself the browser treats it as an in-page jump.
+ */
+export function sectionHref(locale: Locale, id: string): string {
+  return `${locale === 'vi' ? '/vi' : '/'}#${id}`;
 }
 
 /** Replaces {name} placeholders in a copy string. */

@@ -21,7 +21,6 @@ export const WATCH = {
     meaning: 'tài nguyên',
     definition: 'Nguồn của cải hoặc nguyên liệu.',
     tip: 'Mỹ hay nhấn âm 1: RE-source; Anh nhấn âm 2: re-SOURCE /rɪˈzɔːs/.',
-    audio: { us: '/demo/resource-us.mp3', uk: '/demo/resource-uk.mp3', slow: '/demo/resource-us-slow.mp3' },
   },
 } as const;
 
@@ -40,6 +39,19 @@ export const WORD_DEMO = {
   meaning: 'vị trí; địa điểm',
   tip: 'Nhấn âm 2: lo-CA-tion; “-tion” là /ʃən/.',
   audio: { us: '/demo/location-us.mp3', uk: '/demo/location-uk.mp3', slow: '/demo/location-us-slow.mp3' },
+} as const;
+
+/** The Clips phone screen (download card on phones): clip 2 of "The Bayesian Trap", paused at 0:08. */
+export const CLIP_SCREEN = {
+  videoId: 'R13BD8qKeTg',
+  title: 'Everything seems impossible until it happens',
+  channel: 'Veritasium',
+  source: 'The Bayesian Trap',
+  time: '0:08',
+  duration: '0:37',
+  progress: 0.22,
+  cue: { before: 'It will seem completely ', word: 'impossible', after: '.', vi: 'Nó sẽ có vẻ hoàn toàn bất khả thi.' },
+  next: { videoId: 'XBk9KywTIgk', title: 'History’s first cities were built from mud' },
 } as const;
 
 export const CLIP_DEMO = { videoId: 'R13BD8qKeTg', title: 'Everything seems impossible until it happens', meta: 'Veritasium · B2+', duration: '0:37' } as const;

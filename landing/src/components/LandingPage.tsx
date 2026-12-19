@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { copy, type Locale } from '@/content/landing';
 import { config } from '@/lib/config';
 import { libraryStats } from '@/lib/library';
+import { baseMetadata } from '@/lib/metadata';
 import { Footer } from './Footer';
 import { Hero } from './Hero';
 import { Nav } from './Nav';
@@ -14,7 +15,8 @@ export function landingMetadata(locale: Locale): Metadata {
     title: { absolute: t.meta.title },
     description: t.meta.description,
     alternates: { canonical: path, languages: { en: '/', vi: '/vi', 'x-default': '/' } },
-    openGraph: { title: t.meta.title, description: t.meta.description, url: path },
+    // Next replaces (not merges) the layout's openGraph, so repeat the site-wide fields.
+    openGraph: { ...baseMetadata(locale).openGraph, title: t.meta.title, description: t.meta.description, url: path },
   };
 }
 
