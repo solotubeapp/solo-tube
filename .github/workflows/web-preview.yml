@@ -47,6 +47,26 @@ jobs:
     needs: build
     uses: ./.github/workflows/sim-gate.yml
 
+  # The gate's screen recordings as a pre-release (artifacts can't be fetched
+  # from everywhere; release assets can).
+  videos:
+    needs: gate
+    if: always()
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: "sim-gate-*", path: gate, merge-multiple: true}
+      - name: Publish the recordings
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls gate/*.mp4 >/dev/null 2>&1 || { echo "no recordings"; exit 0; }
+          tag="sim-video-${{ github.run_id }}"
+          gh release create "$tag" gate/*.mp4 --repo "${{ github.repository }}" --prerelease \
+            --title "Safari gate recordings ${{ github.run_id }}" --notes "iOS Simulator screen recordings of the Safari gate lanes." \
+            || { sleep 20; gh release create "$tag" gate/*.mp4 --repo "${{ github.repository }}" --prerelease --title "Safari gate recordings ${{ github.run_id }}" --notes "Recordings"; }
+
   deploy:
     needs: gate
     # While wave-1 fixes are in flight, deploy only on a manual run (workflow_dispatch
