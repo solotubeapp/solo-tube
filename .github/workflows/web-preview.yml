@@ -11,6 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy: {description: "Deploy to solotube-preview if the gate passes", type: boolean, default: false}
+      record: {description: "Record the Safari gate lanes as videos", type: boolean, default: false}
       channel: {description: "Also deploy the build to this Firebase preview channel (not the live site) for a hand check, without waiting for the gate", type: string, default: ""}
   push:
     branches: ["claude/project-thread-pg79ng"]
@@ -46,6 +47,8 @@ jobs:
   gate:
     needs: build
     uses: ./.github/workflows/sim-gate.yml
+    with:
+      record: ${{ github.event_name == 'workflow_dispatch' && inputs.record == true }}
 
   # The gate's screen recordings as a pre-release (artifacts can't be fetched
   # from everywhere; release assets can).
