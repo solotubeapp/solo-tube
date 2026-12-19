@@ -1,7 +1,9 @@
 import { Icon } from '@solotube/ui';
 import type { Landing } from '@/content/landing';
 import l from './Landing.module.css';
+import { NotifyJump } from './NotifyJump';
 import { Pointer } from './Pointer';
+import { DOWNLOAD_EMAIL_ID } from './Sections';
 import { PhoneShot } from './PhoneShots';
 import { WatchShot } from './Shots';
 
@@ -38,10 +40,10 @@ export function Hero({ t, appBase }: { t: Landing; appBase: string }) {
             {h.cta}
             <Icon name="arrowRight" size={18} />
           </a>
-          <a href="#download" className="btn ghost lg">
+          <NotifyJump inputId={DOWNLOAD_EMAIL_ID} className="btn ghost lg">
             <Icon name="mail" size={18} />
             {h.notify}
-          </a>
+          </NotifyJump>
         </div>
         <ul className={l.micro}>
           {h.micro.map((x) => (

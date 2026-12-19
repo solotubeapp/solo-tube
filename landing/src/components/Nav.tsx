@@ -9,13 +9,21 @@ import { ThemeToggle } from './ThemeToggle';
 const SECTIONS = ['features', 'how', 'levels', 'pricing', 'faq'] as const;
 
 /** EN / VI switch: links to the other language's landing page. */
-export function LangSwitch({ t, labels = ['EN', 'VI'] }: { t: Landing; labels?: [string, string] }) {
+export function LangSwitch({
+  t,
+  labels = ['EN', 'VI'],
+  onFollow,
+}: {
+  t: Landing;
+  labels?: [string, string];
+  onFollow?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
   return (
     <nav className={l.seg} aria-label={t.nav.language}>
-      <a href={homePath('en')} hrefLang="en" lang="en" aria-current={t.locale === 'en' ? 'page' : undefined}>
+      <a href={homePath('en')} hrefLang="en" lang="en" aria-current={t.locale === 'en' ? 'page' : undefined} onClick={onFollow}>
         {labels[0]}
       </a>
-      <a href={homePath('vi')} hrefLang="vi" lang="vi" aria-current={t.locale === 'vi' ? 'page' : undefined}>
+      <a href={homePath('vi')} hrefLang="vi" lang="vi" aria-current={t.locale === 'vi' ? 'page' : undefined} onClick={onFollow}>
         {labels[1]}
       </a>
     </nav>
@@ -87,7 +95,7 @@ export function Nav({ t, appBase }: { t: Landing; appBase: string }) {
   }, [open]);
 
   /**
-   * A section link in the sheet: replaces the sheet's history entry with the target, so
+   * A link in the sheet (section or language): replaces the sheet's history entry with the target, so
    * Back after following it returns to where the visitor was, not to an empty menu entry.
    */
   const follow = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -120,7 +128,7 @@ export function Nav({ t, appBase }: { t: Landing; appBase: string }) {
         <a className={l.home} href={homePath(t.locale)} aria-label="Solo Tube">
           <Wordmark size={32} fontSize={20} />
         </a>
-        <nav className={l.navLinks} aria-label="Solo Tube">
+        <nav className={l.navLinks} aria-label={t.nav.sections}>
           {links(false)}
         </nav>
         <div className={l.navEnd}>
@@ -154,11 +162,11 @@ export function Nav({ t, appBase }: { t: Landing; appBase: string }) {
                 <Icon name="x" size={22} />
               </button>
             </div>
-            <nav className={l.sheetLinks} aria-label="Solo Tube">
+            <nav className={l.sheetLinks} aria-label={t.nav.sections}>
               {links(true)}
             </nav>
             <div className={l.sheetRow}>
-              <LangSwitch t={t} />
+              <LangSwitch t={t} onFollow={follow} />
               <ThemeToggle toDark={t.nav.toDark} toLight={t.nav.toLight} className={l.themeBtn} />
             </div>
           </div>

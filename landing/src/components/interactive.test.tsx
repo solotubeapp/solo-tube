@@ -289,6 +289,16 @@ describe('Nav', () => {
     });
   });
 
+  it('the language link in the menu replaces the menu entry too', async () => {
+    const user = userEvent.setup();
+    const replace = vi.spyOn(pageNav, 'replace').mockImplementation(() => {});
+    render(<Nav t={en} appBase="https://app.test" />);
+    await user.click(document.querySelector<HTMLButtonElement>('button[aria-controls="landing-menu"]')!);
+    await user.click(within(screen.getByRole('dialog')).getByRole('link', { name: 'VI' }));
+    expect(replace).toHaveBeenCalledWith('http://localhost:3000/vi');
+    replace.mockRestore();
+  });
+
   it('pageNav.replace navigates without a new history entry', () => {
     const before = window.history.length;
     pageNav.replace(`${window.location.pathname}#top`);

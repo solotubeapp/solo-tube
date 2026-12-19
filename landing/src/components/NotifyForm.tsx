@@ -14,6 +14,7 @@ export function NotifyForm({
   apiBase,
   dark = false,
   className,
+  inputId,
 }: {
   t: Landing['notify'];
   locale: Locale;
@@ -22,8 +23,11 @@ export function NotifyForm({
   /** On the always-dark download card. */
   dark?: boolean;
   className?: string;
+  /** A fixed id for the email field, so other links can point at it. */
+  inputId?: string;
 }) {
   const id = useId();
+  const fieldId = inputId ?? id;
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<NotifyResult | null>(null);
@@ -43,11 +47,11 @@ export function NotifyForm({
   return (
     <form className={`${dark ? l.dark : ''} ${className ?? ''}`} onSubmit={onSubmit} noValidate>
       <div className={l.notify}>
-        <label className={l.field} htmlFor={id}>
+        <label className={l.field} htmlFor={fieldId}>
           <Icon name="mail" size={17} />
           <span className="sr">{t.label}</span>
           <input
-            id={id}
+            id={fieldId}
             type="email"
             inputMode="email"
             autoComplete="email"

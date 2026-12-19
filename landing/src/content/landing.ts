@@ -28,6 +28,8 @@ export interface Landing {
     closeMenu: string;
     skip: string;
     language: string;
+    /** Name of the section-links navigation. */
+    sections: string;
     toDark: string;
     toLight: string;
   };
@@ -185,6 +187,7 @@ export const en: Landing = {
     closeMenu: 'Close menu',
     skip: 'Skip to content',
     language: 'Language',
+    sections: 'Sections',
     toDark: 'Switch to dark mode',
     toLight: 'Switch to light mode',
   },
@@ -427,6 +430,7 @@ export const vi: Landing = {
     closeMenu: 'Đóng menu',
     skip: 'Chuyển đến nội dung',
     language: 'Ngôn ngữ',
+    sections: 'Các mục',
     toDark: 'Chuyển sang giao diện tối',
     toLight: 'Chuyển sang giao diện sáng',
   },
@@ -481,7 +485,7 @@ export const vi: Landing = {
       label: 'AI GIẢI THÍCH',
       answer: ['', 'tiny', ' mang sắc thái nhỏ bé hơn ', 'small', ', nhấn mạnh sự tí hon của đất nước này.'],
     },
-    flashcards: { title: 'Flashcard từ chính từ bạn lưu', body: 'Mỗi từ bạn lưu sẽ quay lại thành flashcard, kèm đoạn clip nơi bạn đã nghe nó.', due: 'Đến hạn' },
+    flashcards: { title: 'Flashcard từ những từ bạn đã lưu', body: 'Mỗi từ bạn lưu sẽ quay lại thành flashcard, kèm đoạn clip nơi bạn đã nghe nó.', due: 'Đến hạn' },
   },
   how: {
     kicker: 'Cách học',
@@ -618,10 +622,10 @@ export const vi: Landing = {
     },
     rights: '© 2026 Solo Tube',
     disclaimer: 'YouTube là nhãn hiệu của Google LLC. Solo Tube là ứng dụng độc lập, không liên kết với và không được YouTube hay Google bảo trợ.',
-    inEnglish: ' (tiếng Anh)',
+    inEnglish: '\u00a0(tiếng\u00a0Anh)',
   },
   shot: {
-    paused: 'Đã dừng',
+    paused: 'Đã tạm dừng',
     pausedHint: '— đóng thẻ để xem tiếp',
     prev: 'Câu trước',
     next: 'Câu sau',

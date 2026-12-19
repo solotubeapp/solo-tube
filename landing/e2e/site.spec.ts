@@ -87,7 +87,7 @@ test('the menu opens, links close it, Escape closes it', async ({ page }, info) 
   const menuBtn = page.locator('button[aria-controls="landing-menu"]');
   if (!(await menuBtn.isVisible())) {
     // Wide screens: section links sit in the top bar.
-    await page.getByRole('navigation', { name: 'Solo Tube' }).getByRole('link', { name: 'Pricing' }).click();
+    await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Pricing' }).click();
     await expect(page).toHaveURL(/#pricing$/);
     await expect(page.locator('#pricing')).toBeInViewport();
     return;

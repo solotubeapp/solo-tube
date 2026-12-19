@@ -347,6 +347,8 @@ export function Pricing({ t, appBase, apiBase }: { t: Landing; appBase: string; 
   const plan = (pl: typeof year | typeof half, checked: boolean) => (
     <label className={l.plan}>
       <input type="radio" name="plan" value={pl.label} defaultChecked={checked} />
+      {/* Selection and focus rings via sibling selectors (no :has, for older Firefox / Safari). */}
+      <span className={l.ring} aria-hidden="true" />
       {'save' in pl ? <span className={l.save}>{pl.save}</span> : null}
       <span className={l.planTop}>
         <span className={l.rad} />
@@ -481,6 +483,9 @@ function StoreBadge({ kind, t, href }: { kind: 'ios' | 'android'; t: Landing['do
   );
 }
 
+/** The download card's email field (the hero's "Notify me" focuses it). */
+export const DOWNLOAD_EMAIL_ID = 'download-email';
+
 export function Download({ t, apiBase, stores }: { t: Landing; apiBase: string; stores: { ios: string; android: string } }) {
   const d = t.download;
   return (
@@ -497,7 +502,7 @@ export function Download({ t, apiBase, stores }: { t: Landing; apiBase: string; 
               <StoreBadge kind="ios" t={d} href={stores.ios} />
               <StoreBadge kind="android" t={d} href={stores.android} />
             </div>
-            <NotifyForm t={t.notify} locale={t.locale} source="download" apiBase={apiBase} dark className={l.dlForm} />
+            <NotifyForm t={t.notify} locale={t.locale} source="download" apiBase={apiBase} dark className={l.dlForm} inputId={DOWNLOAD_EMAIL_ID} />
             <div className={l.dlOnce}>{d.once}</div>
           </div>
           <div className={l.dlPhone}>

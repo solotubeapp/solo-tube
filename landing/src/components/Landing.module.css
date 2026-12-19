@@ -13,6 +13,7 @@
   top: 0;
   z-index: 30;
   height: 72px;
+  background: var(--bg);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -36,6 +37,11 @@
   align-items: center;
   min-height: 40px;
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .navLinks a {
+    min-height: 44px;
+  }
 }
 @media (hover: hover) {
   .navLinks a:hover {
@@ -118,6 +124,10 @@
 }
 /* 44 px targets on touch screens (visual size unchanged). */
 @media (pointer: coarse) {
+  .seg a {
+    min-width: 44px;
+    justify-content: center;
+  }
   .seg a::after {
     inset: -8px -2px;
   }
@@ -927,10 +937,16 @@
   opacity: 0;
   pointer-events: none;
 }
-.plan:has(input:checked) {
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.plan input:checked + .ring {
   box-shadow: inset 0 0 0 2px var(--green);
 }
-.plan:has(input:focus-visible) {
+.plan input:focus-visible + .ring {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -947,7 +963,7 @@
   box-shadow: inset 0 0 0 2px var(--t3);
   flex: none;
 }
-.plan:has(input:checked) .rad {
+.plan input:checked ~ .planTop .rad {
   background: var(--green);
   box-shadow: inset 0 0 0 5px var(--s2);
 }
@@ -1023,7 +1039,7 @@
   color: var(--t2);
   font-size: 15px;
   /* Narrow cards put the button on its own line instead of squeezing the field. */
-  min-width: min(100%, 220px);
+  min-width: min(100%, 160px);
 }
 .field:focus-within {
   box-shadow: inset 0 0 0 2px var(--focus);
@@ -1041,9 +1057,13 @@
 .field input::placeholder {
   color: var(--t2);
 }
-/* The rounded field draws the focus ring (:focus-within); no second ring on the input. */
-.field input:focus-visible {
-  outline: none !important;
+/* The rounded field draws the focus ring (:focus-within); no second ring on the input.
+   In the base layer: the design system's focus ring there is !important, and a layered
+   !important beats an unlayered one. */
+@layer base {
+  .field input:focus-visible {
+    outline: none !important;
+  }
 }
 .notifyMsg {
   margin-top: 10px;
@@ -1153,7 +1173,6 @@
 /* download */
 .download {
   padding: 0 0 120px;
-  scroll-margin-top: 24px;
 }
 .dl {
   padding: 64px;
@@ -1263,6 +1282,9 @@
   display: inline-flex;
   align-items: center;
   min-height: 40px;
+  padding: 6px 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 @media (pointer: coarse) {
   .fl a {
@@ -1282,6 +1304,9 @@
   border-top: 1px solid var(--line);
   font-size: 13px;
   color: var(--t2);
+}
+.fbottom span:first-child {
+  white-space: nowrap;
 }
 .fbottom span:last-child {
   max-width: 640px;
@@ -1322,6 +1347,13 @@
     grid-template-columns: minmax(0, 1fr);
     max-width: 560px;
   }
+  /* One step per row: three columns are too narrow for the step pictures below 1000 px. */
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+  }
   .faqRow {
     flex-direction: column;
     gap: 32px;
@@ -1337,7 +1369,7 @@
     width: 220px;
   }
   .fcols {
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .fbrand {
     grid-column: span 3;
@@ -1469,7 +1501,6 @@
     flex-direction: column;
   }
   .steps {
-    grid-template-columns: 1fr;
     margin-top: 32px;
   }
   .levelsHead {
@@ -1478,7 +1509,7 @@
     gap: 16px;
   }
   .lvls {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     margin-top: 32px;
   }
   .lv {
@@ -1494,6 +1525,7 @@
   }
   .lv > div:nth-child(2) {
     flex: 1;
+    min-width: 0;
   }
   .lvName {
     margin-top: 0;
@@ -1515,10 +1547,13 @@
   }
   .notify {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
   }
   .field {
     flex: none;
+    width: 100%;
+    min-width: 0;
   }
   .q summary {
     font-size: 16px;
@@ -1533,7 +1568,7 @@
     gap: 32px;
   }
   .dlPhone {
-    width: 260px;
+    width: min(260px, 100%);
     margin: 0 auto;
   }
   .dlWatch {
@@ -1543,7 +1578,7 @@
     display: block;
   }
   .fcols {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 32px;
   }
   .fbrand {
@@ -1577,8 +1612,11 @@
 }
 
 /* Very narrow screens (large text or zoom): keep the logo and the menu button on screen. */
-@media (max-width: 299px) {
+@media (max-width: 319px) {
   .open {
     display: none;
+  }
+  .fbrand .seg {
+    flex-wrap: wrap;
   }
 }

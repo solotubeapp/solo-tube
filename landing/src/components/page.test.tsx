@@ -52,7 +52,7 @@ describe('LandingPage', () => {
     const lib = screen.getByRole('heading', { name: viCopy.library.kicker }).closest('section')!;
     expect(lib).toHaveTextContent('2.095');
     // English-only pages are labelled as such
-    expect(screen.getByRole('link', { name: `${viCopy.footer.links.privacy} (tiếng Anh)` })).toHaveAttribute('hreflang', 'en');
+    expect(screen.getByRole('link', { name: new RegExp(`^${viCopy.footer.links.privacy}\\s\\(tiếng\\sAnh\\)$`) })).toHaveAttribute('hreflang', 'en');
   });
 
   it('builds metadata and JSON-LD per language', () => {
@@ -80,6 +80,24 @@ describe('sections', () => {
     expect(screen.getByRole('link', { name: /App Store/ })).toHaveAttribute('href', 'https://apps.apple.com/x');
     expect(screen.getByRole('link', { name: /Google Play/ })).toHaveTextContent('Get it on');
     expect(screen.getByRole('link', { name: /App Store/ })).toHaveTextContent('Download on the');
+  });
+
+  it('the hero "Notify me" puts the cursor in the download email field', async () => {
+    render(
+      <>
+        <Hero t={en} appBase="https://app.test" />
+        <Download t={en} apiBase="" stores={{ ios: '', android: '' }} />
+      </>,
+    );
+    const jump = screen.getByRole('link', { name: en.hero.notify });
+    expect(jump).toHaveAttribute('href', '#download');
+    jump.click();
+    expect(document.getElementById('download-email')).toHaveFocus();
+  });
+
+  it('the hero "Notify me" still jumps when the field is missing', () => {
+    render(<Hero t={en} appBase="https://app.test" />);
+    expect(() => screen.getByRole('link', { name: en.hero.notify }).click()).not.toThrow();
   });
 
   it('hero survives an app URL that is not a URL', () => {
