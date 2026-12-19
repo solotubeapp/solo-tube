@@ -283,7 +283,10 @@ class PlayerSession extends ChangeNotifier {
     if (v.playerState != playerState) {
       _probeAd(); // an ad starts and ends with a state change: read the player now
       // An ad's start is not ours: that is marked when the ad ends (_onAdChanged).
-      if (nowPlaying && !ads.suspect) started = true;
+      if (nowPlaying && !ads.suspect) {
+        started = true;
+        _markYoutubeCentre();
+      }
       playerState = v.playerState;
       if (kIsWeb && !adShowing) ytLockInput(videoId);
       notifyListeners();
@@ -420,9 +423,29 @@ class PlayerSession extends ChangeNotifier {
   /// Seeks the YouTube player. On web the plugin's bridge drops two-argument calls
   /// (see ytDirectCall), so the player is called directly there.
   Future<void> _seek(double t) async {
+    _markYoutubeCentre();
     ads.noteSeek(_clock.elapsed);
     if (kIsWeb && ytDirectCall(videoId, 'seekTo', [t, true])) return;
     await controller.seekTo(seconds: t, allowSeekAhead: true);
+  }
+
+  /// Web only: whether YouTube's own centre control (a 56 px play/pause disc, or its
+  /// buffering ring) may be showing. It sits in the middle of the video, where the
+  /// crop (see CroppedYoutubePlayerController) cannot take it away: YouTube shows it
+  /// for a few seconds after every start, resume or seek, and while buffering. The
+  /// player then shows its own, larger and opaque, play/pause button in the same
+  /// place. In the app YouTube's UI is turned off, so this is always false there.
+  bool get youtubeCentreUp =>
+      kIsWeb && !adShowing && (playerState == PlayerState.buffering || (_centreTimer?.isActive ?? false));
+  Timer? _centreTimer;
+
+  void _markYoutubeCentre() {
+    if (!kIsWeb) return;
+    _centreTimer?.cancel();
+    // Measured: up for 3-5 s after a start, resume or seek; a margin on top.
+    _centreTimer = Timer(const Duration(milliseconds: 5500), () {
+      if (!_disposed) notifyListeners();
+    });
   }
 
   // Ads ---------------------------------------------------------------------
@@ -479,6 +502,7 @@ class PlayerSession extends ChangeNotifier {
       // Our video is back: our clock restarts, and the user's speed applies again.
       _lastTick = -1;
       rules.resetAfterSeek();
+      _markYoutubeCentre();
       if (playing) {
         started = true;
         _ourPlaybackStarted();
@@ -659,6 +683,7 @@ class PlayerSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _centreTimer?.cancel();
     _disposed = true;
     _adTimer?.cancel();
     if (pseudoFullscreen) {

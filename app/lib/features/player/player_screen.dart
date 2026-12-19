@@ -618,6 +618,10 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                           ),
                         ),
                       ),
+                    // Web: YouTube's own centre control may be up (see youtubeCentreUp);
+                    // our button stands over it even while the controls are hidden.
+                    if (!showControls && s.youtubeCentreUp)
+                      Center(child: _PlayPause(session: s, size: _pausedPlaySize)),
                     // Controls sit above the subtitles so a subtitle line never hides a button.
                     AnimatedOpacity(
                       opacity: showControls ? 1 : 0,
@@ -668,7 +672,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
             : _RoundIcon(icon: Icons.fullscreen_rounded, label: 'Fullscreen', onTap: s.enterFullscreen),
       ),
       Center(
-        child: _PlayPause(session: s, size: s.playing ? 56 : _pausedPlaySize),
+        child: _PlayPause(session: s, size: s.playing && !s.youtubeCentreUp ? 56 : _pausedPlaySize),
       ),
     ],
   );
@@ -729,7 +733,7 @@ class _PlayerOverlayState extends ConsumerState<_PlayerOverlay> {
                 size: 52,
               ),
               const SizedBox(width: 64),
-              _PlayPause(session: s, size: s.playing ? 64 : _pausedPlaySize),
+              _PlayPause(session: s, size: s.playing && !s.youtubeCentreUp ? 64 : _pausedPlaySize),
               const SizedBox(width: 64),
               _RoundIcon(icon: Icons.skip_next_rounded, label: 'Next sentence', onTap: s.nextSentence, size: 52),
             ],
@@ -776,7 +780,8 @@ class _PlayPause extends StatelessWidget {
     label: session.playing ? 'Pause' : 'Play',
     onTap: session.togglePlay,
     size: size,
-    opacity: session.playing ? 0.5 : 0.8,
+    // Opaque where YouTube's own centre control may sit under it (web).
+    opacity: session.playing && !session.youtubeCentreUp ? 0.5 : 0.85,
   );
 }
 
