@@ -408,25 +408,28 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 // for a page, so the video stays full-width, subtitles sit just below it
                 // and turning the device sideways switches to the landscape layout.
                 if (immersive && !_landscape(context)) ...[
-                  Positioned(
-                    left: 24,
-                    right: 24,
-                    top: 24,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.screen_rotation_rounded, color: StColors.muted, size: 18),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Turn your ${FrameInfo.of(context).tablet ? 'tablet' : 'phone'} sideways for a bigger picture',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: StColors.muted, fontSize: 13),
+                  // Only a phone or tablet can be turned sideways (not a computer's
+                  // tall window, QA 2026-12-19).
+                  if (_canRotate)
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      top: 24,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.screen_rotation_rounded, color: StColors.muted, size: 18),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Turn your ${FrameInfo.of(context).tablet ? 'tablet' : 'phone'} sideways for a bigger picture',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: StColors.muted, fontSize: 13),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                   if (cue != null && !s.adShowing)
                     Positioned(
                       left: 16,
@@ -638,6 +641,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     ];
   }
 }
+
+/// Whether the device can be turned sideways: a phone or tablet (also in its
+/// browser), not a computer.
+bool get _canRotate => defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android;
 
 /// Whether the video takes the whole screen: the web fullscreen, and a phone held
 /// sideways, where the page under a full-width video would be off screen (QA
