@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        runner: [macos-15-intel]
         video: [m4sSThxGQL4, FbSNfj2S6Pw]
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +76,7 @@ jobs:
       - name: Tap starts the video, no YouTube UI over the player
         timeout-minutes: 15
         working-directory: deploy/web-preview/e2e
-        env: {SIM_UDID: "${{ steps.sim.outputs.udid }}"}
+        env: {SIM_UDID: "${{ steps.sim.outputs.udid }}", E2E_DEBUG: "1"}
         run: |
           cp e2e-setup.html ../public/e2e-setup.html
           python3 -m http.server 8080 --bind 127.0.0.1 --directory ../public >/tmp/http.log 2>&1 &

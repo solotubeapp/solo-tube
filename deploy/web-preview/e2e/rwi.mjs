@@ -128,6 +128,11 @@ export class Inspector {
   }
 
   onData(msg) {
+    if (process.env.E2E_DEBUG) {
+      let inner = '';
+      if (msg.method === 'Target.dispatchMessageFromTarget') { try { const m = JSON.parse(msg.params.message); inner = ` -> ${m.method || `#${m.id}`} ${JSON.stringify(m.params || m.result || m.error || {}).slice(0, 200)}`; } catch (_) {} }
+      this.log(`inspector <- ${msg.method || `#${msg.id}`}${inner || ` ${JSON.stringify(msg.params || msg.result || msg.error || {}).slice(0, 200)}`}`);
+    }
     if (msg.method === 'Target.targetCreated') {
       const ti = msg.params.targetInfo;
       this.targets.set(ti.targetId, { type: ti.type, provisional: !!ti.isProvisional, contexts: new Map() });
@@ -168,7 +173,9 @@ export class Inspector {
     });
   }
   sendDirect(method, params) { const id = this.nextId++; this.socketData({ id, method, params }); return id; }
-  enableRuntime(targetId) { this.call(targetId, 'Runtime.enable', {}, 10000).catch(() => {}); }
+  enableRuntime(targetId) {
+    this.call(targetId, 'Runtime.enable', {}, 15000).catch((e) => this.log(`inspector: Runtime.enable on ${targetId} failed: ${e.message}`));
+  }
 
   // One inspector protocol command on a target, with a time limit.
   call(targetId, method, params = {}, ms = 10000) {
@@ -206,7 +213,6 @@ export class Inspector {
       WIRAutomaticallyPause: false, WIRMessageDataTypeChunkSupportedKey: 0,
     });
     await this.until(() => this.pageTarget(), 20000, 'page target');
-    await this.until(() => this.contextsOf(this.pageTarget()).length > 0, 20000, 'page JavaScript contexts');
     return page;
   }
 
@@ -245,7 +251,10 @@ export class Inspector {
           if (/^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(href || '')) return { targetId, contextId: c.id, href };
         }
       }
-      if (Date.now() > deadline) return null;
+      if (Date.now() > deadline) {
+        this.log(`inspector: no YouTube frame; targets ${JSON.stringify([...this.targets].map(([id, t]) => [id, t.type, t.provisional, [...t.contexts].map(([c, v]) => [c, v.type, v.frameId])]))}`);
+        return null;
+      }
       await sleep(500);
     }
   }
