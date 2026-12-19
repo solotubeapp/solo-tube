@@ -37,4 +37,10 @@ func TestLaunchNotify(t *testing.T) {
 			t.Fatalf("%s: %d", src, c)
 		}
 	}
+	// The store fails (the table is gone): a plain 500, nothing about the address.
+	_, err = e.st.Pool.Exec(ctx, `DROP TABLE launch_waitlist`)
+	must(t, err)
+	if c := e.do("POST", "/v1/public/launch-notify", "", map[string]string{"email": "late@example.com"}, nil); c != http.StatusInternalServerError {
+		t.Fatalf("store down: %d", c)
+	}
 }
