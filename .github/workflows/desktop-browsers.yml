@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [webkit]
+        engine: [safari]
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
@@ -44,7 +44,7 @@ jobs:
       - name: Check
         working-directory: deploy/web-preview/e2e
         timeout-minutes: 35
-        env: {E2E_PAGES: "${{ inputs.pages || 'clips' }}"}
+        env: {E2E_PAGES: "${{ inputs.pages }}"}
         run: node desktop-frame.mjs "${{ inputs.url || 'https://solotube-preview--hideui-108cu5xv.web.app' }}" "${{ github.workspace }}/shots" ${{ matrix.engine }}
       - name: Publish screenshots
         if: always()

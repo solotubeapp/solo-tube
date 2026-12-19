@@ -14,6 +14,7 @@
 //
 // Usage: node desktop-frame.mjs <baseUrl> <shotsDir> <engine: firefox|webkit|chromium>
 import { mkdirSync, writeFileSync, writeSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { catalogDurations, fakeApi } from './fake-youtube.mjs';
 
 const REAL = process.env.E2E_REAL_YOUTUBE === '1';
@@ -174,7 +175,31 @@ async function playwrightRun(kind) {
   }
 }
 
+// The real Safari can't have its requests routed, so it opens the site through a local
+// proxy of [base] that swaps YouTube's IFrame API for the stand-in. The stand-in's embed
+// page is served from another origin (127.0.0.1 vs localhost), so it stays cross-origin
+// to our player page, as YouTube is.
+async function fakeProxy(base, port = 4310, embedPort = 4311) {
+  const api = API.replace("'https://www.youtube.com/embed/'", `'http://127.0.0.1:${embedPort}/embed/'`);
+  createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(EMBED); }).listen(embedPort);
+  createServer(async (req, res) => {
+    try {
+      if (req.url.startsWith('/__fake/iframe_api')) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(api); }
+      const r = await fetch(base + req.url);
+      const type = r.headers.get('content-type') || 'application/octet-stream';
+      let body = Buffer.from(await r.arrayBuffer());
+      if (req.url.includes('player.html')) body = Buffer.from(body.toString('utf8').replace('https://www.youtube.com/iframe_api', `http://localhost:${port}/__fake/iframe_api`));
+      res.writeHead(r.status, { 'content-type': type });
+      res.end(body);
+    } catch (e) {
+      res.writeHead(502); res.end(String(e));
+    }
+  }).listen(port);
+  return `http://localhost:${port}`;
+}
+
 async function safariRun() {
+  const site = REAL ? base : await fakeProxy(base);
   const { Builder } = await import('selenium-webdriver');
   const driver = await new Builder().forBrowser('safari').build();
   try {
@@ -183,9 +208,9 @@ async function safariRun() {
       await driver.manage().window().setRect({ width: w, height: h + 80, x: 0, y: 0 });
       for (const [name, path] of PAGES) {
         try {
-          await driver.get(base + '/');
+          await driver.get(site + '/');
           await driver.executeScript(SETUP);
-          await driver.get(base + path);
+          await driver.get(site + path);
           await driver.sleep(12_000);
           const frames = await driver.findElements({ css: 'iframe' });
           if (!frames.length) { report({ engine: 'safari', size: [w, h], page: name, verdict: ['NO_PLAYER'] }); failures.push(`safari ${w}x${h} ${name}: no player`); continue; }
@@ -231,3 +256,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log('desktop-frame: all checks passed');
+process.exit(0); // the local proxy (Safari) would keep the process alive
