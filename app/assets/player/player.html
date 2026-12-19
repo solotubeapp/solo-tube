@@ -6,15 +6,20 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <style>
-      /* Solo Tube: YouTube's own UI (title bar, avatar, "More videos", logo, paid
-         promotion label, pause shelf) is anchored to the player's top and bottom
-         edges, the video is centred and letterboxed in the player. So the player is
-         made taller than the video by --st-crop above and below, and only the
-         video's own 16:9 rectangle is shown (.embed-container clips): YouTube's
-         UI is drawn outside the visible area instead of being covered.
-         html.st-uncrop (set during ads) shows the whole player, so the ad's Skip
-         button can be reached. No transform on the clipping box: WebKit lets
-         video layers escape transform + overflow clips. */
+      /* Solo Tube: YouTube's own UI (title bar, avatar, "More videos", share,
+         "Watch on YouTube", paid promotion label, recommendations) must never show.
+         1. Where this page can reach into the player's frame (the app's webviews:
+            the page's base URL is the player's own origin), stHideChrome() adds
+            a style there that turns that UI off (ST_HIDE below): nothing is drawn
+            over the video and nothing is cropped.
+         2. Where it cannot (the web: the player is a cross-origin frame), the page
+            crops instead (html.st-crop): the player is made taller than the video
+            by --st-crop above and below and only the video's own 16:9 rectangle is
+            shown, so YouTube's UI, anchored to the player's top and bottom edges,
+            is drawn outside the visible area. The video is not enlarged.
+         During an ad (stSetAd) both are lifted so its Skip button can be reached.
+         No transform on the clipping box: WebKit lets video layers escape
+         transform + overflow clips. */
       html {
         width: 100%;
         height: 100%;
@@ -32,7 +37,7 @@
         pointer-events: inherit;
       }
 
-      .embed-container {
+      html.st-crop .embed-container {
         --st-w: min(100vw, calc(100vh * 16 / 9));
         --st-h: min(100vh, calc(100vw * 9 / 16));
         position: absolute;
@@ -48,6 +53,18 @@
       .embed-container iframe,
       .embed-container object,
       .embed-container embed {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100% !important;
+        height: 100% !important;
+        border: 0;
+        pointer-events: inherit;
+      }
+
+      html.st-crop .embed-container iframe,
+      html.st-crop .embed-container object,
+      html.st-crop .embed-container embed {
         --st-crop: max(72px, calc(var(--st-h) * 0.3));
         position: absolute;
         top: calc(var(--st-crop) * -1);
@@ -58,16 +75,16 @@
         pointer-events: inherit;
       }
 
-      html.st-uncrop .embed-container {
+      html.st-crop.st-uncrop .embed-container {
         left: 0;
         top: 0;
         width: 100%;
         height: 100%;
       }
 
-      html.st-uncrop .embed-container iframe,
-      html.st-uncrop .embed-container object,
-      html.st-uncrop .embed-container embed {
+      html.st-crop.st-uncrop .embed-container iframe,
+      html.st-crop.st-uncrop .embed-container object,
+      html.st-crop.st-uncrop .embed-container embed {
         top: 0;
         height: 100% !important;
       }
@@ -98,10 +115,12 @@
           playerVars: <<playerVars>>,
           events: {
             onReady: function (event) {
+              stHideChrome();
               if (isMobile) handleFullScreenForMobilePlatform();
               sendMessage('Ready', event);
             },
             onStateChange: function (event) {
+              stHideChrome();
               clearInterval(timerId);
               sendMessage('StateChange', event.data);
               if (event.data == 1) {
@@ -132,12 +151,66 @@
             },
           },
         });
+        var stFrame = document.querySelector('.embed-container iframe');
+        if (stFrame) stFrame.addEventListener('load', stHideChrome);
+        stHideChrome();
         stFit();
       }
 
-      // Solo Tube: crop on (true) or off (false, during ads). See the style above.
-      function stSetCrop(on) {
-        document.documentElement.classList.toggle('st-uncrop', !on);
+      // Solo Tube: YouTube's UI inside the player's frame. All of it sits in
+      // .ytPlayerControlsContainerHost (2026 player, phone and desktop); the older
+      // ytp- classes are listed in case a player still uses them. It is faded
+      // out, not removed, so YouTube's own scripts keep working; during an ad
+      // (html.st-ad, or YouTube's .ad-showing where :has() exists) it shows.
+      var ST_HIDE = [
+        'html:not(.st-ad) .ytPlayerControlsContainerHost,',
+        'html:not(.st-ad) .ytp-chrome-top, html:not(.st-ad) .ytp-chrome-bottom,',
+        'html:not(.st-ad) .ytp-pause-overlay, html:not(.st-ad) .ytp-watermark,',
+        'html:not(.st-ad) .ytp-paid-content-overlay, html:not(.st-ad) .ytp-large-play-button,',
+        'html:not(.st-ad) .ytp-endscreen-content, html:not(.st-ad) .ytp-ce-element,',
+        'html:not(.st-ad) .ytp-cards-teaser, html:not(.st-ad) .ytp-gradient-top,',
+        'html:not(.st-ad) .ytp-gradient-bottom, html:not(.st-ad) .ytp-impression-link,',
+        '.ytp-caption-window-container',
+        '{ opacity: 0 !important; pointer-events: none !important; }'
+      ].join('\n');
+      var ST_AD = 'html body:has(.ad-showing, .ad-interrupting) .ytPlayerControlsContainerHost' +
+        ' { opacity: 1 !important; pointer-events: auto !important; }';
+      var stCropped = false;
+      var stAd = false;
+
+      // Turns YouTube's UI off inside the player's frame, or crops if the frame
+      // cannot be reached. Safe to call any number of times.
+      function stHideChrome() {
+        if (stCropped) return;
+        var f = document.querySelector('.embed-container iframe');
+        if (!f) return;
+        try {
+          var doc = f.contentDocument;
+          if (!doc) throw new Error('no access');
+          // Still the initial blank document: the player's page is not there yet.
+          if (!doc.location || doc.location.href === 'about:blank') return;
+          if (!doc.getElementById('st-hide')) {
+            var st = doc.createElement('style');
+            st.id = 'st-hide';
+            st.textContent = ST_HIDE;
+            (doc.head || doc.documentElement).appendChild(st);
+            var ad = doc.createElement('style');
+            ad.textContent = ST_AD; // an engine without :has() drops this rule only
+            (doc.head || doc.documentElement).appendChild(ad);
+          }
+          doc.documentElement.classList.toggle('st-ad', stAd);
+        } catch (e) {
+          stCropped = true;
+          document.documentElement.classList.add('st-crop');
+          stFit();
+        }
+      }
+
+      // Solo Tube: an ad plays (true) or not (false). See the style above.
+      function stSetAd(on) {
+        stAd = !!on;
+        document.documentElement.classList.toggle('st-uncrop', stAd);
+        stHideChrome();
         stFit();
       }
 

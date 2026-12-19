@@ -26,20 +26,29 @@ void main() {
     expect(filled, contains('new YT.Player("youtube_abc"'));
   });
 
-  test('the player is taller than the visible video and clipped to it', () {
+  test('in reach, YouTube\'s UI is turned off inside the player frame', () {
+    expect(page, contains("html:not(.st-ad) .ytPlayerControlsContainerHost"));
+    expect(page, contains('function stHideChrome()'));
+    expect(page, contains("stFrame.addEventListener('load', stHideChrome)"));
+    // Out of reach (cross-origin frame), it crops instead.
+    expect(page, contains("document.documentElement.classList.add('st-crop')"));
+  });
+
+  test('out of reach, the player is taller than the visible video and clipped to it', () {
     expect(page, contains('overflow: hidden'));
     expect(page, contains('--st-crop: max(72px'));
     expect(page, contains('top: calc(var(--st-crop) * -1)'));
     expect(page, contains('height: calc(100% + var(--st-crop) * 2) !important'));
     // No transform on the clipping box (WebKit lets video escape such clips).
-    final container = RegExp(r'\.embed-container \{[^}]*\}').firstMatch(page)!.group(0)!;
+    final container = RegExp(r'html\.st-crop \.embed-container \{[^}]*\}').firstMatch(page)!.group(0)!;
     expect(container, isNot(contains('transform')));
   });
 
-  test('ads lift the crop through stSetCrop', () {
-    expect(page, contains('function stSetCrop(on)'));
-    expect(page, contains("html.st-uncrop .embed-container"));
-    expect(cropScript(false), 'try{stSetCrop(false);}catch(e){}');
-    expect(cropScript(true), 'try{stSetCrop(true);}catch(e){}');
+  test('ads lift both through stSetAd', () {
+    expect(page, contains('function stSetAd(on)'));
+    expect(page, contains('html.st-crop.st-uncrop .embed-container'));
+    expect(page, contains(".ad-showing, .ad-interrupting"));
+    expect(adScript(true), 'try{stSetAd(true);}catch(e){}');
+    expect(adScript(false), 'try{stSetAd(false);}catch(e){}');
   });
 }

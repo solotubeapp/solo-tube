@@ -123,10 +123,10 @@ void ytSetInputLocked(String key, bool locked) {
   } catch (_) {}
 }
 
-/// Turns the player page's crop on (YouTube's UI hidden outside the visible area)
-/// or off (during an ad, so its Skip button can be reached) for the player keyed
-/// [key]. See assets/player/player.html.
-void ytSetCrop(String key, bool on) {
+/// Tells the player page of the player keyed [key] whether an ad plays: YouTube's
+/// UI then shows (its Skip button must be reachable), otherwise it stays out of
+/// sight. See assets/player/player.html (stSetAd).
+void ytSetAd(String key, bool ad) {
   final id = _elementId(key);
   try {
     final frames = web.document.querySelectorAll('iframe');
@@ -136,13 +136,8 @@ void ytSetCrop(String key, bool on) {
       final f = frame as web.HTMLIFrameElement;
       final doc = f.contentDocument;
       if (doc == null || doc.getElementById(id) == null) continue;
-      final root = doc.documentElement;
-      if (root == null) continue;
-      if (on) {
-        root.classList.remove('st-uncrop');
-      } else {
-        root.classList.add('st-uncrop');
-      }
+      final w = f.contentWindow as JSObject?;
+      if (w != null && w.has('stSetAd')) w.callMethod<JSAny?>('stSetAd'.toJS, ad.toJS);
     }
   } catch (_) {}
 }
