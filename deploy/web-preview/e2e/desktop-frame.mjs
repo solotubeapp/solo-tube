@@ -1,0 +1,183 @@
+// Desktop browsers (Firefox, WebKit via Playwright; the real Safari via safaridriver): the
+// watch page and the Clips page at common laptop and desktop window sizes. For each size it
+// records, as one JSON line per check (DESKTOP_FRAME {...}), where the player sits in the
+// page, the 16:9 clip rectangle inside our player page, YouTube's frame and <video> in it,
+// and any visible YouTube UI inside the clip rectangle; plus a screenshot.
+// It reports facts and fails only on what is never acceptable: a picture cropped by the clip
+// rectangle, or YouTube UI (other than its centre control, covered by our own button) in it.
+// YouTube's bot check on CI runners blocks playback: that is reported as BLOCKED.
+//
+// Usage: node desktop-frame.mjs <baseUrl> <shotsDir> <engine: firefox|webkit|safari>
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const [base = 'https://solotube-preview.web.app', dir = 'desktop-shots', engine = 'firefox'] = process.argv.slice(2);
+mkdirSync(dir, { recursive: true });
+const SIZES = [
+  [837, 840],
+  [1280, 800],
+  [1280, 600],
+  [1440, 900],
+  [1674, 996],
+  [1920, 1080],
+];
+const PAGES = [
+  ['watch', '/?v=cRDgnLa42PQ#/watch/cRDgnLa42PQ'],
+  ['watch2x1', '/?v=m4sSThxGQL4#/watch/m4sSThxGQL4'],
+  ['clips', '/#/clips'],
+];
+const SETUP = `localStorage.setItem('flutter.onboarded','true');localStorage.setItem('flutter.native_lang','"vi"');localStorage.setItem('flutter.topics','["1","2","3"]');`;
+const failures = [];
+const report = (o) => console.log('DESKTOP_FRAME ' + JSON.stringify(o));
+
+// Runs in our player page (about:srcdoc): the clip rectangle and YouTube's frame in it.
+const PLAYER_PAGE = `(() => {
+  const c = document.querySelector('.embed-container'); if (!c) return null;
+  const f = c.querySelector('iframe'); const r = c.getBoundingClientRect(); const i = f.getBoundingClientRect();
+  return { cls: document.documentElement.className, win: [innerWidth, innerHeight], clip: [r.x, r.y, r.width, r.height], yt: [i.x, i.y, i.width, i.height] };
+})()`;
+// Runs in YouTube's frame: the picture and any visible UI (frame coordinates).
+const YOUTUBE = `(() => {
+  const v = document.querySelector('video'); const vr = v ? v.getBoundingClientRect() : null;
+  const sel = ['.ytmVideoInfoHost', '[class*="PaidContentOverlay"]', '.ytp-chrome-top', '.ytp-chrome-bottom', '.ytp-title', '.ytp-watermark', '.ytp-youtube-button', '.ytp-pause-overlay', '.ytp-endscreen-content', '.ytp-ce-element', '.ytp-large-play-button', '.ytp-spinner', 'player-controls-middle-core-buttons', '.player-controls-background', '[class*="ytPlayerControlsContainerHost"] *', '.ytp-error'];
+  const seen = [];
+  for (const s of sel) for (const e of document.querySelectorAll(s)) {
+    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) continue;
+    let o = 1, n = e, vis = true; while (n && n.nodeType === 1) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') { vis = false; break; } o *= +cs.opacity; n = n.parentElement; }
+    if (!vis || o < 0.05) continue;
+    const text = (e.innerText || '').trim().slice(0, 40);
+    if (s.endsWith(' *') && !text && !e.querySelector('svg,img')) continue;
+    seen.push({ s, c: String(e.className).slice(0, 60), r: [r.x, r.y, r.width, r.height].map(Math.round), o: +o.toFixed(2), text });
+  }
+  const body = (document.body.innerText || '').slice(0, 120);
+  return { video: vr && [vr.x, vr.y, vr.width, vr.height], vw: v && v.videoWidth, vh: v && v.videoHeight, t: v && v.currentTime, paused: v && v.paused, ready: v && v.readyState, seen, body };
+})()`;
+
+function judge(o) {
+  const out = { ...o, verdict: [] };
+  const p = o.player, y = o.youtube;
+  if (!p) { out.verdict.push('NO_PLAYER_PAGE'); return out; }
+  if (/bot|unavailable|isn.t available|Sign in/i.test(y?.body || '')) out.verdict.push('BLOCKED');
+  // The clip rectangle in YouTube's frame coordinates.
+  const cx = p.clip[0] - p.yt[0], cy = p.clip[1] - p.yt[1], cw = p.clip[2], ch = p.clip[3];
+  if (Math.abs(cw / ch - 16 / 9) > 0.02) out.verdict.push(`CLIP_NOT_16_9 ${cw.toFixed(1)}x${ch.toFixed(1)}`);
+  if (y?.video && y.vw) {
+    // The picture inside the <video> element (object-fit contain/cover by YouTube).
+    const [vx, vy, vW, vH] = y.video;
+    const ar = y.vw / y.vh;
+    let pw = vW, ph = vW / ar; if (ph > vH) { ph = vH; pw = vH * ar; }
+    const px = vx + (vW - pw) / 2, py = vy + (vH - ph) / 2;
+    const lost = Math.max(0, cx - px) + Math.max(0, px + pw - (cx + cw)) + Math.max(0, cy - py) + Math.max(0, py + ph - (cy + ch));
+    out.picture = [px, py, pw, ph].map((n) => Math.round(n));
+    if (lost > 2) out.verdict.push(`PICTURE_CROPPED ${lost.toFixed(1)}px`);
+  }
+  for (const s of y?.seen || []) {
+    const [x, yy, w, h] = s.r;
+    const inside = x < cx + cw && x + w > cx && yy < cy + ch && yy + h > cy;
+    if (!inside) continue;
+    // YouTube's centre control is covered by our own opaque button for 5.5 s.
+    const centre = Math.abs(x + w / 2 - (cx + cw / 2)) < 40 && Math.abs(yy + h / 2 - (cy + ch / 2)) < 40 && w <= 90;
+    out.verdict.push(`${centre ? 'centre(covered)' : 'YOUTUBE_UI'} ${s.s} ${s.c} ${s.text}`.trim());
+  }
+  if (o.box && o.column) out.sideBars = Math.round((o.column - o.box[2]) / 2);
+  return out;
+}
+
+async function playwrightRun(kind) {
+  const pw = await import('playwright');
+  const browser = await pw[kind].launch();
+  try {
+    for (const [w, h] of SIZES) {
+      for (const [name, path] of PAGES) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+        await ctx.addInitScript(SETUP);
+        const p = await ctx.newPage();
+        try {
+          await p.goto(base + path, { timeout: 60_000 });
+          await p.waitForTimeout(12_000);
+          const fe = await p.$('iframe');
+          if (!fe) { report({ engine: kind, size: [w, h], page: name, verdict: ['NO_PLAYER'] }); failures.push(`${kind} ${w}x${h} ${name}: no player`); continue; }
+          const box0 = await fe.boundingBox();
+          await p.mouse.click(box0.x + box0.width / 2, box0.y + box0.height / 2);
+          for (const at of [2, 8]) {
+            await p.waitForTimeout(at === 2 ? 2000 : 6000);
+            const box = await fe.boundingBox();
+            const src = p.frames().find((f) => f.url() === 'about:srcdoc');
+            const yt = p.frames().find((f) => /youtube(-nocookie)?\.com\/embed/.test(f.url()));
+            const player = src ? await src.evaluate(PLAYER_PAGE).catch(() => null) : null;
+            const youtube = yt ? await yt.evaluate(YOUTUBE).catch((e) => ({ err: String(e).slice(0, 80) })) : null;
+            const column = await p.evaluate(() => Math.min(innerWidth, 840));
+            const o = judge({ engine: kind, size: [w, h], page: name, at, box: box && [box.x, box.y, box.width, box.height].map(Math.round), column, player, youtube });
+            report(o);
+            for (const v of o.verdict) if (/PICTURE_CROPPED|YOUTUBE_UI|CLIP_NOT|NO_PLAYER/.test(v)) failures.push(`${kind} ${w}x${h} ${name} +${at}s: ${v}`);
+            await p.screenshot({ path: `${dir}/${kind}-${w}x${h}-${name}-${at}s.png` });
+          }
+        } catch (e) {
+          report({ engine: kind, size: [w, h], page: name, error: String(e).slice(0, 200) });
+          failures.push(`${kind} ${w}x${h} ${name}: ${String(e).slice(0, 120)}`);
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+async function safariRun() {
+  const { Builder } = await import('selenium-webdriver');
+  const driver = await new Builder().forBrowser('safari').build();
+  try {
+    for (const [w, h] of SIZES) {
+      // The window's outer size; the page gets a little less (title bar).
+      await driver.manage().window().setRect({ width: w, height: h + 80, x: 0, y: 0 });
+      for (const [name, path] of PAGES) {
+        try {
+          await driver.get(base + '/');
+          await driver.executeScript(SETUP);
+          await driver.get(base + path);
+          await driver.sleep(12_000);
+          const frames = await driver.findElements({ css: 'iframe' });
+          if (!frames.length) { report({ engine: 'safari', size: [w, h], page: name, verdict: ['NO_PLAYER'] }); failures.push(`safari ${w}x${h} ${name}: no player`); continue; }
+          const fe = frames[0];
+          const r0 = await driver.executeScript('const r=arguments[0].getBoundingClientRect();return [r.x,r.y,r.width,r.height]', fe);
+          await driver.actions().move({ x: Math.round(r0[0] + r0[2] / 2), y: Math.round(r0[1] + r0[3] / 2) }).click().perform();
+          for (const at of [2, 8]) {
+            await driver.sleep(at === 2 ? 2000 : 6000);
+            const box = await driver.executeScript('const r=arguments[0].getBoundingClientRect();return [r.x,r.y,r.width,r.height]', fe);
+            const column = await driver.executeScript('return Math.min(innerWidth, 840)');
+            let player = null, youtube = null;
+            try {
+              await driver.switchTo().frame(fe);
+              player = await driver.executeScript('return ' + PLAYER_PAGE);
+              const inner = await driver.findElements({ css: '.embed-container iframe' });
+              if (inner.length) {
+                await driver.switchTo().frame(inner[0]);
+                youtube = await driver.executeScript('return ' + YOUTUBE).catch((e) => ({ err: String(e).slice(0, 80) }));
+              }
+            } finally {
+              await driver.switchTo().defaultContent();
+            }
+            const o = judge({ engine: 'safari', size: [w, h], page: name, at, box: box.map(Math.round), column, player, youtube });
+            report(o);
+            for (const v of o.verdict) if (/PICTURE_CROPPED|YOUTUBE_UI|CLIP_NOT|NO_PLAYER/.test(v)) failures.push(`safari ${w}x${h} ${name} +${at}s: ${v}`);
+            writeFileSync(`${dir}/safari-${w}x${h}-${name}-${at}s.png`, await driver.takeScreenshot(), 'base64');
+          }
+        } catch (e) {
+          report({ engine: 'safari', size: [w, h], page: name, error: String(e).slice(0, 200) });
+          failures.push(`safari ${w}x${h} ${name}: ${String(e).slice(0, 120)}`);
+        }
+      }
+    }
+  } finally {
+    await driver.quit();
+  }
+}
+
+if (engine === 'safari') await safariRun();
+else await playwrightRun(engine);
+if (failures.length) {
+  console.error(`FAILED (${failures.length}):\n - ${failures.join('\n - ')}`);
+  process.exit(1);
+}
+console.log('desktop-frame: all checks passed');
